@@ -33,6 +33,10 @@
     .Call(`_EvoTempo_MessagesCpp`, tree, set)
 }
 
+.MessagesCachedCpp <- function(tree, set, cached) {
+    .Call(`_EvoTempo_MessagesCachedCpp`, tree, set, cached)
+}
+
 .BridgeCpp <- function(set, s, span, i, j) {
     .Call(`_EvoTempo_BridgeCpp`, set, s, span, i, j)
 }

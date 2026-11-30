@@ -247,9 +247,20 @@
 # Postorder frozen messages: D at each node, and per branch the backward
 # message at each piece boundary; log of the frozen likelihood.  With an
 # origin, `top` is the message at the origin.
-.Messages <- function(tree, set) {
+#
+# Round-2 perf A1: `cachedPieces`, when supplied, is a per-branch list (length
+# tree$nTip + tree$nNode); any non-NULL entry is a `.Pieces(tree, set, v)`
+# result that the caller has established is still valid at `tree`/`set` (same
+# top age, bottom age, slice bounds).  For those branches the frozen transfer
+# matrices are re-used, and only branches with NULL cache entries are rebuilt.
+# The upward MatVec pass is otherwise identical, so the output is bit-for-bit
+# equal to the fresh-rebuild result.
+.Messages <- function(tree, set, cachedPieces = NULL) {
   if (.UseCpp()) {
-    return(.MessagesCpp(tree, set))
+    if (is.null(cachedPieces)) {
+      return(.MessagesCpp(tree, set))
+    }
+    return(.MessagesCachedCpp(tree, set, cachedPieces))
   }
   nTip <- tree[["nTip"]]
   nAll <- nTip + tree[["nNode"]]
@@ -293,6 +304,61 @@
     out[["top"]] <- top
   }
   out
+}
+
+# Round-2 perf A1: branches whose pieces must be rebuilt when switching from
+# `oldTree` to `newTree` at the same `set`.  A branch above node v depends on
+# bottom age `age[v]`, top age `age[parent[v]]` (or the start age for the root)
+# and the slice bounds (stored in `set`, assumed unchanged).  If the topology
+# (parent, kids, postorder, tipType, sampled) differs we return NULL to signal
+# "rebuild all pieces" to the caller.
+.ChangedPieces <- function(oldTree, newTree) {
+  if (!identical(oldTree[["parent"]], newTree[["parent"]]) ||
+      !identical(oldTree[["kids"]], newTree[["kids"]]) ||
+      !identical(oldTree[["postorder"]], newTree[["postorder"]]) ||
+      !identical(oldTree[["tipType"]], newTree[["tipType"]]) ||
+      !identical(oldTree[["sampled"]], newTree[["sampled"]]) ||
+      !identical(oldTree[["nTip"]], newTree[["nTip"]]) ||
+      !identical(oldTree[["nNode"]], newTree[["nNode"]]) ||
+      !isTRUE(all.equal(.Origin(oldTree), .Origin(newTree)))) {
+    return(NULL)
+  }
+  oldAge <- oldTree[["age"]]
+  newAge <- newTree[["age"]]
+  oldStem <- if (.Origin(oldTree)) oldTree[["stem"]] else 0
+  newStem <- if (.Origin(newTree)) newTree[["stem"]] else 0
+  changed <- oldAge != newAge
+  if (!any(changed) && isTRUE(oldStem == newStem)) {
+    return(integer(0))
+  }
+  dirty <- which(changed)                       # branch above v: bottom changed
+  parent <- newTree[["parent"]]
+  for (v in which(changed)) {
+    kids <- which(parent == v)                  # branch above kid: top changed
+    dirty <- c(dirty, kids)
+  }
+  if (oldStem != newStem) {
+    dirty <- c(dirty, newTree[["root"]])        # branch above root carries the stem
+  }
+  as.integer(unique(dirty))
+}
+
+# Round-2 perf A1: given the previous msg (whose pieces are valid at the old
+# tree and the same set), return a cached-pieces list suitable for .Messages():
+# entries at positions in `changedBranches` are NULL (rebuild), other entries
+# carry the old pieces.
+.CachedPiecesFor <- function(oldMsg, nAll, changedBranches) {
+  cached <- vector("list", nAll)
+  if (is.null(oldMsg) || is.null(oldMsg[["pieces"]])) {
+    return(cached)
+  }
+  src <- oldMsg[["pieces"]]
+  m <- min(length(src), nAll)
+  for (v in seq_len(m)) cached[[v]] <- src[[v]]
+  if (length(changedBranches)) {
+    cached[changedBranches] <- list(NULL)
+  }
+  cached
 }
 
 # Frozen message at the start: at the origin, or at the root

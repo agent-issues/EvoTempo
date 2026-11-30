@@ -213,35 +213,61 @@ only" caveat of the trilobite README (F8).
 
 ### Validation
 
-**V0 (go/no-go, before any code).** Rerun the `diag-ridge.R` profile (the six points of `ridge-profile.csv`, on the
-chain's last tree) with `DCETModel(scheme = "sqra", zRange = c(-5, 5) - s)` at each point's parameters. By L.3 this is
-the new model at the mapped parameters. At each point, report:
-1. the log-likelihood and seconds per evaluation, beside the current grid;
-2. the log-likelihood on a reference window and grid, for example K = 51 on [−7, 7] − s, with the difference from (1);
-3. the masses in the top bin and the top three bins of the root prior p\*, of the e^{x}-tilted lineage law and, where
-   available, of the root-bin posterior.
+**V0 (discretisation error budget, not a threshold).** For every point of the `diag-ridge.R` ridge profile (the six
+points of `ridge-profile.csv`, on the chain's last tree), under the default grid (K = 26 on z ∈ [−5, 5], SqRA,
+`location = "mean"`), report:
+1. the log-likelihood and seconds per evaluation at the default grid;
+2. the log-likelihood on K = 51 at the same window [−5, 5] (h = 0.2), with the signed difference from (1): this is
+   the K = 26 discretisation error at that point;
+3. the window condition z_max ≳ s + 4.1 (the point at which the e^{x}-tilted law's top-three mass on the grid falls
+   below 10⁻³ at h = 0.4) and the posterior mass of s beyond the window-adequate bound s ≤ z_max − 4.1 = 0.9 at the
+   default grid;
+4. the root-prior top-bin and top-three masses (`top3Prior`) and the e^{x}-tilted law's `top3Tilt`, for the record.
 
-Go when the points up to s = 2.2 evaluate in under about 60 s, agree with the reference to < 0.05 log units, and have
-top-three-bin masses below 10⁻³. Otherwise, revise the window (z_max) or K in this spec before implementing.
+These are measurements, not a go/no-go gate. The default grid K = 26 on [−5, 5] is fixed for every dataset by the
+2026-11-30 maintainer decision; it is revisited only if the engine's performance track makes K = 51 affordable
+within the production budget (point (iv) below).
 
-**V0 outcome (2026-11-26, #123; decision pending with the maintainer).** V0 was run and #123 implemented without
-revising the spec. That is a departure from the rule above, and it is recorded here.
+**How the discretisation error enters the (β, γ) Bayes factors.** V0 measures the error of the tree likelihood
+only. The grid enters the likelihood in two places: the tree likelihood when β ≠ 0, and the character likelihood when
+γ ≠ 0, because character rates follow the tempo paths and the paths live on the grid.
+- **(0, 0).** The tree likelihood is the analytic FBD (§2) and the characters ignore the tempo. There is no
+  discretisation error.
+- **(1, 0).** The error is in the tree likelihood alone, and is measured after each production run as
 
-| Criterion | Result |
-|---|---|
-| Time | Met to s = 2.04 (46-76 s); s = 2.46 takes 117-187 s |
-| Accuracy | Not met. K = 26 against K = 51 on the same window differs by 0.125, 0.130, 0.189 and 0.235 log units at s = 0.96, 1.40, 2.04, 2.46. The old default's error at the same points is 0.200 and 0.182 |
-| Top-three mass, root prior | Met (≤ 7.3×10⁻⁴) |
-| Top-three mass, tilted law | Not met, and **unmeetable as written**: under SqRA the tilted law is exactly φ(z_k)e^{sz_k}, whose top-three mass at K = 26 on [−5, 5] is about 1 − Φ(4 − s). That exceeds 10⁻³ for every s > 0.93 |
+  $$\Delta_{\log Z}^{(1,0)} = \log E_{\pi_{26}(1,0)}\!\big[L_{51}/L_{26}\big]$$
 
-Two faults in the gate as written:
-- **The reference.** K = 51 on [−7, 7] − s has h = 0.28, is itself 0.04-0.05 from the h = 0.2 value, and does not
-  solve at s ≥ 2. A usable reference is specified by spacing: h ≤ 0.2 on the same window, plus a wider window at the
-  same h.
-- **The tilted-law criterion.** It is a condition on z_max (about z_max ≥ s + 4.1 at h = 0.4), not on the model.
+  over posterior draws of the (1, 0) cell, with `TreeLikelihood()` called at both grids. The importance-sampling SE
+  and the Kish ESS of the reweight are reported with it. This is the correction of the β Bayes factor at γ = 0.
+- **(0, 1) and (1, 1).** The character likelihood depends on the augmented paths, which are states of the K = 26
+  chain; a draw has no counterpart on another grid, so no reweight is available, and the marginal likelihood of a
+  tree and a full matrix at γ = 1 is not computable at either grid. The error of these cells is therefore **not
+  measured**. It is reported as an indication only: `TreeLikelihood(character = )` for single characters at K = 26
+  and K = 51, at a few posterior points, with the (1, 0) reweight added for (1, 1). Characters share the paths, so
+  single-character differences do not add up to the error of the matrix.
+- **Consequence.** The β Bayes factor at γ = 0 is corrected. The γ Bayes factors and the β Bayes factor at γ = 1
+  carry an unmeasured discretisation error; a conclusion that rests on one of them being within about one log unit of
+  zero needs a K = 51 run of the cells concerned.
 
-The options (raise K, widen or skew the window, or relax the thresholds with the reason stated) are set out on #117 for
-the maintainer. Whichever is chosen applies to every dataset.
+**Reporting.** Each dataset's production README states:
+- the V0 table (items 1-4 above), beside the posterior mass of s past s = 0.9 at the default grid;
+- for each cell, the discretisation correction of its log marginal likelihood (none for (0, 0); the reweight above
+  for (1, 0); the single-character indication for (0, 1) and (1, 1), labelled as not measured);
+- the corrected β Bayes factor at γ = 0 with its SE, beside the raw value; the other Bayes factors raw, with the
+  statement that their discretisation error is not measured.
+
+**(iv) Revisit at K = 51 if affordable.** If the engine's per-call cost at K = 51 falls to within the production
+budget, V0 and the main rungs are rerun at K = 51 for every dataset and the K = 26 baseline is retired. Until
+then, K = 26 is the default everywhere.
+
+**V0 outcome (resolved, 2026-11-30, maintainer decision).** The spec's original 0.05-log-unit go/no-go threshold is
+withdrawn and replaced by the error budget above. The default grid is K = 26 on z ∈ [−5, 5] for every dataset.
+The measured K = 26 vs K = 51 same-window differences on the Hymenoptera (1, 0) ridge profile are 0.125, 0.130,
+0.189 and 0.235 log units at s = 0.96, 1.40, 2.04 and 2.46 (`data-raw/tempo-location-results/v0/decomposition-t*.txt`;
+see also `data-raw/tempo-location-results/README.md`). The window condition is z_max ≳ s + 4.1 at h = 0.4, so
+z_max = 5 is adequate for s ≤ 0.9; posterior mass of s past 0.9 is reported per run. Rung 6 SBC is to be rerun at
+K = 26 on [−5, 5]: the committed rung-6 run used K = 16 on [−3, 3] (`data-raw/tempo-location-results/rungs/sbc/`).
+#123 implemented at the K = 26 default, consistent with this decision.
 
 **V1 (unit tests, both engines).**
 1. The L.3 grid identity, mean-rate against `"bm"` on the shifted window, for TreeLikelihood at 1e−10 relative. Cover

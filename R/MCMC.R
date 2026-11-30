@@ -38,7 +38,9 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
   sum(vapply(names(priors), function(p) priors[[p]](par[[p]]), 0))
 }
 
-# Shared random-walk parameter update: multiplicative proposals
+# Shared random-walk parameter update: multiplicative proposals.  Target is
+# called with the name of the proposed parameter as a third argument so it
+# can skip recomputing terms that do not depend on it (Round-2 perf).
 .ParameterSweep <- function(par, priors, step, current, Target) {
   accepted <- setNames(logical(length(priors)), names(priors))
   for (p in names(priors)) {
@@ -50,7 +52,7 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
       next
     }
     candidate <- tryCatch(
-      Target(proposal, current),
+      Target(proposal, current, p),
       infeasibleProposal = function(e) list(value = -Inf)
     )
     logRatio <- candidate[["value"]] + lp - current[["value"]] -
@@ -67,6 +69,49 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
 .Adapt <- function(step, rate, target = 0.3) {
   step * exp(rate - target)
 }
+
+# Round-3 item 0c: cache pinning. When EVOTEMPO_CACHE_CHECK=1, assert at every
+# iteration that st$augLL and st$charLL agree with a fresh recomputation to
+# machine precision, and that every cached piece equals .Pieces().  Fast no-op
+# when disabled.
+.CacheCheckOn <- function() identical(Sys.getenv("EVOTEMPO_CACHE_CHECK"), "1")
+.CacheCheck <- function(st, model, characters, nState, gammaRates) {
+  if (!.CacheCheckOn()) return(invisible(NULL))
+  if (is.null(st[["augLL"]])) return(invisible(NULL))
+  freshAug <- .LogAugmented(st[["tree"]], st[["set"]], st[["paths"]], st[["bin"]])
+  if (!isTRUE(all.equal(freshAug, st[["augLL"]], tolerance = 1e-12))) {
+    stop(sprintf(".CacheCheck: st$augLL=%.17g fresh=%.17g (diff=%.3g)",
+                 st[["augLL"]], freshAug, freshAug - st[["augLL"]]))
+  }
+  if (!is.null(characters)) {
+    lengths <- .CharacterLengths(st[["tree"]], st[["set"]][["grid"]][["x"]],
+                                 st[["paths"]], st[["par"]][["rate"]],
+                                 model[["gamma"]])
+    freshChar <- if (gammaRates) {
+      MkLikelihood(st[["tree"]], characters, lengths, alpha = st[["par"]][["alpha"]])
+    } else {
+      MkLikelihood(st[["tree"]], characters, lengths, nState)
+    }
+    if (!isTRUE(all.equal(freshChar, st[["charLL"]], tolerance = 1e-12))) {
+      stop(sprintf(".CacheCheck: st$charLL=%.17g fresh=%.17g (diff=%.3g)",
+                   st[["charLL"]], freshChar, freshChar - st[["charLL"]]))
+    }
+  }
+  if (!is.null(st[["msg"]]) && !is.null(st[["msg"]][["pieces"]])) {
+    for (v in .PathNodes(st[["tree"]])) {
+      cached <- st[["msg"]][["pieces"]][[v]]
+      if (is.null(cached)) next
+      fresh <- .Pieces(st[["tree"]], st[["set"]], v)
+      if (!isTRUE(all.equal(cached[["edges"]], fresh[["edges"]], tolerance = 1e-12)) ||
+          !isTRUE(all.equal(cached[["slice"]], fresh[["slice"]])) ||
+          !isTRUE(all.equal(cached[["M"]], fresh[["M"]], tolerance = 1e-10))) {
+        stop(sprintf(".CacheCheck: msg$pieces[[%d]] disagrees with .Pieces()", v))
+      }
+    }
+  }
+  invisible(NULL)
+}
+
 
 #' MCMC on the marginal dCET tree likelihood
 #'
@@ -103,7 +148,8 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
   old <- options(EvoTempo.engine = TempoEngine(engine))
   on.exit(options(old))
   tree <- TempoTree(tree)
-  Target <- function(par, current) {
+  # MarginalMCMC() has no CharLL to cache; accept the extra arg and ignore it
+  Target <- function(par, current, propParam = NULL) {
     list(value = .SolverInfeasible(
       TreeLikelihood(tree, par, model, character, nState)
     ))
@@ -128,6 +174,7 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
       step <- .Adapt(step, hits / 20)
       hits <- 0 * hits
     }
+    .CacheCheck(st, model, characters, nState, gammaRates)
     j <- i - burnin
     if (j > 0 && j %% thin == 0) {
       out[j / thin, ] <- c(unlist(par[names(priors)]), current[["value"]])
@@ -394,15 +441,44 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
          st[["charLL"]], "): check `start$rate` (and `start$alpha`); a very low ",
          "rate can underflow a character's likelihood in the C++ engine")
   }
-  # Reuses the current set when only parameters outside E change (`rate`)
-  Target <- function(p, current) {
-    s <- if (.SameSet(current[["set"]], st[["tree"]], p)) {
-      current[["set"]]
-    } else {
-      .Precompute(st[["tree"]], p, model)
-    }
-    list(value = .LogAugmented(st[["tree"]], s, st[["paths"]], st[["bin"]]) +
-           CharLL(st[["tree"]], st[["paths"]], p, s), set = s)
+  # Cached log augmented density of the current state (Round-1 perf #???):
+  # kept consistent with (tree, set, paths, bin); each move updates it on
+  # acceptance.  Readers in this file use `st[["augLL"]]` in place of a fresh
+  # `.LogAugmented()` call.
+  st[["augLL"]] <- .LogAugmented(tree, set, st[["paths"]], st[["bin"]])
+  # CharLL depends on paths through sum(exp(gamma * x[k]) * (hi - lo)) in
+  # .CharacterLengths(); at gamma = 0 (or no characters) that sum collapses
+  # to (top - bottom) per branch and does not depend on paths, so path /
+  # tree / age moves can reuse st$charLL unless the tree itself changes
+  # (tree/age moves rebuild it; path moves need no recomputation).
+  gammaZero <- identical(model[["gamma"]], 0) || identical(model[["gamma"]], 0L)
+  st[["charIndepOfPaths"]] <- is.null(characters) || gammaZero
+  # Parameters whose proposal changes the character likelihood.  `rate` scales
+  # .CharacterLengths linearly.  `s` enters through TempoGrid: x = s * z -
+  # s^2 / 2, so when gamma != 0 the integrand exp(gamma * x[k]) changes with
+  # s; at gamma = 0, s drops out.  lambda, mu, psi and theta do not enter
+  # .CharacterLengths at all.  (This vector is read by Target() through
+  # st$charLenAffected; `alpha` is handled by .AlphaMove outside the sweep.)
+  st[["charLenAffected"]] <- if (is.null(characters)) character(0)
+    else if (gammaZero) "rate"
+    else c("rate", "s")
+  # Target(): under a parameter proposal only `par` (and so possibly `set`)
+  # changes; `tree`, `paths` and `bin` are fixed, so when the set is reused
+  # the augmented density is identical to `current` and need not be
+  # recomputed.  CharLL depends on `tree`, `paths`, `model$gamma` and
+  # `p$rate` only (.CharacterLengths = rate * integral(exp(gamma * x)); none
+  # of lambda/mu/psi/theta/s enter), so a proposal that does not change
+  # `rate` leaves CharLL untouched; ParameterSweep passes the proposed
+  # parameter name so Target can reuse `current$charLL`.
+  Target <- function(p, current, propParam = NULL) {
+    sameSet <- .SameSet(current[["set"]], st[["tree"]], p)
+    s <- if (sameSet) current[["set"]] else .Precompute(st[["tree"]], p, model)
+    aug <- if (sameSet) current[["augLL"]]
+      else .LogAugmented(st[["tree"]], s, st[["paths"]], st[["bin"]])
+    cll <- if (!is.null(propParam) &&
+                !(propParam %in% st[["charLenAffected"]])) current[["charLL"]]
+      else CharLL(st[["tree"]], st[["paths"]], p, s)
+    list(value = aug + cll, set = s, augLL = aug, charLL = cll)
   }
   step <- setNames(rep(1, length(priors)), names(priors))
   hits <- numeric(length(priors))
@@ -474,18 +550,21 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       }
     }
     if (updateParameters && length(priors)) {
-      current <- list(value = .LogAugmented(st[["tree"]], st[["set"]],
-                                            st[["paths"]], st[["bin"]]) +
-                        st[["charLL"]], set = st[["set"]])
+      current <- list(value = st[["augLL"]] + st[["charLL"]], set = st[["set"]],
+                      augLL = st[["augLL"]], charLL = st[["charLL"]])
       sweep <- .ParameterSweep(st[["par"]], priors, step, current, Target)
       moveTry[["parameters"]] <- moveTry[["parameters"]] + length(priors)
       moveAcc[["parameters"]] <- moveAcc[["parameters"]] + sum(sweep[["accepted"]])
       hits <- hits + sweep[["accepted"]]
       if (any(sweep[["accepted"]])) {
         st[["par"]] <- sweep[["par"]]
-        if (!.SameSet(st[["set"]], st[["tree"]], st[["par"]])) {
+        setChanged <- !.SameSet(st[["set"]], st[["tree"]], st[["par"]])
+        if (setChanged) {
           st[["set"]] <- .AddSlices(st[["tree"]], sweep[["current"]][["set"]], nSlice)
           st[["msg"]] <- .Messages(st[["tree"]], st[["set"]])
+          # New set -> recompute augmented density (paths, bin unchanged)
+          st[["augLL"]] <- .LogAugmented(st[["tree"]], st[["set"]],
+                                         st[["paths"]], st[["bin"]])
         }
         st[["charLL"]] <- CharLL(st[["tree"]], st[["paths"]], st[["par"]], st[["set"]])
       }
@@ -520,6 +599,7 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       burninAcceptance <- moveAcc / pmax(moveTry, 1)
       moveTry[] <- moveAcc[] <- 0
     }
+    .CacheCheck(st, model, characters, nState, gammaRates)
     j <- i - burnin
     if (j > 0 && j %% thin == 0) {
       tr <- st[["tree"]]
@@ -528,8 +608,8 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       samples[j / thin, ] <- c(
         unlist(st[["par"]][names(priors)]),
         if (gammaRates) st[["par"]][["alpha"]],
-        .LogAugmented(tr, st[["set"]], st[["paths"]], st[["bin"]]) +
-          st[["charLL"]] + .LogPrior(st[["par"]], priors) + AgePrior(.StartAge(tr)) +
+        st[["augLL"]] + st[["charLL"]] + .LogPrior(st[["par"]], priors) +
+          AgePrior(.StartAge(tr)) +
           AlphaPrior(st[["par"]][["alpha"]]),
         st[["bin"]][[tr[["root"]]]], summ[["meanX"]],
         .TreeStats(tr, Below(tr, 1), Below(tr, -1)),
@@ -732,8 +812,14 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   } else {
     CharLL(tree, new[["paths"]], new[["par"]], set)
   }
-  logRatio <- .LogAugmented(tree, set, new[["paths"]], new[["bin"]]) + charLL -
-    .LogAugmented(tree, st[["set"]], st[["paths"]], st[["bin"]]) - st[["charLL"]] +
+  newAug <- .LogAugmented(tree, set, new[["paths"]], new[["bin"]])
+  # Fallback for callers that didn't initialise st$augLL (external test harnesses
+  # that build st by hand instead of through TempoMCMC()).
+  oldAug <- st[["augLL"]]
+  if (is.null(oldAug)) {
+    oldAug <- .LogAugmented(tree, st[["set"]], st[["paths"]], st[["bin"]])
+  }
+  logRatio <- newAug + charLL - oldAug - st[["charLL"]] +
     logPrior + new[["logJac"]]
   if (is.finite(logRatio) && log(stats::runif(1)) < logRatio) {
     if (!same) {
@@ -744,6 +830,7 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
     st[["bin"]] <- new[["bin"]]
     st[["paths"]] <- new[["paths"]]
     st[["charLL"]] <- charLL
+    st[["augLL"]] <- newAug
     return(list(state = st, accepted = TRUE))
   }
   reject
@@ -828,6 +915,10 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
       accepted[[p]] <- TRUE
     }
   }
+  if (any(accepted)) {
+    st[["augLL"]] <- .LogAugmented(st[["tree"]], st[["set"]], st[["paths"]],
+                                   st[["bin"]])
+  }
   list(state = st, accepted = accepted)
 }
 
@@ -843,16 +934,26 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   newTree <- prop[["tree"]]
   newChar <- CharLL(newTree, prop[["paths"]], st[["par"]], set)
   nBif <- function(tr) sum(!tr[["sampled"]])
-  logRatio <- .LogAugmented(newTree, set, prop[["paths"]], prop[["bin"]]) -
-    .LogAugmented(tree, set, st[["paths"]], st[["bin"]]) +
+  newAug <- .LogAugmented(newTree, set, prop[["paths"]], prop[["bin"]])
+  oldAug <- st[["augLL"]]
+  if (is.null(oldAug)) {
+    oldAug <- .LogAugmented(tree, set, st[["paths"]], st[["bin"]])
+  }
+  logRatio <- newAug - oldAug +
     (nBif(newTree) - nBif(tree)) * log(2) + newChar - st[["charLL"]] +
     prop[["logHastings"]]
   if (is.finite(logRatio) && log(stats::runif(1)) < logRatio) {
+    changed <- .ChangedPieces(tree, newTree)
+    # NULL -> topology change: fall back to a fresh rebuild
+    cached <- if (is.null(changed)) NULL
+      else .CachedPiecesFor(st[["msg"]], newTree[["nTip"]] + newTree[["nNode"]],
+                             changed)
     st[["tree"]] <- newTree
     st[["paths"]] <- prop[["paths"]]
     st[["bin"]] <- prop[["bin"]]
     st[["charLL"]] <- newChar
-    st[["msg"]] <- .Messages(newTree, set)
+    st[["msg"]] <- .Messages(newTree, set, cachedPieces = cached)
+    st[["augLL"]] <- newAug
     return(list(state = st, accepted = TRUE))
   }
   list(state = st, accepted = FALSE)
@@ -906,16 +1007,27 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   set <- prop[["set"]]
   newPaths <- prop[["fwd"]][["paths"]]
   newChar <- CharLL(newTree, newPaths, par, set)
-  logRatio <- .LogAugmented(newTree, set, newPaths, st[["bin"]]) -
-    .LogAugmented(tree, prop[["oldSet"]], st[["paths"]], st[["bin"]]) +
-    newChar - st[["charLL"]] + logPrior + log(factor) +
+  # Reuse cached oldAugLL when oldSet is identical to st$set (the SameSet case;
+  # otherwise oldSet was rebuilt afresh at the same par/tree and matches
+  # numerically, but we recompute to stay bit-identical to the original code)
+  oldAug <- if (identical(prop[["oldSet"]], st[["set"]]) &&
+                !is.null(st[["augLL"]])) {
+    st[["augLL"]]
+  } else {
+    .LogAugmented(tree, prop[["oldSet"]], st[["paths"]], st[["bin"]])
+  }
+  newAug <- .LogAugmented(newTree, set, newPaths, st[["bin"]])
+  logRatio <- newAug - oldAug + newChar - st[["charLL"]] + logPrior + log(factor) +
     .LogBridges(tree, prop[["oldSet"]], nodes, st[["paths"]]) - prop[["fwd"]][["logQ"]]
   if (is.finite(logRatio) && log(stats::runif(1)) < logRatio) {
+    # ageMove rebuilds the set and the slice bounds; every branch's pieces
+    # live at different slice midpoints, so the cache cannot help here.
     st[["tree"]] <- newTree
     st[["set"]] <- set
     st[["msg"]] <- .Messages(newTree, set)
     st[["paths"]] <- newPaths
     st[["charLL"]] <- newChar
+    st[["augLL"]] <- newAug
     return(list(state = st, accepted = TRUE))
   }
   reject
@@ -1057,13 +1169,18 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   if (is.null(proposal)) {
     return(list(state = st, accepted = FALSE))
   }
-  newChar <- CharLL(tree, newPaths, st[["par"]], set)
+  # .CharacterLengths = rate * integral(exp(gamma * x)); when gamma = 0 (or
+  # there are no characters) path changes do not change CharLL at all.
+  newChar <- if (isTRUE(st[["charIndepOfPaths"]]) && !is.null(st[["charLL"]]))
+    st[["charLL"]] else CharLL(tree, newPaths, st[["par"]], set)
   logRatio <- .LogWeight(tree, set, msg, newPaths, changed) -
     .LogWeight(tree, set, msg, paths, changed) + newChar - st[["charLL"]]
   if (log(stats::runif(1)) < logRatio) {
     st[["paths"]] <- newPaths
     st[["bin"]] <- newBin
     st[["charLL"]] <- newChar
+    # paths/bin changed; tree and set are unchanged by a path move
+    st[["augLL"]] <- .LogAugmented(tree, set, newPaths, newBin)
     return(list(state = st, accepted = TRUE))
   }
   list(state = st, accepted = FALSE)

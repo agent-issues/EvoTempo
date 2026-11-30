@@ -258,6 +258,18 @@ Pieces PiecesFromR(SEXP x) {
   return pc;
 }
 
+// Round-1 perf: PathWeight() only reads pc.edges, so LogWeightCpp can skip the
+// K-by-K transfer matrices (and the slice-index vector) that PiecesFromR copies
+// into Pieces.M.  At K = 51 each branch's pieces list carries about m * K * K =
+// m * 2601 doubles that LogWeightCpp otherwise allocates and ignores.
+Pieces PiecesEdgesFromR(SEXP x) {
+  List l(x);
+  Pieces pc;
+  const NumericVector e = l["edges"];
+  pc.edges.assign(e.begin(), e.end());
+  return pc;
+}
+
 Beta BetaFromR(SEXP x) {
   List l(x);
   Beta b(l.size());
@@ -493,6 +505,77 @@ List MessagesCpp(List tree, List set) {
   return out;
 }
 
+// Round-2 perf A1: incremental .Messages().  Same output as MessagesCpp, but
+// takes a per-branch cache of pieces (size = nAll R list).  For each v, if
+// cached[v] is non-NULL, the piece is deserialised from R instead of built
+// afresh via MakePieces().  The upward MatVec pass is unchanged and still
+// runs over every branch, so the output order and the per-node log-scale
+// accumulation are preserved to the bit.
+// [[Rcpp::export(name = ".MessagesCachedCpp")]]
+List MessagesCachedCpp(List tree, List set, List cached) {
+  const TreeView tr(tree);
+  const FrozenSet fs(set);
+  const int K = fs.K, nTip = tr.nTip, nAll = tr.nAll;
+  std::vector<double> D(static_cast<std::size_t>(nAll) * K, 0.0);
+  for (int i = 0; i < nTip; ++i) {
+    for (int k = 0; k < K; ++k) {
+      D[i + static_cast<std::size_t>(k) * nAll] = fs.TipValue(tr.tipType[i], tr.age[i], k);
+    }
+  }
+  List pieces(nAll), beta(nAll);
+  double logScale = 0.0;
+  std::vector<double> x;
+  const int cachedN = cached.size();
+  auto Up = [&](int v) {
+    Pieces pc;
+    if (v < cachedN && !Rf_isNull(cached[v])) {
+      pc = PiecesFromR(cached[v]);
+    } else {
+      pc = MakePieces(tr, fs, v);
+    }
+    const int m = pc.M.size();
+    std::vector<std::vector<double> > b(m + 1, std::vector<double>(K));
+    for (int k = 0; k < K; ++k) b[m][k] = D[v + static_cast<std::size_t>(k) * nAll];
+    for (int j = m - 1; j >= 0; --j) {
+      MatVec(pc.M[j], b[j + 1], x, K);
+      const double mx = *std::max_element(x.begin(), x.end());
+      for (int k = 0; k < K; ++k) b[j][k] = x[k] / mx;
+      logScale += std::log(mx);
+    }
+    pieces[v] = PiecesToR(pc, K);
+    List bl(m + 1);
+    for (int j = 0; j <= m; ++j) bl[j] = NumericVector(b[j].begin(), b[j].end());
+    beta[v] = bl;
+    return b[0];
+  };
+  std::vector<double> value(K);
+  for (int v : tr.postorder) {
+    const int k1 = tr.kids[2 * (v - nTip)], k2 = tr.kids[2 * (v - nTip) + 1];
+    if (tr.sampled[v - nTip]) {
+      const int cont = tr.IsAncestorTip(k1) ? k2 : k1;
+      const std::vector<double> u = Up(cont);
+      for (int k = 0; k < K; ++k) value[k] = fs.psi[k] * (1 - fs.removal) * u[k];
+    } else {
+      const std::vector<double> u1 = Up(k1);
+      const std::vector<double> u2 = Up(k2);
+      for (int k = 0; k < K; ++k) {
+        value[k] = u1[k] * u2[k] * (v == tr.root && !tr.origin ? 1.0 : fs.lambda[k]);
+      }
+    }
+    const double mx = *std::max_element(value.begin(), value.end());
+    for (int k = 0; k < K; ++k) D[v + static_cast<std::size_t>(k) * nAll] = value[k] / mx;
+    logScale += std::log(mx);
+  }
+  std::vector<double> top;
+  if (tr.origin) top = Up(tr.root);
+  NumericMatrix Dm(nAll, K);
+  std::copy(D.begin(), D.end(), Dm.begin());
+  List out = List::create(_["D"] = Dm, _["pieces"] = pieces, _["beta"] = beta,
+                          _["logScale"] = logScale);
+  if (tr.origin) out["top"] = NumericVector(top.begin(), top.end());
+  return out;
+}
+
 // [[Rcpp::export(name = ".BridgeCpp")]]
 List BridgeCpp(List set, int s, double span, int i, int j) {
   const FrozenSet fs(set);
@@ -583,7 +666,9 @@ double LogWeightCpp(List tree, List set, List msg, List paths, IntegerVector nod
   std::vector<double> terms(nodes.size());
   for (int i = 0; i < nodes.size(); ++i) {
     const int v = nodes[i] - 1;
-    terms[i] = PathWeight(fs, PiecesFromR(pcs[v]), PathFromR(paths[v]));
+    // PathWeight() reads only pc.edges; skip copying the K-by-K transfer
+    // matrices and the slice-index vector that pc.M and pc.slice hold.
+    terms[i] = PathWeight(fs, PiecesEdgesFromR(pcs[v]), PathFromR(paths[v]));
   }
   (void) tree;
   return LongSum(terms);

@@ -120,6 +120,20 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// MessagesCachedCpp
+List MessagesCachedCpp(List tree, List set, List cached);
+RcppExport SEXP _EvoTempo_MessagesCachedCpp(SEXP treeSEXP, SEXP setSEXP, SEXP cachedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type tree(treeSEXP);
+    Rcpp::traits::input_parameter< List >::type set(setSEXP);
+    Rcpp::traits::input_parameter< List >::type cached(cachedSEXP);
+    rcpp_result_gen = Rcpp::wrap(MessagesCachedCpp(tree, set, cached));
+    return rcpp_result_gen;
+END_RCPP
+}
+
 // BridgeCpp
 List BridgeCpp(List set, int s, double span, int i, int j);
 RcppExport SEXP _EvoTempo_BridgeCpp(SEXP setSEXP, SEXP sSEXP, SEXP spanSEXP, SEXP iSEXP, SEXP jSEXP) {
@@ -468,6 +482,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_EvoTempo_PiecesCpp", (DL_FUNC) &_EvoTempo_PiecesCpp, 3},
     {"_EvoTempo_SliceExpCpp", (DL_FUNC) &_EvoTempo_SliceExpCpp, 3},
     {"_EvoTempo_MessagesCpp", (DL_FUNC) &_EvoTempo_MessagesCpp, 2},
+    {"_EvoTempo_MessagesCachedCpp", (DL_FUNC) &_EvoTempo_MessagesCachedCpp, 3},
     {"_EvoTempo_BridgeCpp", (DL_FUNC) &_EvoTempo_BridgeCpp, 5},
     {"_EvoTempo_SampleBranchCpp", (DL_FUNC) &_EvoTempo_SampleBranchCpp, 5},
     {"_EvoTempo_SampleTreeCpp", (DL_FUNC) &_EvoTempo_SampleTreeCpp, 3},

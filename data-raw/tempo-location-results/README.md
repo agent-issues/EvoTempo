@@ -2,6 +2,11 @@
 
 The spec is `dev/spec/tempo-location.md`; the implementation plan is `dev/plans/tempo-mean-rate.md`.
 
+**Maintainer decision (2026-11-30).** The default grid K = 26 on z ∈ [−5, 5] is kept for every dataset.
+Spec §V0 is rewritten as an error budget rather than a 0.05-log-unit threshold; this README reports the measurements
+against that budget. See §V0 below and `dev/spec/tempo-location.md` §V0 for the Bayes-factor correction prescription.
+
+
 **Provenance.** The package was built at 2e7836d, on Hamilton in `/nobackup/pjjg18/evotempo-meanrate/`. V0 ran
 locally. The `src=` SHA printed in the job logs is **not reliable** for runs before the review of #123. Those runs used
 a source copy into which individual scripts had been copied after it was made:
@@ -52,14 +57,21 @@ from `v0/decomposition-t*.txt`. There is no decomposition at t = 0.2 or 0.6.
   exactly phi(z_k) e^{s z_k} normalised, so its top-three mass at K = 26 on [-5, 5] is about 1 - Phi(4 - s). That
   exceeds 1e-3 for every s > 0.93, so the criterion was unmeetable at this window from the outset.
 
-**Against the spec's go criteria (§V0).**
-- **Time: met** up to s = 2.04; s = 2.46 takes 117-187 s.
-- **Accuracy < 0.05 log units: not met at any point.** The miss is 0.125-0.235, all grid spacing. It is smaller than
-  the old default's (0.18-0.20).
-- **Top-three mass < 1e-3: met for the root prior; not met, and not meetable at this window, for the tilted law.**
-
-The spec says to revise K or the window before implementing when V0 fails; #123 implemented without doing so. The
-decision (raise K, widen the window, or relax the thresholds) is the maintainer's, on #117.
+**Against the spec's error budget (§V0; resolved 2026-11-30 by the maintainer).** The spec's 0.05-log-unit go/no-go
+threshold is withdrawn and the default grid K = 26 on z ∈ [−5, 5] is fixed for every dataset. The numbers above enter
+the error budget as follows:
+- **Time: met** up to s = 2.04 (46-76 s); s = 2.46 takes 117-187 s.
+- **K = 26 vs K = 51 same-window difference:** 0.125, 0.130, 0.189 and 0.235 log units at s = 0.96, 1.40, 2.04, 2.46.
+  This is the K = 26 discretisation error of the tree likelihood, which is independent of Q at β = 0. The (1, 0)
+  cell's correction is measured as `log mean(L51/L26)` over its posterior draws with `TreeLikelihood()` at both
+  grids. At γ = 1 the character likelihood also depends on the grid, through the tempo paths; that error is not
+  measured for (0, 1) or (1, 1), and only a single-character indication is reported; see
+  `dev/spec/tempo-location.md` §V0.
+- **Window condition:** z_max ≳ s + 4.1 at h = 0.4, so z_max = 5 is adequate for s ≤ 0.9. Each production run
+  reports the posterior mass of s past 0.9 (at the default grid), the root-prior top-three mass (`top3Prior`,
+  ≤ 7.3e-4 here) and the e^{x}-tilted law's `top3Tilt` (1.1e-3 at s = 0.96 up to 0.058 at s = 2.46).
+- **Revisit at K = 51** for every dataset if the engine's per-call cost at K = 51 falls into the production budget.
+  Until then, K = 26 is the baseline.
 
 ## Rungs (`rungs/`)
 
@@ -124,7 +136,9 @@ decision (raise K, widen the window, or relax the thresholds) is the maintainer'
     `run.sh` is the wrapper in `rungs/run.sh`. The committed `rung6-sbc-full-array.sh` was not used.
   - **What SBC can show.** Simulation and inference share `.Setup()`, so SBC cannot detect a wrong offset or drift
     centre; the L.3 identity and rung 2 do that.
-  - **Not done.** A K = 26 rerun (about 1650 core-hours by the rung 6 README) has not been done.
+  - **Required by the 2026-11-30 decision (K = 26 everywhere), not done:** a K = 26 on [−5, 5] rerun of rung 6
+    SBC (about 1650 core-hours by the rung 6 README). The committed rung-6 run at K = 16 on [−3, 3] does not
+    exercise the default grid.
 - **4b one-parameter oracle and the two rung 4b scripts.** These rebuild stored pre-#116 fixtures under
   `EVOTEMPO_LOCATION`.
 - **Stale fixtures.** The committed `data-raw/rung4-results/rung4-K26.rds` and `rung5-results/rung4b.rds` are still

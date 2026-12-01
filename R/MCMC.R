@@ -70,10 +70,11 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
   step * exp(rate - target)
 }
 
-# Round-3 item 0c: cache pinning. When EVOTEMPO_CACHE_CHECK=1, assert at every
-# iteration that st$augLL and st$charLL agree with a fresh recomputation to
-# machine precision, and that every cached piece equals .Pieces().  Fast no-op
-# when disabled.
+# Round-3 item 0c: cache pinning. When EVOTEMPO_CACHE_CHECK=1, assert before
+# every move and at the end of every iteration that st$augLL and st$charLL
+# agree with a fresh recomputation to machine precision, that the upward pass
+# kept in st$msg, if any, is that of the current tree and frozen model, and
+# that the frozen model has all its slices.  Fast no-op when disabled.
 .CacheCheckOn <- function() identical(Sys.getenv("EVOTEMPO_CACHE_CHECK"), "1")
 .CacheCheck <- function(st, model, characters, nState, gammaRates) {
   if (!.CacheCheckOn()) return(invisible(NULL))
@@ -97,16 +98,16 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
                    st[["charLL"]], freshChar, freshChar - st[["charLL"]]))
     }
   }
-  if (!is.null(st[["msg"]]) && !is.null(st[["msg"]][["pieces"]])) {
-    for (v in .PathNodes(st[["tree"]])) {
-      cached <- st[["msg"]][["pieces"]][[v]]
-      if (is.null(cached)) next
-      fresh <- .Pieces(st[["tree"]], st[["set"]], v)
-      if (!isTRUE(all.equal(cached[["edges"]], fresh[["edges"]], tolerance = 1e-12)) ||
-          !isTRUE(all.equal(cached[["slice"]], fresh[["slice"]])) ||
-          !isTRUE(all.equal(cached[["M"]], fresh[["M"]], tolerance = 1e-10))) {
-        stop(sprintf(".CacheCheck: msg$pieces[[%d]] disagrees with .Pieces()", v))
-      }
+  if (length(.MissingSlices(st[["set"]]))) {
+    stop(".CacheCheck: st$set lacks slices ",
+         paste(.MissingSlices(st[["set"]]), collapse = ", "))
+  }
+  if (!is.null(st[["msg"]])) {
+    # The messages are a deterministic function of the tree and the set
+    fresh <- .Messages(st[["tree"]], st[["set"]])
+    if (!identical(st[["msg"]], fresh)) {
+      stop(".CacheCheck: st$msg is not .Messages() of the current tree and set (",
+           paste(all.equal(st[["msg"]], fresh, tolerance = 0), collapse = "; "), ")")
     }
   }
   invisible(NULL)
@@ -174,7 +175,6 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
       step <- .Adapt(step, hits / 20)
       hits <- 0 * hits
     }
-    .CacheCheck(st, model, characters, nState, gammaRates)
     j <- i - burnin
     if (j > 0 && j %% thin == 0) {
       out[j / thin, ] <- c(unlist(par[names(priors)]), current[["value"]])
@@ -432,6 +432,9 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   set <- .AddSlices(tree, .Precompute(tree, par, model), nSlice)
   msg <- .Messages(tree, set)
   draw <- .SampleTree(tree, set, msg)
+  # `msg` is the upward pass at (`tree`, `set`), or NULL: the `tree` and
+  # `joint` moves compute it when they need it, and a move that changes the
+  # tree or the set discards it
   st <- list(tree = tree, par = par, set = set, msg = msg,
              paths = draw[["paths"]], bin = draw[["bin"]])
   st[["charLL"]] <- CharLL(tree, st[["paths"]], par, set)
@@ -514,6 +517,9 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   for (i in seq_len(burnin + nIter)) {
     for (move in moveNames[moves > 0]) {
       for (rep in seq_len(.MoveCount(moves[[move]]))) {
+        # Every move must leave the cached values current for the next one
+        # (a no-op unless EVOTEMPO_CACHE_CHECK=1)
+        .CacheCheck(st, model, characters, nState, gammaRates)
         if (move == "shift") {
           res <- .ShiftMove(st, model, free, priors, nSlice, CharLL)
           st <- res[["state"]]
@@ -561,7 +567,7 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
         setChanged <- !.SameSet(st[["set"]], st[["tree"]], st[["par"]])
         if (setChanged) {
           st[["set"]] <- .AddSlices(st[["tree"]], sweep[["current"]][["set"]], nSlice)
-          st[["msg"]] <- .Messages(st[["tree"]], st[["set"]])
+          st["msg"] <- list(NULL)
           # New set -> recompute augmented density (paths, bin unchanged)
           st[["augLL"]] <- .LogAugmented(st[["tree"]], st[["set"]],
                                          st[["paths"]], st[["bin"]])
@@ -824,7 +830,7 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   if (is.finite(logRatio) && log(stats::runif(1)) < logRatio) {
     if (!same) {
       st[["set"]] <- .AddSlices(tree, set, nSlice)
-      st[["msg"]] <- .Messages(tree, st[["set"]])
+      st["msg"] <- list(NULL)
     }
     st[["par"]] <- new[["par"]]
     st[["bin"]] <- new[["bin"]]
@@ -877,6 +883,9 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   Value <- function(set, msg, paths, charLL) {
     .FrozenLikelihood(tree, set, msg, set[["joint"]]) +
       .LogWeight(tree, set, msg, paths, nodes) + charLL
+  }
+  if (is.null(st[["msg"]])) {
+    st[["msg"]] <- .Messages(tree, st[["set"]])
   }
   current <- Value(st[["set"]], st[["msg"]], st[["paths"]], st[["charLL"]])
   for (p in names(priors)) {
@@ -943,16 +952,11 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
     (nBif(newTree) - nBif(tree)) * log(2) + newChar - st[["charLL"]] +
     prop[["logHastings"]]
   if (is.finite(logRatio) && log(stats::runif(1)) < logRatio) {
-    changed <- .ChangedPieces(tree, newTree)
-    # NULL -> topology change: fall back to a fresh rebuild
-    cached <- if (is.null(changed)) NULL
-      else .CachedPiecesFor(st[["msg"]], newTree[["nTip"]] + newTree[["nNode"]],
-                             changed)
     st[["tree"]] <- newTree
     st[["paths"]] <- prop[["paths"]]
     st[["bin"]] <- prop[["bin"]]
     st[["charLL"]] <- newChar
-    st[["msg"]] <- .Messages(newTree, set, cachedPieces = cached)
+    st["msg"] <- list(NULL)
     st[["augLL"]] <- newAug
     return(list(state = st, accepted = TRUE))
   }
@@ -991,13 +995,16 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   }
   prop <- tryCatch({
     # The reverse move would draw from a frozen model built afresh at the
-    # current tree
+    # current tree.  The bridges cross few slices: only those are computed
+    # here, and the rest of the new set's if the move is accepted.
     oldSet <- if (.SameSet(st[["set"]], tree, par)) {
       st[["set"]]
     } else {
-      .AddSlices(tree, .Precompute(tree, par, model), nSlice)
+      .AddSlices(tree, .Precompute(tree, par, model), nSlice,
+                 .BranchSlices(tree, nSlice, nodes))
     }
-    set <- .AddSlices(newTree, .Precompute(newTree, par, model), nSlice)
+    set <- .AddSlices(newTree, .Precompute(newTree, par, model), nSlice,
+                      .BranchSlices(newTree, nSlice, nodes))
     list(oldSet = oldSet, set = set,
          fwd = .DrawBridges(newTree, set, nodes, st[["bin"]], st[["paths"]]))
   }, infeasibleProposal = function(e) NULL)
@@ -1020,11 +1027,9 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   logRatio <- newAug - oldAug + newChar - st[["charLL"]] + logPrior + log(factor) +
     .LogBridges(tree, prop[["oldSet"]], nodes, st[["paths"]]) - prop[["fwd"]][["logQ"]]
   if (is.finite(logRatio) && log(stats::runif(1)) < logRatio) {
-    # ageMove rebuilds the set and the slice bounds; every branch's pieces
-    # live at different slice midpoints, so the cache cannot help here.
     st[["tree"]] <- newTree
-    st[["set"]] <- set
-    st[["msg"]] <- .Messages(newTree, set)
+    st[["set"]] <- .CompleteSlices(set)
+    st["msg"] <- list(NULL)
     st[["paths"]] <- newPaths
     st[["charLL"]] <- newChar
     st[["augLL"]] <- newAug
@@ -1064,23 +1069,20 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
        meanX = sum(occupancy * x) / sum(occupancy))
 }
 
-# Transfer of a branch: row from a fixed top bin, or column to a fixed end bin
-.TransferRow <- function(pc, top) {
-  r <- replace(numeric(nrow(pc[["M"]][[1]])), top, 1)
-  for (M in pc[["M"]]) {
-    r <- as.vector(r %*% M)
-    r <- r / max(r)
+# Transfer of a branch with pieces `pc`, scaled to a maximum of 1: row from a
+# fixed top bin, or column to a fixed end bin
+.TransferRow <- function(set, pc, top) {
+  if (.UseCpp()) {
+    return(.TransferCpp(set, pc, top, TRUE))
   }
-  r
+  .Transfer(set, pc, top, TRUE)[["r"]]
 }
 
-.TransferCol <- function(pc, end) {
-  r <- replace(numeric(nrow(pc[["M"]][[1]])), end, 1)
-  for (M in rev(pc[["M"]])) {
-    r <- as.vector(M %*% r)
-    r <- r / max(r)
+.TransferCol <- function(set, pc, end) {
+  if (.UseCpp()) {
+    return(.TransferCpp(set, pc, end, FALSE))
   }
-  r
+  .Transfer(set, pc, end, FALSE)[["r"]]
 }
 
 .PathKids <- function(tree, v) {
@@ -1103,6 +1105,11 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
     switch(
       move,
       tree = {
+        if (is.null(msg)) {
+          # The upward pass, kept until the tree or the set changes
+          msg <- .Messages(tree, set)
+          st[["msg"]] <- msg
+        }
         draw <- .SampleTree(tree, set, msg)
         changed <- nodes
         newPaths <- draw[["paths"]]
@@ -1111,16 +1118,18 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
       tip = {
         tips <- nodes[nodes <= nTip]
         v <- tips[[.Sample1(rep(1, length(tips)))]]
-        draw <- .SampleClade(tree, set, msg, paths, bin, v, bin[[parent[[v]]]])
+        draw <- .SampleTip(tree, set, v, bin[[parent[[v]]]])
         changed <- v
-        newPaths <- draw[["paths"]]
-        newBin <- draw[["bin"]]
+        newPaths <- paths
+        newPaths[[v]] <- draw
+        newBin <- bin
+        newBin[v] <- draw[["k"]][[length(draw[["k"]])]]
       },
       branch = {
         v <- nodes[[.Sample1(rep(1, length(nodes)))]]
         changed <- v
         newPaths <- paths
-        newPaths[[v]] <- .SampleBranch(set, msg[["pieces"]][[v]], NULL,
+        newPaths[[v]] <- .SampleBranch(set, .Pieces(tree, set, v), NULL,
                                        .TopBin(tree, bin, v), bin[[v]])
         newBin <- bin
       },
@@ -1135,30 +1144,33 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
         startW <- set[["prior"]] / (if (set[["joint"]]) set[["survive"]] else 1)
         if (pick > length(internal)) {
           top <- length(bin)
-          newBin[top] <- .Sample1(startW * .TransferCol(msg[["pieces"]][[root]],
-                                                        bin[[root]]))
+          pcRoot <- .Pieces(tree, set, root)
+          newBin[top] <- .Sample1(startW * .TransferCol(set, pcRoot, bin[[root]]))
           changed <- root
-          newPaths[[root]] <- .SampleBranch(set, msg[["pieces"]][[root]], NULL,
-                                            newBin[[top]], bin[[root]])
+          newPaths[[root]] <- .SampleBranch(set, pcRoot, NULL, newBin[[top]],
+                                            bin[[root]])
         } else {
           v <- internal[[pick]]
           kids <- .PathKids(tree, v)
+          changed <- c(if (v != root || origin) v, kids)
+          # Pieces of the branches at v, in the order of `changed`
+          pcs <- lapply(changed, function(u) .Pieces(tree, set, u))
+          PiecesOf <- function(u) pcs[[match(u, changed)]]
           w <- if (v == root && !origin) {
             startW
           } else if (tree[["sampled"]][v - nTip]) {
-            set[["psi"]] * .TransferRow(msg[["pieces"]][[v]], .TopBin(tree, bin, v))
+            set[["psi"]] * .TransferRow(set, PiecesOf(v), .TopBin(tree, bin, v))
           } else {
-            set[["lambda"]] * .TransferRow(msg[["pieces"]][[v]], .TopBin(tree, bin, v))
+            set[["lambda"]] * .TransferRow(set, PiecesOf(v), .TopBin(tree, bin, v))
           }
           for (kid in kids) {
-            w <- w * .TransferCol(msg[["pieces"]][[kid]], bin[[kid]])
+            w <- w * .TransferCol(set, PiecesOf(kid), bin[[kid]])
           }
           newBin[v] <- .Sample1(w)
           sa <- tree[["kids"]][v - nTip, ]
           newBin[sa[sa <= nTip & tree[["tipType"]][pmin(sa, nTip)] == "ancestor"]] <- newBin[v]
-          changed <- c(if (v != root || origin) v, kids)
           for (u in changed) {
-            newPaths[[u]] <- .SampleBranch(set, msg[["pieces"]][[u]], NULL,
+            newPaths[[u]] <- .SampleBranch(set, PiecesOf(u), NULL,
                                            .TopBin(tree, newBin, u), newBin[[u]])
           }
         }

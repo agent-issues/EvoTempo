@@ -116,3 +116,16 @@
   cached evaluation; the penguin pipeline uses it, to the same values bit for
   bit, and runs 14-28% faster per iteration (two machines)
   ([#110](https://github.com/agent-issues/EvoTempo/issues/110)).
+- `TempoMCMC()` no longer forms the transfer matrices of the frozen proposal
+  model.  Each move applies the kernel of a time slice from the slice's
+  eigenpairs, in O(K^2) for K bins (internal `.SliceRow()`, `.SliceCol()`,
+  `.SliceMatVec()`, `.SliceVecMat()`); the upward pass is computed only when
+  a `tree` or `joint` move needs it; the eigenpairs come from LAPACK's
+  `dstevr`; and a move of the start age computes only the slices that its
+  bridges cross.  With the eigenpairs unchanged, seeded chains are the same
+  bit for bit; with `dstevr` they are those that the earlier engine gives
+  with the eigenpairs of `eigen()`.  On the penguin data, on one core, an
+  iteration takes 0.13 s instead of 0.17 at K = 26, 0.22 s instead of 0.40
+  at K = 51, and 0.63 s instead of 2.0 at K = 101.
+  `EVOTEMPO_CACHE_CHECK=1` now checks the cached values before every move
+  ([#126](https://github.com/agent-issues/EvoTempo/issues/126)).

@@ -22,8 +22,9 @@ test_that("st$augLL matches .LogAugmented across every move type", {
                                              theta = 0.1, s = 1, rate = 0.5),
                    priors, nIter = 30L, burnin = 0L, thin = 1L,
                    nSlice = 5L, characters = chars,
-                   moves = c(tree = 1, node = 2, tip = 2, branch = 2, shift = 1,
-                             nodeAge = 2, slide = 1))
+                   moves = c(tree = 1, node = 2, tip = 2, branch = 2, joint = 1,
+                             shift = 1, nodeAge = 2, slide = 1),
+                   minAcceptance = 0)
   # The pinning is done inside TempoMCMC() — this run just has to complete
   # under EVOTEMPO_CACHE_CHECK = "1" without stop().
   expect_true(is.data.frame(run$samples))

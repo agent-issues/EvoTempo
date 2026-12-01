@@ -27,35 +27,55 @@
   tree
 }
 
-# Log of the frozen transfer row from bin k (vector over end bins)
-.LogTransferRow <- function(pc, k) {
-  if (.UseCpp()) {
-    return(.LogTransferRowCpp(pc, k))
-  }
-  r <- replace(numeric(nrow(pc[["M"]][[1]])), k, 1)
+# Frozen transfer of the branch with pieces `pc` from bin k: its row (the
+# vector over end bins, from top bin k) or its column (over top bins, to end
+# bin k), as a chain of slice kernels, scaled to a maximum of 1 after each
+# piece; `logScale` is the sum of the logs of the scales
+.Transfer <- function(set, pc, k, row) {
+  slice <- pc[["slice"]]
+  edges <- pc[["edges"]]
+  m <- length(slice)
+  r <- replace(numeric(nrow(set[["Q"]])), k, 1)
   logScale <- 0
-  for (M in pc[["M"]]) {
-    r <- as.vector(r %*% M)
-    top <- max(r)
-    r <- r / top
+  for (step in seq_len(m)) {
+    j <- if (row) step else m + 1L - step
+    span <- edges[[j]] - edges[[j + 1L]]
+    x <- if (step == 1L) {
+      if (row) .SliceRow(set, slice[[j]], span, k) else .SliceCol(set, slice[[j]], span, k)
+    } else if (row) {
+      .SliceVecMat(set, slice[[j]], span, r)
+    } else {
+      .SliceMatVec(set, slice[[j]], span, r)
+    }
+    top <- max(x)
+    r <- x / top
     logScale <- logScale + log(top)
   }
-  log(pmax(r, 0)) + logScale
+  list(r = r, logScale = logScale)
 }
 
-.LogTransferCol <- function(pc, j) {
+# Log of the frozen transfer row from bin k (vector over end bins)
+.LogTransferRow <- function(set, pc, k) {
   if (.UseCpp()) {
-    return(.LogTransferColCpp(pc, j))
+    return(.LogTransferCpp(set, pc, k, TRUE))
   }
-  r <- replace(numeric(nrow(pc[["M"]][[1]])), j, 1)
-  logScale <- 0
-  for (M in rev(pc[["M"]])) {
-    r <- as.vector(M %*% r)
-    top <- max(r)
-    r <- r / top
-    logScale <- logScale + log(top)
+  tr <- .Transfer(set, pc, k, TRUE)
+  log(pmax(tr[["r"]], 0)) + tr[["logScale"]]
+}
+
+.LogTransferCol <- function(set, pc, j) {
+  if (.UseCpp()) {
+    return(.LogTransferCpp(set, pc, j, FALSE))
   }
-  log(pmax(r, 0)) + logScale
+  tr <- .Transfer(set, pc, j, FALSE)
+  log(pmax(tr[["r"]], 0)) + tr[["logScale"]]
+}
+
+# Log of the frozen transfer of the branch with pieces `pc` applied to the
+# values `d` at its young end: log(sum_k T[l, k] d[k]) for each top bin l
+.LogTransferVec <- function(set, pc, d) {
+  back <- .Backward(set, pc, d)
+  log(pmax(back[["beta"]][[1]], 0)) + back[["logScale"]]
 }
 
 # Exact log density of one branch's path (CTMC part and exp(int g))
@@ -77,7 +97,7 @@
 .LogBridge <- function(tree, set, v, path, pc = .Pieces(tree, set, v)) {
   k <- path[["k"]]
   .LogPathExact(tree, set, v, path) - .PathWeight(set, pc, path) -
-    .LogTransferRow(pc, k[[1]])[[k[[length(k)]]]]
+    .LogTransferRow(set, pc, k[[1]])[[k[[length(k)]]]]
 }
 
 # Draw a bridge on branch v of `tree`; returns the path and its log density
@@ -115,7 +135,7 @@
   if (.UseCpp()) {
     return(.TipLogWeightsCpp(tree, set, v, kTop, pc))
   }
-  .LogTransferRow(pc, kTop) + log(.TipValues(tree, set)[v, ])
+  .LogTransferRow(set, pc, kTop) + log(.TipValues(tree, set)[v, ])
 }
 
 .DrawTip <- function(tree, set, v, kTop) {
@@ -153,17 +173,14 @@
     return(.NodeLogWeightsCpp(tree, set, v, factor, kTop, kids, ends))
   }
   lw <- log(factor)
-  lw <- lw + .LogTransferRow(.Pieces(tree, set, v), kTop)
+  lw <- lw + .LogTransferRow(set, .Pieces(tree, set, v), kTop)
   for (i in seq_along(kids)) {
     pc <- .Pieces(tree, set, kids[[i]])
     if (is.na(ends[[i]])) {
-      tipD <- log(.TipValues(tree, set)[kids[[i]], ])
-      nBin <- length(tipD)
-      lw <- lw + vapply(seq_len(nBin), function(l) {
-        .LogSumExp(.LogTransferRow(pc, l) + tipD)
-      }, 0)
+      # Sum over the tip's bins: the branch's transfer applied to its values
+      lw <- lw + .LogTransferVec(set, pc, .TipValues(tree, set)[kids[[i]], ])
     } else {
-      lw <- lw + .LogTransferCol(pc, ends[[i]])
+      lw <- lw + .LogTransferCol(set, pc, ends[[i]])
     }
   }
   lw

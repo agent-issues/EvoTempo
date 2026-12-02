@@ -148,7 +148,20 @@ double JumpTime(const std::vector<double>& cf, const double* lam,
 }
 
 // .Bridge(): endpoint-conditioned path in slice s (zero-based) from bin i to
-// bin j (one-based) over `span`; jump times measured from the old end
+// bin j (one-based) over `span`; jump times measured from the old end.
+//
+// Each per-neighbour weight is a spectral sum
+//   w_c = Q[a, c] * hp[j] / hp[c] * sum_k V[c, k] V[j, k] J_k,
+// where V is orthonormal so the bare spectral sum
+//   S_c = sum_k V[c, k] V[j, k] J_k
+// carries absolute round-off of order K * eps * max_k |J_k|.  A bare sum
+// below that floor is noise of indeterminate sign; feasibility based on
+// sum_c max(w_c, 0) would otherwise accept positive-sign noise as a real
+// weight (#136), so we treat any bare sum with |S_c| <= tau * max_k |J_k| as
+// exactly zero, where tau = kBridgeSpectralFloorFactor * K *
+// std::numeric_limits<double>::epsilon().  The factor is shared with the R
+// engine (see R/Paths.R, `.kBridgeSpectralFloorFactor`).
+static constexpr double kBridgeSpectralFloorFactor = 100.0;
 Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
   const int K = set.K;
   const EvoTempo::Slice& sl = set.At(s);
@@ -162,15 +175,15 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
   std::vector<double> rateDiff(K), jAll(K), eLam(K), w;
   std::vector<int> nbr;
   std::vector<std::vector<double> > coef;
+  const double floorFactor = kBridgeSpectralFloorFactor * K *
+    std::numeric_limits<double>::epsilon();
   while (true) {
     const double remain = span - now;
     const int a0 = a - 1;
     const double gaa = set.q(a0, a0) +
       (2 * set.lambda[a0] * sl.eBar[a0] - set.sigma[a0]);
-    // J_k(remain); for rd > 0 its exponential is exp(gaa remain), and
-    // exp(lam_k remain) = exp(gaa remain) (1 + expm1(-rd remain)) is kept for
-    // the root finder's start only
     const double eGaa = std::exp(gaa * remain);
+    double jScale = 0.0;
     for (int k = 0; k < K; ++k) {
       const double rd = rateDiff[k] = gaa - lam[k];
       if (rd > 0) {
@@ -182,7 +195,10 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
         jAll[k] = rd < 0 ? eLam[k] * -std::expm1(rd * remain) / -rd :
           remain * eLam[k];
       }
+      const double aj = std::fabs(jAll[k]);
+      if (aj > jScale) jScale = aj;
     }
+    const double absFloor = floorFactor * jScale;
     nbr.clear();
     coef.clear();
     for (int c = 0; c < K; ++c) {
@@ -197,10 +213,19 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
       }
     }
     w.assign(1, a == j ? eGaa : 0.0);
-    std::vector<double> prod(K);
-    for (const std::vector<double>& cf : coef) {
+    std::vector<double> prod(K), bareProd(K);
+    for (size_t ci = 0; ci < coef.size(); ++ci) {
+      const std::vector<double>& cf = coef[ci];
+      const int c = nbr[ci] - 1;
       for (int k = 0; k < K; ++k) prod[k] = cf[k] * jAll[k];
-      w.push_back(LongSum(prod));
+      for (int k = 0; k < K; ++k) bareProd[k] = V[c + k * K] *
+        V[(j - 1) + k * K] * jAll[k];
+      const double bareSum = LongSum(bareProd);
+      if (std::fabs(bareSum) <= absFloor) {
+        w.push_back(0.0);
+      } else {
+        w.push_back(LongSum(prod));
+      }
     }
     long double pos = 0.0;
     for (double x : w) pos += std::max(x, 0.0);
@@ -218,6 +243,7 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
   }
   return out;
 }
+
 
 // .Pieces(tree, set, v), v zero-based
 Pieces MakePieces(const TreeView& tr, const FrozenSet& set, int v) {
@@ -726,11 +752,15 @@ double LogAugmentedCpp(List tree, List set, List paths, IntegerVector bin) {
   const int rootBin = bin[tr.origin ? tr.nAll : tr.root] - 1;  // start bin
   double condition;
   if (fs.joint) {
-    condition = std::log(fs.survive[rootBin]);
+    const double sv = fs.survive[rootBin];
+    if (!(sv > 0)) return R_NegInf;
+    condition = std::log(sv);
   } else {
     std::vector<double> ps(fs.K);
     for (int k = 0; k < fs.K; ++k) ps[k] = fs.prior[k] * fs.survive[k];
-    condition = std::log(LongSum(ps));
+    const double psum = LongSum(ps);
+    if (!(psum > 0)) return R_NegInf;
+    condition = std::log(psum);
   }
   return std::log(fs.prior[rootBin]) + pathPart + LongSum(lamTerms) +
     LongSum(psiTerms) + LongSum(tipTerms) - condition;

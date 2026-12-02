@@ -1187,7 +1187,7 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
     st[["charLL"]] else CharLL(tree, newPaths, st[["par"]], set)
   logRatio <- .LogWeight(tree, set, msg, newPaths, changed) -
     .LogWeight(tree, set, msg, paths, changed) + newChar - st[["charLL"]]
-  if (log(stats::runif(1)) < logRatio) {
+  if (is.finite(logRatio) && log(stats::runif(1)) < logRatio) {
     st[["paths"]] <- newPaths
     st[["bin"]] <- newBin
     st[["charLL"]] <- newChar

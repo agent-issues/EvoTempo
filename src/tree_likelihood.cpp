@@ -246,12 +246,16 @@ double PruneTreeCpp(List tree, NumericMatrix Q, NumericVector lambda,
   std::vector<double> terms(K);
   if (joint) {
     for (int k = 0; k < K; ++k) terms[k] = prior[k] * top[k] / survive[k];
-    return std::log(LongSum(terms)) + logScale;
+    const double total = LongSum(terms);
+    if (!(total > 0)) return R_NegInf;
+    return std::log(total) + logScale;
   }
   for (int k = 0; k < K; ++k) terms[k] = prior[k] * top[k];
   const double num = LongSum(terms);
   for (int k = 0; k < K; ++k) terms[k] = prior[k] * survive[k];
-  return std::log(num) + logScale - std::log(LongSum(terms));
+  const double denom = LongSum(terms);
+  if (!(num > 0) || !(denom > 0)) return R_NegInf;
+  return std::log(num) + logScale - std::log(denom);
 }
 
 // Solver counters since the last call, then reset (profiling)

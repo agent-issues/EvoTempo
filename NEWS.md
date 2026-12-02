@@ -1,5 +1,12 @@
 # EvoTempo 0.0.0.9000
 
+- Path-bridge feasibility uses a spectral round-off floor (`.Bridge()` in R and `Bridge()` in C++): a per-neighbour bare spectral sum `S_c = sum_k V[c,k] V[j,k] J_k` is treated as exactly zero when `|S_c| <= 100 * K * .Machine$double.eps * max_k |J_k|`.  Without the floor, feasibility was decided by the sign of round-off noise, which differed between builds (-O0 on the CI runner had tests 171 of test-Paths.R and 304 of test-Engine.R fail where -O2 on Hamilton passed them).  The factor 100 is `.kBridgeSpectralFloorFactor` in R and `kBridgeSpectralFloorFactor` in C++ ([#136]).
+- `.FrozenLikelihood()`, `.LogAugmented()` (R/Paths.R) and `.PruneTree()` (R/TreeLikelihood.R), and their C++ counterparts `LikelihoodCpp()` and `LogAugmentedCpp()`, compute each `sum(prior * ...)` once and return `-Inf` (no warning) when the sum is not positive, instead of `log()` of a near-zero signed round-off (which fired `In log(sum(prior * top)) : NaNs produced` on a Hymenoptera (1,0) K = 51 chain, [#136]).
+- `.PathMove()` (R/MCMC.R) adds `is.finite(logRatio)` to its acceptance test (the only acceptance site in the sampler that lacked the guard); a NaN/-Inf `logRatio` now rejects the proposal instead of raising "missing value where TRUE/FALSE needed" ([#136]).
+
+
+
+
 - Package scaffold.
 - dCET numerics: `TempoGrid()`, `TempoGenerator()` (central, upwind, square-root
   approximation), `BuddMannGenerator()`, `BinRates()`, `ExtinctionProbability()`,

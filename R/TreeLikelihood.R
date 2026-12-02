@@ -410,9 +410,14 @@ TreeLikelihood <- function(tree, par, model = DCETModel(), character = NULL,
     if (origin) pr else pr * pr
   }
   if (joint) {
-    log(sum(prior * top / survive)) + logScale
+    total <- sum(prior * top / survive)
+    if (!isTRUE(total > 0)) return(-Inf)
+    log(total) + logScale
   } else {
-    log(sum(prior * top)) + logScale - log(sum(prior * survive))
+    num <- sum(prior * top)
+    denom <- sum(prior * survive)
+    if (!isTRUE(num > 0) || !isTRUE(denom > 0)) return(-Inf)
+    log(num) + logScale - log(denom)
   }
 }
 

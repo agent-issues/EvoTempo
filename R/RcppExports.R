@@ -5,8 +5,28 @@
     .Call(`_EvoTempo_MkCharactersCpp`, tree, partitions, lengths, rates, variable)
 }
 
-.MkLikelihoodCpp <- function(tree, characters, lengths, nState) {
-    .Call(`_EvoTempo_MkLikelihoodCpp`, tree, characters, lengths, nState)
+.MkCpp <- function(tree, characters, lengths, nState, sites, cache) {
+    .Call(`_EvoTempo_MkCpp`, tree, characters, lengths, nState, sites, cache)
+}
+
+.MkSetCpp <- function(nTip, matrices, nState, sites) {
+    .Call(`_EvoTempo_MkSetCpp`, nTip, matrices, nState, sites)
+}
+
+.MkSetLogLikCpp <- function(handle, parent, lengths, matrices, nState) {
+    .Call(`_EvoTempo_MkSetLogLikCpp`, handle, parent, lengths, matrices, nState)
+}
+
+.MkCharsSetCpp <- function(nTip, partitions) {
+    .Call(`_EvoTempo_MkCharsSetCpp`, nTip, partitions)
+}
+
+.MkCharsSetLogLikCpp <- function(handle, parent, lengths, rates, variable) {
+    .Call(`_EvoTempo_MkCharsSetLogLikCpp`, handle, parent, lengths, rates, variable)
+}
+
+.MkCacheCpp <- function(clear, corrupt) {
+    .Call(`_EvoTempo_MkCacheCpp`, clear, corrupt)
 }
 
 .PiecesCpp <- function(tree, set, v) {
@@ -15,6 +35,22 @@
 
 .SliceExpCpp <- function(set, s, span) {
     .Call(`_EvoTempo_SliceExpCpp`, set, s, span)
+}
+
+.SliceRowCpp <- function(set, s, span, i) {
+    .Call(`_EvoTempo_SliceRowCpp`, set, s, span, i)
+}
+
+.SliceColCpp <- function(set, s, span, j) {
+    .Call(`_EvoTempo_SliceColCpp`, set, s, span, j)
+}
+
+.SliceMatVecCpp <- function(set, s, span, b) {
+    .Call(`_EvoTempo_SliceMatVecCpp`, set, s, span, b)
+}
+
+.SliceVecMatCpp <- function(set, s, span, a) {
+    .Call(`_EvoTempo_SliceVecMatCpp`, set, s, span, a)
 }
 
 .MessagesCpp <- function(tree, set) {
@@ -29,6 +65,10 @@
     .Call(`_EvoTempo_SampleBranchCpp`, set, pc, beta, kTop, end)
 }
 
+.SampleTipCpp <- function(tree, set, v, kTop) {
+    .Call(`_EvoTempo_SampleTipCpp`, tree, set, v, kTop)
+}
+
 .SampleTreeCpp <- function(tree, set, msg) {
     .Call(`_EvoTempo_SampleTreeCpp`, tree, set, msg)
 }
@@ -41,8 +81,8 @@
     .Call(`_EvoTempo_PathWeightCpp`, set, pc, path)
 }
 
-.LogWeightCpp <- function(tree, set, msg, paths, nodes) {
-    .Call(`_EvoTempo_LogWeightCpp`, tree, set, msg, paths, nodes)
+.LogWeightCpp <- function(tree, set, paths, nodes) {
+    .Call(`_EvoTempo_LogWeightCpp`, tree, set, paths, nodes)
 }
 
 .LogAugmentedCpp <- function(tree, set, paths, bin) {
@@ -53,8 +93,8 @@
     .Call(`_EvoTempo_CharacterLengthsCpp`, tree, x, paths, rate, gamma)
 }
 
-.SlicesCpp <- function(set, mids, off) {
-    .Call(`_EvoTempo_SlicesCpp`, set, mids, off)
+.SlicesCpp <- function(set, mids, off, which) {
+    .Call(`_EvoTempo_SlicesCpp`, set, mids, off, which)
 }
 
 .ExtinctionCpp <- function(times, Q, lambda, mu, psi, rho, rtol, atol) {
@@ -73,12 +113,12 @@
     .Call(`_EvoTempo_SolverCountsCpp`)
 }
 
-.LogTransferRowCpp <- function(pc, k) {
-    .Call(`_EvoTempo_LogTransferRowCpp`, pc, k)
+.LogTransferCpp <- function(set, pc, k, row) {
+    .Call(`_EvoTempo_LogTransferCpp`, set, pc, k, row)
 }
 
-.LogTransferColCpp <- function(pc, j) {
-    .Call(`_EvoTempo_LogTransferColCpp`, pc, j)
+.TransferCpp <- function(set, pc, k, row) {
+    .Call(`_EvoTempo_TransferCpp`, set, pc, k, row)
 }
 
 .LogPathExactCpp <- function(tree, set, v, path) {

@@ -99,3 +99,33 @@
   `samples`.  Chains on plain character matrices are unchanged
   ([#97](https://github.com/agent-issues/EvoTempo/issues/97),
   [#47](https://github.com/agent-issues/EvoTempo/issues/47)).
+- `TempoMCMC()` tree move `fnpr`: fixed-node-height prune and regraft onto a
+  nearby lineage, chosen within a log-uniform MRCA-age threshold, so that it
+  mixes local (narrow-exchange-like) and global rearrangements
+  ([#110](https://github.com/agent-issues/EvoTempo/issues/110)).
+- The C++ engine of `MkLikelihood()` caches partial likelihoods per character
+  matrix between calls, so a `TempoMCMC()` proposal recomputes only the nodes
+  whose subtree or child branch lengths changed; results are bitwise those of a
+  full evaluation.  `options(EvoTempo.mkCache = FALSE)` turns the cache off.
+  On the penguin data the cache saves 5-15% of an iteration; the penguin
+  pipeline's Mkv correction, now computed in C++, gives most of a 1.7-1.9x
+  speed-up ([#110](https://github.com/agent-issues/EvoTempo/issues/110)).
+- Character matrices that are always scored together (the partitions of a
+  dataset) can be registered once and scored in one C++ call (internal
+  `.MkSet()`, `.MkSetLogLik()`), which removes most of the fixed cost of a
+  cached evaluation; the penguin pipeline uses it, to the same values bit for
+  bit, and runs 14-28% faster per iteration (two machines)
+  ([#110](https://github.com/agent-issues/EvoTempo/issues/110)).
+- `TempoMCMC()` no longer forms the transfer matrices of the frozen proposal
+  model.  Each move applies the kernel of a time slice from the slice's
+  eigenpairs, in O(K^2) for K bins (internal `.SliceRow()`, `.SliceCol()`,
+  `.SliceMatVec()`, `.SliceVecMat()`); the upward pass is computed only when
+  a `tree` or `joint` move needs it; the eigenpairs come from LAPACK's
+  `dstevr`; and a move of the start age computes only the slices that its
+  bridges cross.  With the eigenpairs unchanged, seeded chains are the same
+  bit for bit; with `dstevr` they are those that the earlier engine gives
+  with the eigenpairs of `eigen()`.  On the penguin data, on one core, an
+  iteration takes 0.13 s instead of 0.17 at K = 26, 0.22 s instead of 0.40
+  at K = 51, and 0.63 s instead of 2.0 at K = 101.
+  `EVOTEMPO_CACHE_CHECK=1` now checks the cached values before every move
+  ([#126](https://github.com/agent-issues/EvoTempo/issues/126)).

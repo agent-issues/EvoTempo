@@ -27,35 +27,55 @@
   tree
 }
 
-# Log of the frozen transfer row from bin k (vector over end bins)
-.LogTransferRow <- function(pc, k) {
-  if (.UseCpp()) {
-    return(.LogTransferRowCpp(pc, k))
-  }
-  r <- replace(numeric(nrow(pc[["M"]][[1]])), k, 1)
+# Frozen transfer of the branch with pieces `pc` from bin k: its row (the
+# vector over end bins, from top bin k) or its column (over top bins, to end
+# bin k), as a chain of slice kernels, scaled to a maximum of 1 after each
+# piece; `logScale` is the sum of the logs of the scales
+.Transfer <- function(set, pc, k, row) {
+  slice <- pc[["slice"]]
+  edges <- pc[["edges"]]
+  m <- length(slice)
+  r <- replace(numeric(nrow(set[["Q"]])), k, 1)
   logScale <- 0
-  for (M in pc[["M"]]) {
-    r <- as.vector(r %*% M)
-    top <- max(r)
-    r <- r / top
+  for (step in seq_len(m)) {
+    j <- if (row) step else m + 1L - step
+    span <- edges[[j]] - edges[[j + 1L]]
+    x <- if (step == 1L) {
+      if (row) .SliceRow(set, slice[[j]], span, k) else .SliceCol(set, slice[[j]], span, k)
+    } else if (row) {
+      .SliceVecMat(set, slice[[j]], span, r)
+    } else {
+      .SliceMatVec(set, slice[[j]], span, r)
+    }
+    top <- max(x)
+    r <- x / top
     logScale <- logScale + log(top)
   }
-  log(pmax(r, 0)) + logScale
+  list(r = r, logScale = logScale)
 }
 
-.LogTransferCol <- function(pc, j) {
+# Log of the frozen transfer row from bin k (vector over end bins)
+.LogTransferRow <- function(set, pc, k) {
   if (.UseCpp()) {
-    return(.LogTransferColCpp(pc, j))
+    return(.LogTransferCpp(set, pc, k, TRUE))
   }
-  r <- replace(numeric(nrow(pc[["M"]][[1]])), j, 1)
-  logScale <- 0
-  for (M in rev(pc[["M"]])) {
-    r <- as.vector(M %*% r)
-    top <- max(r)
-    r <- r / top
-    logScale <- logScale + log(top)
+  tr <- .Transfer(set, pc, k, TRUE)
+  log(pmax(tr[["r"]], 0)) + tr[["logScale"]]
+}
+
+.LogTransferCol <- function(set, pc, j) {
+  if (.UseCpp()) {
+    return(.LogTransferCpp(set, pc, j, FALSE))
   }
-  log(pmax(r, 0)) + logScale
+  tr <- .Transfer(set, pc, j, FALSE)
+  log(pmax(tr[["r"]], 0)) + tr[["logScale"]]
+}
+
+# Log of the frozen transfer of the branch with pieces `pc` applied to the
+# values `d` at its young end: log(sum_k T[l, k] d[k]) for each top bin l
+.LogTransferVec <- function(set, pc, d) {
+  back <- .Backward(set, pc, d)
+  log(pmax(back[["beta"]][[1]], 0)) + back[["logScale"]]
 }
 
 # Exact log density of one branch's path (CTMC part and exp(int g))
@@ -77,7 +97,7 @@
 .LogBridge <- function(tree, set, v, path, pc = .Pieces(tree, set, v)) {
   k <- path[["k"]]
   .LogPathExact(tree, set, v, path) - .PathWeight(set, pc, path) -
-    .LogTransferRow(pc, k[[1]])[[k[[length(k)]]]]
+    .LogTransferRow(set, pc, k[[1]])[[k[[length(k)]]]]
 }
 
 # Draw a bridge on branch v of `tree`; returns the path and its log density
@@ -115,7 +135,7 @@
   if (.UseCpp()) {
     return(.TipLogWeightsCpp(tree, set, v, kTop, pc))
   }
-  .LogTransferRow(pc, kTop) + log(.TipValues(tree, set)[v, ])
+  .LogTransferRow(set, pc, kTop) + log(.TipValues(tree, set)[v, ])
 }
 
 .DrawTip <- function(tree, set, v, kTop) {
@@ -153,17 +173,14 @@
     return(.NodeLogWeightsCpp(tree, set, v, factor, kTop, kids, ends))
   }
   lw <- log(factor)
-  lw <- lw + .LogTransferRow(.Pieces(tree, set, v), kTop)
+  lw <- lw + .LogTransferRow(set, .Pieces(tree, set, v), kTop)
   for (i in seq_along(kids)) {
     pc <- .Pieces(tree, set, kids[[i]])
     if (is.na(ends[[i]])) {
-      tipD <- log(.TipValues(tree, set)[kids[[i]], ])
-      nBin <- length(tipD)
-      lw <- lw + vapply(seq_len(nBin), function(l) {
-        .LogSumExp(.LogTransferRow(pc, l) + tipD)
-      }, 0)
+      # Sum over the tip's bins: the branch's transfer applied to its values
+      lw <- lw + .LogTransferVec(set, pc, .TipValues(tree, set)[kids[[i]], ])
     } else {
-      lw <- lw + .LogTransferCol(pc, ends[[i]])
+      lw <- lw + .LogTransferCol(set, pc, ends[[i]])
     }
   }
   lw
@@ -192,6 +209,46 @@
   hangs <- parent[nodes] == p
   top[hangs] <- tree[["age"]][[parent[[p]]]]
   nodes[top > at & tree[["age"]][nodes] < at]
+}
+
+# Span of the fnpr threshold: H - age(p) = (R - age(p)) * .fnprSpan ^ -U,
+# R the root age and U ~ U(-1, 1): with probability 1/2 every lineage is a
+# target (H > R), and otherwise H - age(p) is log-uniform on
+# [(R - age(p)) / .fnprSpan, R - age(p)]
+.fnprSpan <- 100
+
+# Parents in the pruned tree: node `p` removed, its children hanging from its
+# parent (the pruned clade below `p` is never visited)
+.PrunedParent <- function(tree, p) {
+  parent <- tree[["parent"]]
+  parent[parent == p] <- parent[[p]]
+  parent
+}
+
+# Age of the most recent common ancestor of `a` and each of `b`, in the tree
+# with parents `parent`
+.MRCAAge <- function(tree, parent, a, b) {
+  root <- tree[["root"]]
+  ancA <- a
+  while (ancA[[length(ancA)]] != root) {
+    ancA <- c(ancA, parent[[ancA[[length(ancA)]]]])
+  }
+  vapply(b, function(u) {
+    while (!(u %in% ancA)) {
+      u <- parent[[u]]
+    }
+    tree[["age"]][[u]]
+  }, 0)
+}
+
+# Targets of an fnpr move: lineages crossing age(p) in the pruned tree, other
+# than `sib`, whose MRCA with `sib` there is no older than `threshold`
+.FnprTargets <- function(tree, p, sib, clade, threshold) {
+  crossing <- setdiff(.Crossing(tree, tree[["age"]][[p]], p, clade), sib)
+  if (!length(crossing)) {
+    return(crossing)
+  }
+  crossing[.MRCAAge(tree, .PrunedParent(tree, p), sib, crossing) <= threshold]
 }
 
 .Descendants <- function(tree, v) {
@@ -300,6 +357,47 @@
              fwd[["logQ"]] - draw[["logQ"]] +
              log(length(fwdTargets)) - log(length(revTargets)) +
              log(length(cand)) - log(length(.SlideNodes(newTree))))
+    },
+    fnpr = {
+      # Fixed-node-height prune and regraft onto a nearby lineage
+      # (dev/plans/local-fnpr.md): p keeps its age; targets are the lineages
+      # crossing age(p) whose MRCA with sib in the pruned tree is no older
+      # than a random threshold, so that forward and reverse target sets have
+      # the same size, and their counts cancel from the Hastings ratio
+      cand <- .SlideNodes(tree)
+      if (!length(cand)) return(NULL)
+      v <- cand[[.Sample1(rep(1, length(cand)))]]
+      p <- parent[[v]]
+      pp <- parent[[p]]
+      sib <- setdiff(tree[["kids"]][p - nTip, ], v)
+      clade <- .Descendants(tree, v)
+      excess <- age[[tree[["root"]]]] - age[[p]]
+      threshold <- age[[p]] + excess * .fnprSpan ^ -stats::runif(1, -1, 1)
+      fwdTargets <- .FnprTargets(tree, p, sib, clade, threshold)
+      if (!length(fwdTargets)) return(NULL)
+      y <- fwdTargets[[.Sample1(rep(1, length(fwdTargets)))]]
+      newTree <- tree
+      newTree[["parent"]][sib] <- pp
+      x <- newTree[["parent"]][[y]]
+      newTree[["parent"]][p] <- x
+      newTree[["parent"]][y] <- p
+      newTree <- .Rebuild(newTree)
+      # The reverse move (target sib) exists, with as many targets
+      revTargets <- .FnprTargets(newTree, p, y, clade, threshold)
+      stopifnot(sib %in% revTargets, length(revTargets) == length(fwdTargets))
+      lwNew <- .NodeLogWeights(newTree, set, p, set[["lambda"]], bin[[x]],
+                               c(y, v), bin[c(y, v)])
+      lwOld <- .NodeLogWeights(tree, set, p, set[["lambda"]], bin[[pp]],
+                               c(sib, v), bin[c(sib, v)])
+      draw <- .DrawFromLog(lwNew)
+      newBin <- bin
+      newBin[p] <- draw[["k"]]
+      nodes <- c(p, y, v, sib)
+      fwd <- Redraw(newTree, nodes, newBin)
+      list(tree = newTree, bin = newBin, paths = fwd[["paths"]],
+           logHastings = OldQ(nodes) + lwOld[[bin[[p]]]] - .LogSumExp(lwOld) -
+             fwd[["logQ"]] - draw[["logQ"]],
+           fnpr = list(v = v, y = y, threshold = threshold))
     },
     saJump = {
       fossils <- which(tree[["tipType"]] != "extant")

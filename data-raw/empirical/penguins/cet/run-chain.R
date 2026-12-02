@@ -25,8 +25,12 @@
 #                    every variant is stored in the checkpoint and checked on
 #                    resume (#74)
 #   CET_SEED         RNG seed (default 1000 * cell + rep)
+#   CET_START_INDEX  index of the start parameters, CetStart(index) (default:
+#                    the production chain k, or rep for other labels)
 #   CET_NSLICE       frozen-model time slices (default 20)
 #   CET_TREE_MOVES   scale of the tree-move counts (default 1)
+#   CET_FNPR         fnpr moves (#110) per iteration as a multiple of 0.15 of the
+#                    bifurcations (default 0: none, as in the stage-1 chains)
 #   CET_NBIN, CET_ZMAX   tempo grid (default 26 bins, z in [-5, 5])
 #   CET_STATES       "true" (default) to save per-sample states for
 #                    bayes-factors.R
@@ -127,6 +131,14 @@ if (file.exists(ckpFile)) {
     stop(sprintf("%s started from %s (md5 %s); this run would load %s (md5 %s)", ckpFile,
                  ckp$startTree, ckp$startTreeMd5, startTree, startTreeMd5))
   }
+  # The tempo location and scheme of the chain (#116); checkpoints written
+  # before #116 record none and were run under "bm" with the central scheme
+  ckpLoc <- c(location = if (is.null(ckp$location)) "bm (unrecorded, before #116)" else ckp$location,
+              scheme = if (is.null(ckp$scheme)) "central (unrecorded)" else ckp$scheme)
+  if (!identical(unname(ckpLoc), c(model$location, model$scheme))) {
+    stop(sprintf("%s holds a chain run with location %s, scheme %s; this run has location %s, scheme %s",
+                 ckpFile, ckpLoc[["location"]], ckpLoc[["scheme"]], model$location, model$scheme))
+  }
   if (!identical(ckp$captured$st$tree$tipLabel, rownames(dat$characters))) {
     stop("the checkpoint's tip order differs from the character rows of ", startTree)
   }
@@ -135,8 +147,11 @@ if (file.exists(ckpFile)) {
   set.seed(EnvNum("CET_SEED", 1000 * cell + rep))
   ckp <- NULL
   # Dispersed starting parameters, seeded by chain (production chain k) or by
-  # replicate (other labels); redrawn while the start log posterior is not finite
-  startIndex <- if (is.na(chainK)) rep else chainK
+  # replicate (other labels); redrawn while the start log posterior is not
+  # finite.  CET_START_INDEX overrides the index, so that chains with other
+  # labels need not share the start parameters of production chain k = rep
+  # (#107 review, R107-15)
+  startIndex <- as.integer(EnvNum("CET_START_INDEX", if (is.na(chainK)) rep else chainK))
   startPar <- CetStart(startIndex, dat$tree, model, dat$characters, priors, nSlice)
   startInfo <- attributes(startPar)[c("attempts", "logPost")]
   startPar <- as.list(stats::setNames(unlist(startPar), names(startPar)))
@@ -193,6 +208,7 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
                      append = file.exists(accFile))
   ckp <- list(segment = k, captured = .cet$captured, label = label, beta = beta, gamma = gamma,
               power = power, mkv = mkv, rep = rep, thin = thin, seg = seg,
+              location = model$location, scheme = model$scheme,
               startTree = startTree, startTreeMd5 = startTreeMd5,
               start = if (is.null(ckp)) list(par = startPar, info = startInfo) else ckp$start)
   tmp <- paste0(ckpFile, ".tmp")

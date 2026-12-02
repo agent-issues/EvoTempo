@@ -25,9 +25,9 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// MkLikelihoodCpp
-double MkLikelihoodCpp(List tree, IntegerMatrix characters, NumericVector lengths, int nState);
-RcppExport SEXP _EvoTempo_MkLikelihoodCpp(SEXP treeSEXP, SEXP charactersSEXP, SEXP lengthsSEXP, SEXP nStateSEXP) {
+// MkCpp
+NumericVector MkCpp(List tree, IntegerMatrix characters, NumericVector lengths, int nState, bool sites, bool cache);
+RcppExport SEXP _EvoTempo_MkCpp(SEXP treeSEXP, SEXP charactersSEXP, SEXP lengthsSEXP, SEXP nStateSEXP, SEXP sitesSEXP, SEXP cacheSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -35,7 +35,77 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< IntegerMatrix >::type characters(charactersSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type lengths(lengthsSEXP);
     Rcpp::traits::input_parameter< int >::type nState(nStateSEXP);
-    rcpp_result_gen = Rcpp::wrap(MkLikelihoodCpp(tree, characters, lengths, nState));
+    Rcpp::traits::input_parameter< bool >::type sites(sitesSEXP);
+    Rcpp::traits::input_parameter< bool >::type cache(cacheSEXP);
+    rcpp_result_gen = Rcpp::wrap(MkCpp(tree, characters, lengths, nState, sites, cache));
+    return rcpp_result_gen;
+END_RCPP
+}
+// MkSetCpp
+SEXP MkSetCpp(int nTip, List matrices, IntegerVector nState, LogicalVector sites);
+RcppExport SEXP _EvoTempo_MkSetCpp(SEXP nTipSEXP, SEXP matricesSEXP, SEXP nStateSEXP, SEXP sitesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< int >::type nTip(nTipSEXP);
+    Rcpp::traits::input_parameter< List >::type matrices(matricesSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type nState(nStateSEXP);
+    Rcpp::traits::input_parameter< LogicalVector >::type sites(sitesSEXP);
+    rcpp_result_gen = Rcpp::wrap(MkSetCpp(nTip, matrices, nState, sites));
+    return rcpp_result_gen;
+END_RCPP
+}
+// MkSetLogLikCpp
+SEXP MkSetLogLikCpp(SEXP handle, IntegerVector parent, NumericVector lengths, List matrices, IntegerVector nState);
+RcppExport SEXP _EvoTempo_MkSetLogLikCpp(SEXP handleSEXP, SEXP parentSEXP, SEXP lengthsSEXP, SEXP matricesSEXP, SEXP nStateSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type handle(handleSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type parent(parentSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type lengths(lengthsSEXP);
+    Rcpp::traits::input_parameter< List >::type matrices(matricesSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type nState(nStateSEXP);
+    rcpp_result_gen = Rcpp::wrap(MkSetLogLikCpp(handle, parent, lengths, matrices, nState));
+    return rcpp_result_gen;
+END_RCPP
+}
+// MkCharsSetCpp
+SEXP MkCharsSetCpp(int nTip, List partitions);
+RcppExport SEXP _EvoTempo_MkCharsSetCpp(SEXP nTipSEXP, SEXP partitionsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< int >::type nTip(nTipSEXP);
+    Rcpp::traits::input_parameter< List >::type partitions(partitionsSEXP);
+    rcpp_result_gen = Rcpp::wrap(MkCharsSetCpp(nTip, partitions));
+    return rcpp_result_gen;
+END_RCPP
+}
+// MkCharsSetLogLikCpp
+SEXP MkCharsSetLogLikCpp(SEXP handle, IntegerVector parent, NumericVector lengths, NumericVector rates, bool variable);
+RcppExport SEXP _EvoTempo_MkCharsSetLogLikCpp(SEXP handleSEXP, SEXP parentSEXP, SEXP lengthsSEXP, SEXP ratesSEXP, SEXP variableSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type handle(handleSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type parent(parentSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type lengths(lengthsSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type rates(ratesSEXP);
+    Rcpp::traits::input_parameter< bool >::type variable(variableSEXP);
+    rcpp_result_gen = Rcpp::wrap(MkCharsSetLogLikCpp(handle, parent, lengths, rates, variable));
+    return rcpp_result_gen;
+END_RCPP
+}
+// MkCacheCpp
+List MkCacheCpp(bool clear, bool corrupt);
+RcppExport SEXP _EvoTempo_MkCacheCpp(SEXP clearSEXP, SEXP corruptSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< bool >::type clear(clearSEXP);
+    Rcpp::traits::input_parameter< bool >::type corrupt(corruptSEXP);
+    rcpp_result_gen = Rcpp::wrap(MkCacheCpp(clear, corrupt));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -62,6 +132,62 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type s(sSEXP);
     Rcpp::traits::input_parameter< double >::type span(spanSEXP);
     rcpp_result_gen = Rcpp::wrap(SliceExpCpp(set, s, span));
+    return rcpp_result_gen;
+END_RCPP
+}
+// SliceRowCpp
+NumericVector SliceRowCpp(List set, int s, double span, int i);
+RcppExport SEXP _EvoTempo_SliceRowCpp(SEXP setSEXP, SEXP sSEXP, SEXP spanSEXP, SEXP iSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type set(setSEXP);
+    Rcpp::traits::input_parameter< int >::type s(sSEXP);
+    Rcpp::traits::input_parameter< double >::type span(spanSEXP);
+    Rcpp::traits::input_parameter< int >::type i(iSEXP);
+    rcpp_result_gen = Rcpp::wrap(SliceRowCpp(set, s, span, i));
+    return rcpp_result_gen;
+END_RCPP
+}
+// SliceColCpp
+NumericVector SliceColCpp(List set, int s, double span, int j);
+RcppExport SEXP _EvoTempo_SliceColCpp(SEXP setSEXP, SEXP sSEXP, SEXP spanSEXP, SEXP jSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type set(setSEXP);
+    Rcpp::traits::input_parameter< int >::type s(sSEXP);
+    Rcpp::traits::input_parameter< double >::type span(spanSEXP);
+    Rcpp::traits::input_parameter< int >::type j(jSEXP);
+    rcpp_result_gen = Rcpp::wrap(SliceColCpp(set, s, span, j));
+    return rcpp_result_gen;
+END_RCPP
+}
+// SliceMatVecCpp
+NumericVector SliceMatVecCpp(List set, int s, double span, NumericVector b);
+RcppExport SEXP _EvoTempo_SliceMatVecCpp(SEXP setSEXP, SEXP sSEXP, SEXP spanSEXP, SEXP bSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type set(setSEXP);
+    Rcpp::traits::input_parameter< int >::type s(sSEXP);
+    Rcpp::traits::input_parameter< double >::type span(spanSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type b(bSEXP);
+    rcpp_result_gen = Rcpp::wrap(SliceMatVecCpp(set, s, span, b));
+    return rcpp_result_gen;
+END_RCPP
+}
+// SliceVecMatCpp
+NumericVector SliceVecMatCpp(List set, int s, double span, NumericVector a);
+RcppExport SEXP _EvoTempo_SliceVecMatCpp(SEXP setSEXP, SEXP sSEXP, SEXP spanSEXP, SEXP aSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type set(setSEXP);
+    Rcpp::traits::input_parameter< int >::type s(sSEXP);
+    Rcpp::traits::input_parameter< double >::type span(spanSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type a(aSEXP);
+    rcpp_result_gen = Rcpp::wrap(SliceVecMatCpp(set, s, span, a));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -104,6 +230,20 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type kTop(kTopSEXP);
     Rcpp::traits::input_parameter< SEXP >::type end(endSEXP);
     rcpp_result_gen = Rcpp::wrap(SampleBranchCpp(set, pc, beta, kTop, end));
+    return rcpp_result_gen;
+END_RCPP
+}
+// SampleTipCpp
+List SampleTipCpp(List tree, List set, int v, int kTop);
+RcppExport SEXP _EvoTempo_SampleTipCpp(SEXP treeSEXP, SEXP setSEXP, SEXP vSEXP, SEXP kTopSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type tree(treeSEXP);
+    Rcpp::traits::input_parameter< List >::type set(setSEXP);
+    Rcpp::traits::input_parameter< int >::type v(vSEXP);
+    Rcpp::traits::input_parameter< int >::type kTop(kTopSEXP);
+    rcpp_result_gen = Rcpp::wrap(SampleTipCpp(tree, set, v, kTop));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -151,17 +291,16 @@ BEGIN_RCPP
 END_RCPP
 }
 // LogWeightCpp
-double LogWeightCpp(List tree, List set, List msg, List paths, IntegerVector nodes);
-RcppExport SEXP _EvoTempo_LogWeightCpp(SEXP treeSEXP, SEXP setSEXP, SEXP msgSEXP, SEXP pathsSEXP, SEXP nodesSEXP) {
+double LogWeightCpp(List tree, List set, List paths, IntegerVector nodes);
+RcppExport SEXP _EvoTempo_LogWeightCpp(SEXP treeSEXP, SEXP setSEXP, SEXP pathsSEXP, SEXP nodesSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< List >::type tree(treeSEXP);
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
-    Rcpp::traits::input_parameter< List >::type msg(msgSEXP);
     Rcpp::traits::input_parameter< List >::type paths(pathsSEXP);
     Rcpp::traits::input_parameter< IntegerVector >::type nodes(nodesSEXP);
-    rcpp_result_gen = Rcpp::wrap(LogWeightCpp(tree, set, msg, paths, nodes));
+    rcpp_result_gen = Rcpp::wrap(LogWeightCpp(tree, set, paths, nodes));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -195,15 +334,16 @@ BEGIN_RCPP
 END_RCPP
 }
 // SlicesCpp
-List SlicesCpp(List set, NumericVector mids, NumericVector off);
-RcppExport SEXP _EvoTempo_SlicesCpp(SEXP setSEXP, SEXP midsSEXP, SEXP offSEXP) {
+List SlicesCpp(List set, NumericVector mids, NumericVector off, IntegerVector which);
+RcppExport SEXP _EvoTempo_SlicesCpp(SEXP setSEXP, SEXP midsSEXP, SEXP offSEXP, SEXP whichSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type mids(midsSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type off(offSEXP);
-    rcpp_result_gen = Rcpp::wrap(SlicesCpp(set, mids, off));
+    Rcpp::traits::input_parameter< IntegerVector >::type which(whichSEXP);
+    rcpp_result_gen = Rcpp::wrap(SlicesCpp(set, mids, off, which));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -277,27 +417,31 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// LogTransferRowCpp
-NumericVector LogTransferRowCpp(List pc, int k);
-RcppExport SEXP _EvoTempo_LogTransferRowCpp(SEXP pcSEXP, SEXP kSEXP) {
+// LogTransferCpp
+NumericVector LogTransferCpp(List set, List pc, int k, bool row);
+RcppExport SEXP _EvoTempo_LogTransferCpp(SEXP setSEXP, SEXP pcSEXP, SEXP kSEXP, SEXP rowSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< List >::type pc(pcSEXP);
     Rcpp::traits::input_parameter< int >::type k(kSEXP);
-    rcpp_result_gen = Rcpp::wrap(LogTransferRowCpp(pc, k));
+    Rcpp::traits::input_parameter< bool >::type row(rowSEXP);
+    rcpp_result_gen = Rcpp::wrap(LogTransferCpp(set, pc, k, row));
     return rcpp_result_gen;
 END_RCPP
 }
-// LogTransferColCpp
-NumericVector LogTransferColCpp(List pc, int j);
-RcppExport SEXP _EvoTempo_LogTransferColCpp(SEXP pcSEXP, SEXP jSEXP) {
+// TransferCpp
+NumericVector TransferCpp(List set, List pc, int k, bool row);
+RcppExport SEXP _EvoTempo_TransferCpp(SEXP setSEXP, SEXP pcSEXP, SEXP kSEXP, SEXP rowSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< List >::type pc(pcSEXP);
-    Rcpp::traits::input_parameter< int >::type j(jSEXP);
-    rcpp_result_gen = Rcpp::wrap(LogTransferColCpp(pc, j));
+    Rcpp::traits::input_parameter< int >::type k(kSEXP);
+    Rcpp::traits::input_parameter< bool >::type row(rowSEXP);
+    rcpp_result_gen = Rcpp::wrap(TransferCpp(set, pc, k, row));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -418,25 +562,35 @@ END_RCPP
 
 static const R_CallMethodDef CallEntries[] = {
     {"_EvoTempo_MkCharactersCpp", (DL_FUNC) &_EvoTempo_MkCharactersCpp, 5},
-    {"_EvoTempo_MkLikelihoodCpp", (DL_FUNC) &_EvoTempo_MkLikelihoodCpp, 4},
+    {"_EvoTempo_MkCpp", (DL_FUNC) &_EvoTempo_MkCpp, 6},
+    {"_EvoTempo_MkSetCpp", (DL_FUNC) &_EvoTempo_MkSetCpp, 4},
+    {"_EvoTempo_MkSetLogLikCpp", (DL_FUNC) &_EvoTempo_MkSetLogLikCpp, 5},
+    {"_EvoTempo_MkCharsSetCpp", (DL_FUNC) &_EvoTempo_MkCharsSetCpp, 2},
+    {"_EvoTempo_MkCharsSetLogLikCpp", (DL_FUNC) &_EvoTempo_MkCharsSetLogLikCpp, 5},
+    {"_EvoTempo_MkCacheCpp", (DL_FUNC) &_EvoTempo_MkCacheCpp, 2},
     {"_EvoTempo_PiecesCpp", (DL_FUNC) &_EvoTempo_PiecesCpp, 3},
     {"_EvoTempo_SliceExpCpp", (DL_FUNC) &_EvoTempo_SliceExpCpp, 3},
+    {"_EvoTempo_SliceRowCpp", (DL_FUNC) &_EvoTempo_SliceRowCpp, 4},
+    {"_EvoTempo_SliceColCpp", (DL_FUNC) &_EvoTempo_SliceColCpp, 4},
+    {"_EvoTempo_SliceMatVecCpp", (DL_FUNC) &_EvoTempo_SliceMatVecCpp, 4},
+    {"_EvoTempo_SliceVecMatCpp", (DL_FUNC) &_EvoTempo_SliceVecMatCpp, 4},
     {"_EvoTempo_MessagesCpp", (DL_FUNC) &_EvoTempo_MessagesCpp, 2},
     {"_EvoTempo_BridgeCpp", (DL_FUNC) &_EvoTempo_BridgeCpp, 5},
     {"_EvoTempo_SampleBranchCpp", (DL_FUNC) &_EvoTempo_SampleBranchCpp, 5},
+    {"_EvoTempo_SampleTipCpp", (DL_FUNC) &_EvoTempo_SampleTipCpp, 4},
     {"_EvoTempo_SampleTreeCpp", (DL_FUNC) &_EvoTempo_SampleTreeCpp, 3},
     {"_EvoTempo_SampleCladeCpp", (DL_FUNC) &_EvoTempo_SampleCladeCpp, 7},
     {"_EvoTempo_PathWeightCpp", (DL_FUNC) &_EvoTempo_PathWeightCpp, 3},
-    {"_EvoTempo_LogWeightCpp", (DL_FUNC) &_EvoTempo_LogWeightCpp, 5},
+    {"_EvoTempo_LogWeightCpp", (DL_FUNC) &_EvoTempo_LogWeightCpp, 4},
     {"_EvoTempo_LogAugmentedCpp", (DL_FUNC) &_EvoTempo_LogAugmentedCpp, 4},
     {"_EvoTempo_CharacterLengthsCpp", (DL_FUNC) &_EvoTempo_CharacterLengthsCpp, 5},
-    {"_EvoTempo_SlicesCpp", (DL_FUNC) &_EvoTempo_SlicesCpp, 3},
+    {"_EvoTempo_SlicesCpp", (DL_FUNC) &_EvoTempo_SlicesCpp, 4},
     {"_EvoTempo_ExtinctionCpp", (DL_FUNC) &_EvoTempo_ExtinctionCpp, 8},
     {"_EvoTempo_EGridCpp", (DL_FUNC) &_EvoTempo_EGridCpp, 8},
     {"_EvoTempo_PruneTreeCpp", (DL_FUNC) &_EvoTempo_PruneTreeCpp, 14},
     {"_EvoTempo_SolverCountsCpp", (DL_FUNC) &_EvoTempo_SolverCountsCpp, 0},
-    {"_EvoTempo_LogTransferRowCpp", (DL_FUNC) &_EvoTempo_LogTransferRowCpp, 2},
-    {"_EvoTempo_LogTransferColCpp", (DL_FUNC) &_EvoTempo_LogTransferColCpp, 2},
+    {"_EvoTempo_LogTransferCpp", (DL_FUNC) &_EvoTempo_LogTransferCpp, 4},
+    {"_EvoTempo_TransferCpp", (DL_FUNC) &_EvoTempo_TransferCpp, 4},
     {"_EvoTempo_LogPathExactCpp", (DL_FUNC) &_EvoTempo_LogPathExactCpp, 4},
     {"_EvoTempo_TipLogWeightsCpp", (DL_FUNC) &_EvoTempo_TipLogWeightsCpp, 5},
     {"_EvoTempo_NodeLogWeightsCpp", (DL_FUNC) &_EvoTempo_NodeLogWeightsCpp, 7},

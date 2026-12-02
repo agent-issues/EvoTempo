@@ -701,3 +701,24 @@ burn-in, bulk ESS):
   topology move).
 - Each production chain starts from one comparator posterior sample (tree
   and the shared parameters).
+
+
+## Required contract for externally defined moves (A3)
+
+Any proposal move defined outside the EvoTempo package itself — for example
+`FbdBlockMoves` in this pipeline's `common.R` — must keep the augmented-density
+cache on the chain state in sync with the move's effect on parameters:
+
+* On **acceptance** of a block move, set `st$augLL <- NULL` (so the next read
+  recomputes it) or compute a fresh value and assign it to `st$augLL`.
+* On **rejection** or an abandoned proposal, leave `st$augLL` as it stands:
+  the current value is still valid.
+
+If `st$augLL` is left stale after an accepted block move, downstream
+acceptance ratios use an outdated density and the chain is invalid.
+
+Setting `EVOTEMPO_CACHE_CHECK=1` makes `.CacheCheck()` compare the cached
+augmented density against a fresh computation before and after every move, not
+only at the end of each iteration, so this class of defect is caught at once.
+Setting `EVOTEMPO_MK_CACHE_CHECK=1` does the same for the character-likelihood
+pruner cache.

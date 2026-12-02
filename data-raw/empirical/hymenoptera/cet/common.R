@@ -337,7 +337,11 @@ FbdBlockMoves <- function(st, model, nSlice, burn, JP = NULL) {
     if (is.finite(logRatio) && log(stats::runif(1)) < logRatio) {
       st[["par"]] <- prop
       st[["set"]] <- get(".AddSlices", .ns)(tree, set, nSlice)
-      st[["msg"]] <- get(".Messages", .ns)(tree, st[["set"]])
+      # The engine keeps the log augmented density of the state in st$augLL
+      # (every move must leave it current), and the upward pass in st$msg
+      # only until the tree or the frozen model changes
+      st[["augLL"]] <- new
+      st["msg"] <- list(NULL)
       cur <- new
       .cet$blockAcc[[j]] <- .cet$blockAcc[[j]] + 1
       if (burn) .cet$blockHits[[j]] <- .cet$blockHits[[j]] + 1

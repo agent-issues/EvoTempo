@@ -70,6 +70,18 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// MkCacheCpp
+List MkCacheCpp(bool clear, bool corrupt);
+RcppExport SEXP _EvoTempo_MkCacheCpp(SEXP clearSEXP, SEXP corruptSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< bool >::type clear(clearSEXP);
+    Rcpp::traits::input_parameter< bool >::type corrupt(corruptSEXP);
+    rcpp_result_gen = Rcpp::wrap(MkCacheCpp(clear, corrupt));
+    return rcpp_result_gen;
+END_RCPP
+}
 // MkCharsSetCpp
 SEXP MkCharsSetCpp(int nTip, List partitions);
 RcppExport SEXP _EvoTempo_MkCharsSetCpp(SEXP nTipSEXP, SEXP partitionsSEXP) {
@@ -94,18 +106,6 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< NumericVector >::type rates(ratesSEXP);
     Rcpp::traits::input_parameter< bool >::type variable(variableSEXP);
     rcpp_result_gen = Rcpp::wrap(MkCharsSetLogLikCpp(handle, parent, lengths, rates, variable));
-    return rcpp_result_gen;
-END_RCPP
-}
-// MkCacheCpp
-List MkCacheCpp(bool clear, bool corrupt);
-RcppExport SEXP _EvoTempo_MkCacheCpp(SEXP clearSEXP, SEXP corruptSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< bool >::type clear(clearSEXP);
-    Rcpp::traits::input_parameter< bool >::type corrupt(corruptSEXP);
-    rcpp_result_gen = Rcpp::wrap(MkCacheCpp(clear, corrupt));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -565,9 +565,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_EvoTempo_MkCpp", (DL_FUNC) &_EvoTempo_MkCpp, 6},
     {"_EvoTempo_MkSetCpp", (DL_FUNC) &_EvoTempo_MkSetCpp, 4},
     {"_EvoTempo_MkSetLogLikCpp", (DL_FUNC) &_EvoTempo_MkSetLogLikCpp, 5},
+    {"_EvoTempo_MkCacheCpp", (DL_FUNC) &_EvoTempo_MkCacheCpp, 2},
     {"_EvoTempo_MkCharsSetCpp", (DL_FUNC) &_EvoTempo_MkCharsSetCpp, 2},
     {"_EvoTempo_MkCharsSetLogLikCpp", (DL_FUNC) &_EvoTempo_MkCharsSetLogLikCpp, 5},
-    {"_EvoTempo_MkCacheCpp", (DL_FUNC) &_EvoTempo_MkCacheCpp, 2},
     {"_EvoTempo_PiecesCpp", (DL_FUNC) &_EvoTempo_PiecesCpp, 3},
     {"_EvoTempo_SliceExpCpp", (DL_FUNC) &_EvoTempo_SliceExpCpp, 3},
     {"_EvoTempo_SliceRowCpp", (DL_FUNC) &_EvoTempo_SliceRowCpp, 4},

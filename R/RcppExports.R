@@ -17,16 +17,16 @@
     .Call(`_EvoTempo_MkSetLogLikCpp`, handle, parent, lengths, matrices, nState)
 }
 
+.MkCacheCpp <- function(clear, corrupt) {
+    .Call(`_EvoTempo_MkCacheCpp`, clear, corrupt)
+}
+
 .MkCharsSetCpp <- function(nTip, partitions) {
     .Call(`_EvoTempo_MkCharsSetCpp`, nTip, partitions)
 }
 
 .MkCharsSetLogLikCpp <- function(handle, parent, lengths, rates, variable) {
     .Call(`_EvoTempo_MkCharsSetLogLikCpp`, handle, parent, lengths, rates, variable)
-}
-
-.MkCacheCpp <- function(clear, corrupt) {
-    .Call(`_EvoTempo_MkCacheCpp`, clear, corrupt)
 }
 
 .PiecesCpp <- function(tree, set, v) {

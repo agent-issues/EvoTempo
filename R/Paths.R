@@ -165,6 +165,9 @@
 # slices to compute (the others are NULL): a proposal that is likely to be
 # rejected needs only those that its branches cross, and .CompleteSlices()
 # adds the rest if it is accepted.
+# (R130-5: builds bounds and a fresh slice list, then fills `which`. Discards
+# any `set$slices` already present: callers that add slices incrementally to
+# an existing set should call .CompleteSlices() / .FillSlices() directly.)
 .AddSlices <- function(tree, set, nSlice, which = seq_len(nSlice)) {
   Q <- set[["Q"]]
   nBin <- nrow(Q)

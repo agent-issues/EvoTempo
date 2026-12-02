@@ -457,6 +457,11 @@ GammaRates <- function(alpha, nCat = 4L) {
         out <- .MkCharsSetLogLikCpp(ce[["ptr"]], tree[["parent"]],
                                     as.double(lengths), as.double(rates), variable)
       }
+      if (is.null(out)) {
+        # Handle rebuild failed (pathological): fall back to the non-cache path
+        return(.MkCharactersCpp(tree, characters[["partitions"]],
+                                as.double(lengths), as.double(rates), variable))
+      }
       return(out)
     }
     return(.MkCharactersCpp(tree, characters[["partitions"]], as.double(lengths),

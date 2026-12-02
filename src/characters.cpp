@@ -711,7 +711,7 @@ double MkCharactersCpp(List tree, List partitions, NumericVector lengths,
         site = SiteLikelihoods(model, el, tr.nTip, nCol, tip.begin(), r);
       }
     } catch (const std::exception& e) {
-      stop(e.what());  // # nocov
+      stop("%s", e.what());  // # nocov
     }
     for (int c = 0; c < nData; ++c) {
       if (!(site[c] > 0.0)) return -std::numeric_limits<double>::infinity();
@@ -909,7 +909,12 @@ SEXP MkCharsSetLogLikCpp(SEXP handle, IntegerVector parent, NumericVector length
     if (!p.jc && !p.uni) { needBuild = true; break; }
   }
   if (needBuild) {
-    for (CharPart& p : s.parts) BuildPartPruner(p, s.nTip, r);
+    try {
+      for (CharPart& p : s.parts) BuildPartPruner(p, s.nTip, r);
+    } catch (const std::exception& e) {
+      CharsReset(s);
+      stop("%s", e.what());
+    }
     s.lastRates = r;
   } else {
     CharsSetRates(s, r);

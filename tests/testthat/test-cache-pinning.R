@@ -4,19 +4,8 @@
 # setting EVOTEMPO_CACHE_CHECK = "1"; TempoMCMC() then stop()s if a cached
 # value differs from its recomputation.
 
-CacheCheckOn <- function(envir = parent.frame()) {
-  old <- Sys.getenv("EVOTEMPO_CACHE_CHECK", unset = NA)
-  Sys.setenv(EVOTEMPO_CACHE_CHECK = "1")
-  restore <- if (is.na(old)) {
-    quote(Sys.unsetenv("EVOTEMPO_CACHE_CHECK"))
-  } else {
-    bquote(Sys.setenv(EVOTEMPO_CACHE_CHECK = .(old)))
-  }
-  do.call("on.exit", list(restore, add = TRUE), envir = envir)
-}
-
 test_that("st$augLL matches .LogAugmented across every move type", {
-  CacheCheckOn()
+  withr::local_envvar(EVOTEMPO_CACHE_CHECK = "1")
   expect_true(.CacheCheckOn())
   tree <- structure(list(edge = rbind(c(4, 5), c(5, 1), c(5, 2), c(4, 3)),
                          edge.length = c(1, 2, 2, 3),
@@ -45,7 +34,7 @@ test_that("Cache survives fnpr, saJump, originAge, SA tips, Gamma rates and upda
   # sampled-ancestor ages, fnpr, saJump, originAge; a free origin; and a
   # chain under Gamma alpha with charPriors.  Each run must complete with
   # EVOTEMPO_CACHE_CHECK = "1" without a .CacheCheck() stop().
-  CacheCheckOn()
+  withr::local_envvar(EVOTEMPO_CACHE_CHECK = "1")
   expect_true(.CacheCheckOn())
   # 5-tip phylo with a sampled ancestor (branch 3 length 0)
   phy <- structure(

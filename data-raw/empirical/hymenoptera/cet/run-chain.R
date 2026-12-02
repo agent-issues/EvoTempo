@@ -35,9 +35,11 @@
 #                    diagnostic variant without rate variation)
 #   CET_HOLO_CAL     "true" (default) or "false": Holometabola calibration on
 #                    or off (constraint kept), for prior-only comparisons
-#   CET_FBD_SCALE    "none" (default) or "lineage": the comparator's FBD-rate
-#                    prior on the rates at x = 0 or on the lineage-averaged
-#                    rates (common.R; diagnosis of cell (1, 0))
+#   CET_FBD_SCALE    "none" only (default); the "lineage" option was retired
+#                    in this pipeline (see common.R and README historical note)
+#                    when #116 made the mean-rate model the default: k = 1 to
+#                    within the SqRA scheme's discretisation and the option
+#                    became a no-op
 #   CET_S_MAX        upper bound of the prior on s (default 3)
 #   CET_STATES       "true" (default) to save per-sample states for
 #                    bayes-factors.R
@@ -95,6 +97,13 @@ hours <- EnvNum("CET_HOURS", 70)
 nSlice <- EnvNum("CET_NSLICE", 20)
 saveStates <- Sys.getenv("CET_STATES", "true") == "true"
 stopifnot(seg %% thin == 0, nIter %% seg == 0)
+# R115-3: TempoMCMC() runs burn-in in segment 1 only (segment 2+ pass burnin=0).
+# If CET_BURNIN > CET_SEG, segment 1 silently truncates burn-in to seg and
+# adaptation cannot continue, so refuse rather than produce a mis-adapted chain.
+if (burnin > seg) {
+  stop(sprintf("CET_BURNIN (%d) must not exceed CET_SEG (%d): burn-in is run in segment 1 only",
+               burnin, seg), call. = FALSE)
+}
 .cet$power <- power
 
 # Start tree (#89 review, R89-5): production chain k = 4 (rep - 1) + cell

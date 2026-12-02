@@ -161,8 +161,12 @@ if (args[[1]] == "eval") {
                  format(ckp$nRateCat), .cet$nRateCat))
   }
   dat <- LoadHymenoptera(startTree)
-  # The prior depends on beta when CET_FBD_SCALE = "lineage" (common.R); then
-  # each beta's log prior goes into cross.csv (prior_b<beta>)
+  # Pre-#116 (CET_FBD_SCALE = "lineage", retired) the FBD prior depended on
+  # beta, so each beta's log prior was written to cross.csv as prior_b<beta>.
+  # Under the mean-rate model (#116) the prior no longer depends on beta, so
+  # every prior_b<beta> column equals logPrior and the eval could use a single
+  # CetPriors(); the per-beta columns are kept for binary compatibility with
+  # existing cross.csv files and with LogQ()'s prior_b<beta> lookup below.
   priorsAt <- lapply(betas, CetPriors)
   priors <- CetPriors(me$beta)
   for (v in c("fbdScale", "sMax", "holoCal")) {
@@ -368,8 +372,9 @@ LogQ <- function(x, beta, gamma) {
     stop(sprintf("cross.csv has no column %s; rerun eval on every chain after adding a rung",
                  paste(setdiff(c(a, g), names(x)), collapse = " or ")), call. = FALSE)
   }
-  # The prior at beta (prior_b<beta>, written by eval since the
-  # CET_FBD_SCALE option; equal to logPrior when the prior does not depend on beta)
+  # The prior at beta (prior_b<beta>, written by eval since the retired
+  # CET_FBD_SCALE option; equal to logPrior under the mean-rate model (#116),
+  # since the prior no longer depends on beta - but older cross.csv may lack it)
   pb <- paste0("prior_b", FormatValue(beta))
   x[[a]] + x[[g]] + if (pb %in% names(x)) x[[pb]] else x$logPrior
 }

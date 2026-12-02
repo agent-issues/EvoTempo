@@ -8,7 +8,83 @@ the morphology-only RevBayes comparator of PR #79
 pipeline (`../../penguins/cet/`); this README lists what differs and why.
 Issue #86.
 
-**Status of this branch.**  Stacked on #98 (`gamma-acrv-97`): the
+
+## Status (PR #115 head)
+
+- **Model.** The EvoTempo engine uses the mean-rate location (#116, #117, #123):
+  a lineage's stationary log-tempo is N(-s^2/2, s^2), chosen so that
+  E_pi[e^x] = 1 and lambda, mu are the lineage-averaged rates.  Earlier versions
+  of this README, and of the pipeline's `common.R`, were written for the
+  previous parameterization in which lambda was the rate at x = 0 and
+  k = E_pi[e^(beta x)] differed from 1; where those statements remain they are
+  marked **(historical, pre-#116)**.
+- **Grid.** Production uses K = 51 bins, z in [-5, 5] (#123); the pipeline's
+  smoke and pilot used K = 26.
+- **`CET_FBD_SCALE` is retired.**  Under the mean-rate model the "lineage"
+  option was a no-op: with the DCETModel's default scheme (SqRA on a mean
+  grid) we measured |k - 1| < 1e-3 at every s in {0.25, 0.5, 1, 1.5, 2} and
+  both K in {26, 51} (zRange = c(-5, 5)); see **V115-1 numbers** below.
+  `LineageMean()` is gone from `common.R`; `check-prior-scale.R` and
+  `diag-prior-scale.R` are deleted; a chain that sets
+  `CET_FBD_SCALE = "lineage"` now stops with a message pointing to #116.
+- **Validated on this head** (verifier reports, PR #115 head abb5ca9):
+  - `check-prior.R` passes on this head (24 chains, both betas; CET max |z|
+    1.56 (beta 0) / 1.20 (beta 1); control >= 57; oracle acc 0.28-0.32).
+  - `check-mkv.R` on the reference tree equals RevBayes within AS91 window
+    (Gamma off 1.9e-10 abs; Gamma on 8.5e-7 abs / 1.4e-9 rel); C++ vs R
+    1.5e-15 rel; partitions sum to the whole matrix; constraint and power
+    both correct.
+  - `check-eval.sh` passes (CET_BF_TOL = 1e-15 fails as designed and deletes
+    stale `cross.csv`; default tolerance writes `cross.csv` with max |check|
+    = 1.3e-7, max |checkChar| = 4.5e-12).
+  - Resume identity: 3 segments of 50 vs 1 segment of 150 iterations is
+    bit-identical for cells (1, 0) and (1, 1) (max |diff| = 0 on all 27
+    numeric columns, 150 newicks character-identical).
+  - Hastings ratio and Jacobian of `FbdBlockMoves()` reconciled line by line
+    with the code (verifier V115-7).
+- **Historical.**  The `smoke-results/` tables and the pilot projections and
+  diagnoses below predate #116 (engine `gamma-acrv-97` @ da4dbd0,
+  `lib-da4dbd0`): they stand as a record of what was run, but every rate,
+  tempo-location and lineage-k number in them is pre-#116.  They have not
+  been regenerated on the mean-rate model.
+
+### V115-1 numbers: k = E_pi[e^x] under the current DCETModel
+
+Under the mean-rate model (#116) the stationary law is centred on -s^2/2 and
+E_pi[e^x] is 1 by construction; the only departure is the discretisation
+error of the generator scheme.  With the package default (SqRA on a mean
+grid), beta = 1, zRange = c(-5, 5):
+
+| s | K = 26: k | k - 1 | K = 51: k | k - 1 |
+|---|---|---|---|---|
+| 0.25 | 0.999999831 | -1.7e-07 | 0.999999690 | -3.1e-07 |
+| 0.50 | 0.999999043 | -9.6e-07 | 0.999998278 | -1.7e-06 |
+| 1.00 | 0.999988362 | -1.2e-05 | 0.999980267 | -2.0e-05 |
+| 1.50 | 0.999902335 | -9.8e-05 | 0.999844845 | -1.6e-04 |
+| 2.00 | 0.999362188 | -6.4e-04 | 0.999049470 | -9.5e-04 |
+
+The old `LineageMean()` forced the central scheme, which at K = 26 fails for
+every s >= 0.25 (its feasibility condition `h * max|z - centre| <= 2` is
+violated); at K = 51 the central scheme gives k - 1 = 3.0e-06 to 1.2e-02
+across the same s grid.  The upwind scheme is first-order and biases k down
+by up to 0.51 at s = 2, K = 26.  Only SqRA gives |k - 1| < 1e-3 across the
+full range, matching the mean-rate construction.
+
+## Bridge-sampling diagnostics
+
+`BridgeTwo()` iterates a ratio estimator that is correctly scored when the
+two densities overlap well, and loses accuracy as overlap falls.  Its
+reported `se` is a Monte Carlo spread, not a bias measure.  Verifier V115-6
+measured the bias on two unit-variance Gaussians with known log BF:
+at mu = 3 (true log BF 1.0) the estimate was 0.987 (SE 0.020) with Kish
+19.8; at mu = 4.5 (true 0.0) the estimate was -0.101 (SE 0.051) with Kish
+3.6 and `logBFfrom0` = -1.61 vs `logBFfrom1` = 0.33 (a 1.94 nat one-sided
+gap, just under the 2-nat gate).  In both cases the SE *under-states* the
+error.  The diagnostic to trust at low overlap is the `minKish < 100` flag;
+`se` and `maxOneSidedGap` can both pass at low overlap even when the bias
+is large.
+
+**Status of this branch** (historical, pre-#116; kept as the development record of the morphology-only pipeline).  Stacked on #98 (`gamma-acrv-97`): the
 characters now use the package's model (`MkCharacters()`: ordered
 characters, ambiguity sets, Mkv per missing-data mask, Gamma(4) rates among
 characters with a free shape alpha ~ Exp(1)), which is the comparator's
@@ -52,7 +128,7 @@ change of character model does not touch it.  Production is not launched.
 | `pilot-summary.R` | ESS per 1000 iterations of a pilot, for the cost projection |
 | `bayes-factors.R` | Cross-model evaluation of recorded states (`eval`) and bridge-sampling Bayes factors (`combine`), as the penguin pipeline |
 | `check-labels.R`, `check-segcap.R`, `check-eval.sh` | Checks of labels, the expected chain set and `combine`'s refusals (synthetic roots), of the segment caps, and of `eval`'s gate on a real chain (ports of the penguin scripts) |
-| `diag-ridge.R`, `diag-atol.R`, `diag-prior-scale.R`, `diag-rootage.R`, `diag-clock.R`, `check-prior-scale.R`, `summarise-rbstrict.R` | Diagnosis of the pilot's two problems (**Diagnosis of the pilot's two problems**); outputs in `smoke-results/diagnostics/` |
+| `diag-ridge.R`, `diag-atol.R`, `diag-rootage.R`, `diag-clock.R`, `summarise-rbstrict.R` | Diagnosis of the pilot's two problems (**Diagnosis of the pilot's two problems**); outputs in `smoke-results/diagnostics/` (**historical, pre-#116**).  The pre-#116 `diag-prior-scale.R` and `check-prior-scale.R` are gone: under the mean-rate model (#116) the `CET_FBD_SCALE = "lineage"` option they checked is a no-op (V115-1) and is retired. |
 | `smoke-results/` | `prior-check*.csv`; `mkv-check-*.csv`, `revbayes-check-mkv-fd807d10-*.txt`, `revbayes-data-check.txt`; smoke and pilot outputs; check outputs |
 
 ## Data conversion (`prepare.R`)
@@ -78,7 +154,8 @@ change of character model does not touch it.  Production is not launched.
 ## Model, priors and the comparator (`common.R`)
 
 `DCETModel(beta, gamma, rho = 0.0005, condition = "extant", start = "root")`
-at the default grid (K = 26 bins, z in [-5, 5], central scheme), alpha = 1,
+at the default grid (K = 51 bins for production per #123, K = 26 for smoke,
+z in [-5, 5]; SqRA scheme on a mean-rate grid by package default), alpha = 1,
 delta = 0, removal 0, equilibrium start-bin prior.  Time in Myr.
 
 | Component | CET (this pipeline) | RevBayes `morph` comparator (#79) |
@@ -374,7 +451,11 @@ on the CET samples, or build an `MkPosterior`.  Summary trees: ConsTree
 (Quartet consensus has a 100-tip limit, so a majority-rule or another
 ConsTree method at 113 tips).
 
-## Smoke run and cost projection
+## Smoke run and cost projection (historical, pre-#116)
+
+All numbers in this section were produced before #116.  They stand as a record
+of the pipeline's pre-#116 behaviour and have not been regenerated on the
+mean-rate model.
 
 Hamilton, EvoTempo `gamma-acrv-97` @ da4dbd0 (`lib-da4dbd0`), this branch's
 files, `test` partition, one core per chain.  `smoke.sh` (Slurm 19473176,
@@ -471,35 +552,39 @@ excluded until finding 1 is resolved, and finding 2 may change everything):
 | `bayes-factors.R eval` | 0.04 s per state (both betas, both gammas): ~1 core-hour in all |
 | Ladder rungs, if needed (4 chains x up to 3 per edge x 4 edges, at the gamma = 1 speed) | up to ~11 400 |
 
-## Diagnosis of the pilot's two problems
+## Diagnosis of the pilot's two problems (historical, pre-#116)
 
-Scripts `diag-ridge.R`, `diag-atol.R`, `diag-prior-scale.R`,
+All numbers in this section were produced before #116; `diag-prior-scale.R`
+and `check-prior-scale.R` referenced here have since been deleted (**Status**,
+V115-1).  Scripts `diag-ridge.R`, `diag-atol.R`,
 `diag-rootage.R`, `diag-clock.R`; outputs in `smoke-results/diagnostics/`.
 Hamilton, EvoTempo da4dbd0, Slurm 19476083-19476389.
 
 ### Cell (1, 0): a ridge along s, not a bug
 
-- **Where the tempo process puts x.**  The generator is
-  Q = diag(e^(alpha x)) A, with A the Ornstein-Uhlenbeck operator in
-  z = x / s (mean 0, stationary sd 1) and alpha = 1 (`TempoGenerator()`).
-  The time change tilts the lineage-stationary law to
-  pi(z) proportional to phi(z) e^(-s z): mean x = -s^2 and
-  E_pi[e^x] = e^(-s^2 / 2) (on the grid, s = 1: -0.987 and 0.609; s = 2:
-  -3.80 and 0.142; `ridge-location.csv`).  The root-bin prior
-  (`rootPrior = "equilibrium"`, Perron vector of Q^T + R) keeps
-  E[e^x] at 0.93-1.05 for s = 0.25-3.  So the location is pinned, at -s^2,
-  and lambda, the rate at x = 0, is not the rate lineages have: with
-  beta = 1 a lineage's long-run birth rate is about lambda e^(-s^2 / 2).
-- **The runaway follows that law.**  Along the pilot chain
-  (`ridge-pilot.csv`), lambda rose from 94 to 1651 while s rose from 1.1 to
-  2.2 and the mean path x fell from -0.29 to -3.35; the tree-weighted rate
-  lambda <e^x> (`clock` / `treeLength`) rose only from 85 to 145, and
-  theta <e^x> stayed at about 0.003.  With beta = 1 and gamma = 0 only the
-  tree sees the tempo; it favours more rate heterogeneity among lineages
-  (larger s), which moves the lineages' tempo down and makes lambda grow
-  like e^(s^2 / 2).  The comparator's prior on (d, turnover, sampling
-  proportion) puts a tail of only 1/lambda on log lambda, and the prior on s
-  is weak, so nothing holds the chain.
+- **Where the tempo process puts x** (rewritten for the mean-rate model,
+  #116; the earlier text described the Budd & Mann parameterization).  The
+  generator is Q = diag(e^(alpha x)) A, with A the Ornstein-Uhlenbeck
+  operator and alpha = 1 (`TempoGenerator()`).  Under the mean-rate location
+  the grid is centred so that pi has mean -s^2/2 and E_pi[e^x] = 1 by
+  construction (we measured |E_pi[e^x] - 1| < 1e-3 on the K = 26, zRange =
+  (-5, 5) grid at every s in {0.25, 0.5, 1, 1.5, 2}; see V115-1 in **Status**).
+  So lambda is the lineage-averaged birth rate directly; the pre-#116
+  statement that a lineage's long-run birth rate is about lambda e^(-s^2 / 2)
+  **(historical, pre-#116)** no longer applies.
+- **The runaway follows that law** **(historical, pre-#116; numbers are
+  from the pre-#116 pilot and refer to lambda as the rate at x = 0).**  Along
+  the pilot chain (`ridge-pilot.csv`), lambda rose from 94 to 1651 while s
+  rose from 1.1 to 2.2 and the mean path x fell from -0.29 to -3.35; the
+  tree-weighted rate lambda <e^x> (`clock` / `treeLength`) rose only from 85
+  to 145, and theta <e^x> stayed at about 0.003.  With beta = 1 and
+  gamma = 0 only the tree sees the tempo; it favoured more rate
+  heterogeneity among lineages (larger s), which moved the lineages' tempo
+  down and made lambda grow like e^(s^2 / 2).  Under the mean-rate model
+  (#116) lambda is the lineage-averaged rate, so this diagnostic frame -
+  that lambda and s trade off along e^(s^2 / 2) - no longer describes the
+  parameters as the chain sees them; the reparameterisation itself (#116,
+  #117) is what the maintainer decision superseded fix C with.
 - **The posterior is flat along it; the cost explodes.**  On one fixed tree
   (the chain's last), along the straight line in log-parameter space from
   the segment-1 state to the last state (`ridge-profile.csv`): the marginal
@@ -521,65 +606,21 @@ Hamilton, EvoTempo da4dbd0, Slurm 19476083-19476389.
   beta 1), and atol 1e-60 against `FBDTreeLikelihood()` has sd 5.6e-7: the
   oracle is not affected.  `diag-ridge.R`'s profile reports both atols.
 
-**Fix options, tested** (`common.R` switches, defaults unchanged:
-`CET_FBD_SCALE = "lineage"` puts the comparator's prior on the
-lineage-averaged rates k lambda, k mu with k = E_pi[e^(beta x)]
-(`LineageMean()`; k = 1 at beta = 0, so cells with beta = 0 are unchanged;
-s then enters the joint prior and the FBD block moves use the general
-target); `CET_S_MAX` bounds the prior on s, here at 2, where the stationary
-law, centred at z = -s, still lies within the grid z in [-5, 5]: its
-lowest-bin mass is 9.4e-5 at s = 2 against 1.4e-3 at s = 3.)  Three pilots
-of cell (1, 0) from the original pilot's start (chain 3: draw 3, same seeds),
-200 burn-in + 3000 iterations (`fix-arms.csv`; quantiles 5/50/95% after 25%
-burn-in, bulk ESS):
-
-| Arm | Segments | Seconds per segment, median / max | lambda | lambda <e^x> | s | ESS s / root / tree length |
-|---|---|---|---|---|---|---|
-| original pilot | 9 (stalled) | 135 / 419 | 77 / 228 / 2340 | 66 / 109 / 211 | 1.03 / 1.48 / 2.33 | 14.6 / 1.9 / 1.8 |
-| A: lineage-averaged prior | 20 (stalls) | 133 / 656 | 93 / 419 / 1360 | 63 / 121 / 207 | 1.00 / 1.63 / 2.02 | 16.8 / 22.8 / 3.6 |
-| B: s <= 2 | 30 | 128 / 140 | 78 / 298 / 1240 | 59 / 103 / 163 | 1.07 / 1.68 / 1.98 | 21.1 / 1.9 / 1.4 |
-| C: both | 30 | 128 / 135 | 46 / 119 / 592 | 50 / 86 / 143 | 0.84 / 1.28 / 1.87 | 25.4 / 25.0 / 11.3 |
-
-- A alone makes it worse: it removes the 1/lambda brake, and the chain
-  stalls as the original did.
-- B alone stops the stall, but s piles up against the bound (95% quantile
-  1.98), so the bound does all the work, and lambda still reaches 1240.
-- C keeps lambda near the comparator's range (median 119; lambda <e^x> 86
-  against the comparator's lambda of about 44), keeps s away from the bound,
-  and mixes best; segment cost stays at 128-135 s.
-- **Decision (maintainer, 2026-11-25): fix C is superseded and must not
-  become a default.**  The tempo process is to be reparameterised in the
-  package so that its location is identified (for example a stationary mean
-  of 0, or lambda defined at the tempo mean).  The switches
-  `CET_FBD_SCALE` and `CET_S_MAX` stay as diagnostic options, off by default.
-- Longer pilot of C (for the record; Slurm 19477859, `$W/fixC-long`): cell
-  (1, 0), 2 chains (draws 3 and 7), 1000 burn-in + 20 000 iterations, thin
-  10, last 75% (`fixC-long.txt`, `fixC-long.csv`).  Both completed; 1.3-1.6
-  s per iteration (median segment 660-813 s per 500 iterations, slowest
-  2481 s).  Quantiles 5/50/95%: log lambda 3.71 / 5.20 / 6.82 (lambda
-  41 / 181 / 914), s 0.83 / 1.35 / 1.88 (P(s > 1.9) = 4.1%), lambda <e^x>
-  39.5 / 73.9 / 145, root age 550 / 649 / 770 Ma, clock rate
-  0.000988 / 0.001148 / 0.001333; R-hat 1.006-1.065 for parameters and
-  ages, 1.155 for charLL (bulk ESS 9.5); window medians of lambda 125-255
-  and s 1.21-1.52, no runaway.
-- Prior check of C with s free (`check-prior-scale.R`; oracle in
-  (log dbar, logit turnover, logit sampling, log s) with `TreeLikelihood()`,
-  negative control without the 2 log k Jacobian): **not completed**.  The
-  first run (40 000 iterations per chain) exceeded its 10-h limit; the second
-  (Slurm 19502537) finished 11 of 12 chains and failed on CET chain 803, where
-  a proposal of s beyond the bound reached `LineageMean()`, whose generator
-  overflowed (`eigen()`: "infinite or missing values"); `CetPriors()` now
-  rejects s outside its support before computing k.  The rerun for chain 803
-  (Slurm 19566813) was cancelled when C was superseded.  The 11 chains are in
-  `$W/prior-check-scale-v2/chain-*.rds`; no statistics were computed.
-- `diag-prior-scale.R` (unit checks): the default prior is unchanged
-  (beta 0 against beta 1: 0; against the hand sum: 1.8e-15);
-  `LineageMean(s, 1)` / e^(-s^2 / 2) = 1.0000, 1.0002, 1.0033, 1.0166 at
-  s = 0.25, 0.5, 1, 1.5 (grid against continuum); the lineage prior equals
-  its hand computation to 3.6e-15; the block-move Jacobian identity holds
-  to 5.3e-15.  With the defaults, smoke chains of cells (1, 0) and (1, 1)
-  are bit-identical to those before the change (`identity2.txt`), and
-  `check-labels.R` and `check-eval.sh` pass.
+**Fix options, tested** **(historical, pre-#116).**  Three fixes were
+piloted on cell (1, 0) at the pre-#116 (Budd & Mann) parameterization:
+(A) `CET_FBD_SCALE = "lineage"`, which put the comparator's prior on the
+lineage-averaged rates k lambda, k mu with k = E_pi[e^(beta x)]; (B) a
+tighter bound `CET_S_MAX = 2`; (C) A and B together.  Fix C kept lambda and
+s in the comparator's range in a 20 000-iteration pilot (chains 3 and 7 of
+the pre-#116 engine), but was **superseded by the maintainer decision
+(2026-11-25) to reparameterise the tempo process in the package**, which
+became #116 (mean-rate location).  Under #116 the lineage-averaged k = 1 to
+within discretisation (V115-1 in **Status**), so `CET_FBD_SCALE = "lineage"`
+is a no-op and has been retired in this pipeline; `LineageMean()`,
+`check-prior-scale.R` and `diag-prior-scale.R` are gone.  The pre-#116 arm
+pilots (`fix-arms.csv`, `fixC-long.csv` etc.) are kept in `smoke-results/`
+as the record of what was run; the numbers in them refer to the pre-#116
+model and should not be read as current-model estimates.
 
 ### Root ages: the strict clock, not the prior
 

@@ -136,7 +136,7 @@ CladeAge <- function(tree, members, mrca = FALSE) {
 # t ~ offset exponential, minimum 302 Ma, mean 396 Ma (the comparator's
 # clamped-exponential calibration, MrBayes `calibrate`): exp(-(t - 302)/94)/94.
 # Unnormalised, as in RevBayes (no renormalisation of the tree prior)
-HoloCalibration <- function(age) if (age > 302) -log(94) - (age - 302) / 94 else -Inf
+HoloCalibration <- function(age) if (age >= 302) -log(94) - (age - 302) / 94 else -Inf
 TreeTerm <- function(tree, calibration = .cet$holoCal) {
   a <- CladeAge(tree, .cet$holo)
   if (is.na(a)) -Inf else if (calibration) HoloCalibration(a) else 0
@@ -147,42 +147,32 @@ TreeTerm <- function(tree, calibration = .cet$holoCal) {
 # r = mu / lambda ~ U(0, 1), s = psi / (mu + psi) ~ U(0, 1):
 #   p(lambda, mu, psi) = 100 exp(-100 d) |d(d, r, s) / d(lambda, mu, psi)|,
 #   |J| = (lambda - mu) mu / (lambda^2 (mu + psi)^2).
-FbdLogPrior <- function(par, beta = 0) {
+FbdLogPrior <- function(par) {
   l <- par[["lambda"]]
   m <- par[["mu"]]
   p <- par[["psi"]]
   if (!(is.finite(l) && is.finite(m) && is.finite(p) && m > 0 && l > m && p > 0)) {
     return(-Inf)
   }
-  # Lineage-averaged rates (CET_FBD_SCALE = "lineage"; README, "Cell (1, 0)"):
-  # the density of (lambda, mu, psi) is that of (k lambda, k mu, psi) under the
-  # comparator's prior, times k^2 (the Jacobian), with k = LineageMean(s, beta)
-  k <- if (beta != 0 && .cet$fbdScale == "lineage") LineageMean(par[["s"]], beta) else 1
-  if (!isTRUE(k > 0)) return(-Inf)
-  l <- k * l
-  m <- k * m
   d <- l - m
-  log(100) - 100 * d + log(d) + log(m) - 2 * log(l) - 2 * log(m + p) + 2 * log(k)
+  log(100) - 100 * d + log(d) + log(m) - 2 * log(l) - 2 * log(m + p)
 }
-# ---- Lineage-averaged rates and the bound on s (diagnosis of cell (1, 0)) --------
-# CET_FBD_SCALE = "none" (default): the comparator's prior is on lambda, mu, the
-# rates at log-tempo x = 0.  "lineage": it is on the lineage-averaged rates
-# k lambda, k mu, k = E_pi[e^(beta x)], pi the stationary law of the tempo
-# generator Q = diag(e^(alpha x)) A (mean x = -s^2, k about e^(-s^2 / 2) for
-# alpha = beta = 1; diag-ridge.R); s then enters the joint prior.  k = 1 when
-# beta = 0, so cells with beta = 0 are unchanged.  CET_S_MAX (default 3) is the
-# upper bound of the prior on s.
+# ---- CET_FBD_SCALE: retired (#116 mean-rate model) --------
+# Pre-#116, when lambda was the rate at log-tempo x = 0, the comparator's prior
+# differed from a prior on the lineage-averaged rates by k = E_pi[e^(beta x)].
+# Under the mean-rate model of #116, pi is centred on -s^2/2 and k = 1 to within
+# the discretisation of the SqRA scheme that DCETModel() uses (|k - 1| < 1e-3
+# for s <= 2, zMax = 5, K >= 26; see the historical note in README).  The option
+# is therefore a no-op and has been retired; a caller setting
+# CET_FBD_SCALE = "lineage" is now an error.
 .cet$fbdScale <- Sys.getenv("CET_FBD_SCALE", "none")
-stopifnot("CET_FBD_SCALE must be \"none\" or \"lineage\"" = .cet$fbdScale %in% c("none", "lineage"))
+if (!identical(.cet$fbdScale, "none")) {
+  stop("CET_FBD_SCALE must be \"none\": the \"lineage\" option has been retired ",
+       "because under the mean-rate model of #116 the lineage-average k is 1 to ",
+       "within the scheme's discretisation and the option was a no-op")
+}
 .cet$sMax <- as.numeric(Sys.getenv("CET_S_MAX", "3"))
 stopifnot("CET_S_MAX must be a positive number" = isTRUE(.cet$sMax > 0))
-LineageMean <- function(s, beta, nBin = as.integer(Sys.getenv("CET_NBIN", "26")),
-                        zMax = as.numeric(Sys.getenv("CET_ZMAX", "5"))) {
-  if (!is.finite(s) || s <= 0 || s > .cet$sMax) return(NA_real_)
-  grid <- TempoGrid(nBin, c(-zMax, zMax), s)
-  p <- TempoEquilibrium(TempoGenerator(grid, 1, 1, "central"))$p
-  sum(p * exp(beta * grid$x))
-}
 fbdNames <- c("lambda", "mu", "psi")
 # Prior for parameter `p` in TempoMCMC()'s `priors`: the joint density at the
 # caller's current parameters with `p` set to x.  The current parameters are
@@ -190,6 +180,13 @@ fbdNames <- c("lambda", "mu", "psi")
 # call changes `p` only.  Any other caller is an error (.ShiftMove() and
 # .LogPrior() never call these functions: see ShiftJoint(), LogPriorJoint())
 FbdConditional <- function(p, JointPrior = FbdLogPrior) {
+  # R115-4: this dispatcher depends on the engine's function identity: the
+  # returned closure identifies its caller with identical() against the symbols
+  # .sweepOriginal and .jointOriginal (captured at source time from the engine's
+  # .ParameterSweep and .JointSweep).  Any engine change that wraps those two
+  # functions (memoization closure, tryCatch, future R-level cache) breaks the
+  # guard and trips the stop() in the else branch; update the captures here
+  # when the engine changes.
   force(p)
   force(JointPrior)
   f <- function(x) {
@@ -217,8 +214,8 @@ JointNames <- function(priors) {
   names(priors)[vapply(priors, function(f) !is.null(attr(f, "cetJoint")), TRUE)]
 }
 JointPriorOf <- function(priors) attr(priors[[JointNames(priors)[1]]], "cetJointPrior")
-# .LogPrior() for logPost: the joint density (FBD rates, and s with
-# CET_FBD_SCALE = "lineage") plus the other priors
+# .LogPrior() for logPost: the joint density (FBD rates) plus the other priors.
+# (Pre-#116 lineage mode also joined s; retired, see note above.)
 LogPriorJoint <- function(par, priors) {
   if (!IsJoint(priors)) return(.logPriorOriginal(par, priors))
   stopifnot(all(fbdNames %in% names(priors)))
@@ -249,7 +246,7 @@ ShiftJoint <- function(st, model, free, priors, nSlice, CharLL) {
         for (q in jc) new[[q]] <- old[[q]] * (x / old[[carrier]])^(expo[[q]] / expo[[carrier]])
         JP(new)
       }
-      for (q in setdiff(jc, carrier)) priors[[q]] <- function(x) 0
+      for (q in setdiff(jc, carrier)) priors[[q]] <- local({force(q); function(x) 0})
     }
   }
   res <- .shiftOriginal(st, model, free, priors, nSlice, CharLL)
@@ -257,8 +254,9 @@ ShiftJoint <- function(st, model, free, priors, nSlice, CharLL) {
     tm <- parent.frame()
     burn <- get("i", envir = tm, inherits = FALSE) <= get("burnin", envir = tm, inherits = FALSE)
     # The comparator's prior on (lambda, mu, psi) has its own form in u
-    # (FbdUPrior()); a joint prior that includes s (CET_FBD_SCALE = "lineage")
-    # goes through the general target
+    # (FbdUPrior()); any future joint prior that includes s would go through the
+    # general target via JP.  With CET_FBD_SCALE retired (#116), "s" is never a
+    # joint name, so JP is always NULL in the present pipeline.
     JP <- if ("s" %in% JointNames(priors)) JointPriorOf(priors)
     for (k in seq_len(.cet$blockRounds)) {
       res$state <- FbdBlockMoves(res$state, model, nSlice, burn, JP)
@@ -309,11 +307,13 @@ FbdUPrior <- function(u) {
     stats::plogis(u[2], log.p = TRUE) + stats::plogis(-u[2], log.p = TRUE) +
     stats::plogis(u[3], log.p = TRUE) + stats::plogis(-u[3], log.p = TRUE)
 }
-# With a joint prior JP other than the comparator's on (lambda, mu, psi)
-# (CET_FBD_SCALE = "lineage"), the target in u is JP + log|d(lambda, mu, psi) /
-# du|, and log|d(lambda, mu, psi) / du| = FbdUPrior(u) - FbdLogPrior(par(u))
-# (beta = 0: the comparator's density on (lambda, mu, psi) is its density in u
-# divided by that Jacobian); with the comparator's prior this is FbdUPrior(u)
+# With a joint prior JP other than the comparator's on (lambda, mu, psi), the
+# target in u is JP + log|d(lambda, mu, psi) / du|, and log|d(lambda, mu, psi)
+# / du| = FbdUPrior(u) - FbdLogPrior(par(u)) (the comparator's density on
+# (lambda, mu, psi) is its density in u divided by that Jacobian); with the
+# comparator's prior this is FbdUPrior(u).  JP is always NULL in this pipeline
+# since CET_FBD_SCALE = "lineage" was retired (#116, mean-rate model); the
+# machinery is kept for a future joint prior on (lambda, mu, psi, ...)
 FbdBlockMoves <- function(st, model, nSlice, burn, JP = NULL) {
   UTarget <- function(u, par) {
     if (is.null(JP)) return(FbdUPrior(u))
@@ -829,24 +829,14 @@ ExpTrunc <- function(rate, hi) {
 # the mass).  rate: the comparator's clock prior LogNormal(-7.1, 0.5),
 # truncated at +-4 sdlog.
 CetPriors <- function(beta = 0) {
+  # `beta` is accepted for callers (e.g. bayes-factors.R) that used to need a
+  # beta-indexed prior under CET_FBD_SCALE = "lineage"; retired (#116), so the
+  # prior no longer depends on beta and the argument is ignored.
   sPrior <- ExpTrunc(1 / 0.587405, .cet$sMax)
-  scaled <- beta != 0 && .cet$fbdScale == "lineage"
-  force(beta)
-  JP <- if (scaled) {
-    # s outside its prior's support is rejected before LineageMean() builds the
-    # generator, which overflows for large s (eigen(): "infinite or missing
-    # values"; prior check with s free, chain 803)
-    function(par) {
-      ls <- sPrior(par[["s"]])
-      if (!is.finite(ls)) return(-Inf)
-      FbdLogPrior(par, beta) + ls
-    }
-  } else {
-    FbdLogPrior
-  }
+  JP <- FbdLogPrior
   pri <- list(lambda = NULL, mu = NULL, psi = NULL, theta = LnTrunc(log(1 / 120), 1),
               s = sPrior, rate = LnTrunc(-7.1, 0.5))
-  for (p in c(fbdNames, if (scaled) "s")) pri[[p]] <- FbdConditional(p, JP)
+  for (p in fbdNames) pri[[p]] <- FbdConditional(p, JP)
   pri
 }
 # Hymenoptera: shape of the Gamma rates among characters, alpha ~ Exp(1), as
@@ -927,8 +917,15 @@ CetStart <- function(index, sample, tree = NULL, model = NULL, characters = NULL
   fixed <- list(lambda = sample$lambda, mu = sample$mu, psi = sample$psi,
                 rate = sample$clock_rate, alpha = sample$alpha_morph)
   stopifnot(all(vapply(fixed, function(v) is.finite(v) && v > 0, TRUE)))
-  old <- if (exists(".Random.seed", globalenv())) get(".Random.seed", globalenv())
-  on.exit(if (!is.null(old)) assign(".Random.seed", old, envir = globalenv()))
+  hadSeed <- exists(".Random.seed", globalenv())
+  old <- if (hadSeed) get(".Random.seed", globalenv())
+  on.exit({
+    # R115-2: when no .Random.seed existed before the call, restore the "none"
+    # state by removing the one set.seed(9000 + index) left behind; otherwise
+    # the start-seed stream would leak to the caller.
+    if (hadSeed) assign(".Random.seed", old, envir = globalenv())
+    else if (exists(".Random.seed", globalenv())) rm(".Random.seed", envir = globalenv())
+  })
   set.seed(9000 + index)
   lastError <- NULL
   for (attempt in seq_len(maxAttempts)) {

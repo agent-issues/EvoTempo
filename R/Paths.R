@@ -435,9 +435,14 @@
   top <- .StartMessage(tree, msg)
   prior <- set[["prior"]]
   if (joint) {
-    log(sum(prior * top / set[["survive"]])) + msg[["logScale"]]
+    total <- sum(prior * top / set[["survive"]])
+    if (!isTRUE(total > 0)) return(-Inf)
+    log(total) + msg[["logScale"]]
   } else {
-    log(sum(prior * top)) + msg[["logScale"]] - log(sum(prior * set[["survive"]]))
+    num <- sum(prior * top)
+    denom <- sum(prior * set[["survive"]])
+    if (!isTRUE(num > 0) || !isTRUE(denom > 0)) return(-Inf)
+    log(num) + msg[["logScale"]] - log(denom)
   }
 }
 
@@ -472,6 +477,18 @@
 # `span`, from bin i to bin j, by direct sampling (Hobolth & Stone 2009) on
 # the symmetrized eigendecomposition.  Jump times are measured forward from
 # the old end.
+#
+# Each per-neighbour weight is a spectral sum
+#   w_c = Q[a, c] * hp[j] / hp[c] * sum_k V[c, k] V[j, k] J_k,
+# where V is orthonormal (|V[c, k]|, |V[j, k]| <= 1) so the bare spectral sum
+#   S_c = sum_k V[c, k] V[j, k] J_k
+# carries absolute round-off of order K * eps * max_k |J_k|.  A bare sum below
+# that floor is noise of indeterminate sign; feasibility based on
+# `sum(pmax(w, 0))` would otherwise accept positive-sign noise as a real
+# weight (#136), so we treat any bare sum with |S_c| <= tau * max_k |J_k| as
+# exactly zero, where tau = kBridgeSpectralFloorFactor * K * .Machine$double.eps.
+# The factor is shared between the R and C++ engines (see `src/paths.cpp`).
+.kBridgeSpectralFloorFactor <- 100
 .Bridge <- function(set, s, span, i, j) {
   if (.UseCpp()) {
     return(.CheckInfeasible(.BridgeCpp(set, s, span, i, j)))
@@ -484,6 +501,8 @@
   V <- sl[["vectors"]]
   hp <- set[["halfPi"]]
   Q <- set[["Q"]]
+  K <- length(lam)
+  tauFactor <- .kBridgeSpectralFloorFactor * K * .Machine$double.eps
   diagG <- diag(Q) + (2 * set[["lambda"]] * sl[["eBar"]] - set[["sigma"]])
   times <- numeric(0)
   bins <- i
@@ -504,8 +523,12 @@
     nbr <- which(Q[a, ] > 0)
     coef <- lapply(nbr, function(c) Q[a, c] * hp[[j]] / hp[[c]] * V[c, ] * V[j, ])
     jAll <- J(remain)
-    w <- c(if (a == j) exp(gaa * remain) else 0,
-           vapply(coef, function(cf) sum(cf * jAll), 0))
+    jScale <- max(abs(jAll))
+    # Spectral sums below the round-off floor are indistinguishable from zero
+    bareSum <- vapply(nbr, function(c) sum(V[c, ] * V[j, ] * jAll), 0)
+    full <- vapply(seq_along(coef), function(ic) sum(coef[[ic]] * jAll), 0)
+    full[abs(bareSum) <= tauFactor * jScale] <- 0
+    w <- c(if (a == j) exp(gaa * remain) else 0, full)
     if (!(sum(pmax(w, 0)) > 0)) {
       # Endpoints too far apart for the remaining time: the bridge density
       # underflows and cannot be sampled
@@ -526,6 +549,7 @@
   }
   list(t = times, k = bins)
 }
+
 
 # Sample the path on branch v given the bin at its top; the bottom bin is
 # drawn from the backward messages (`end = NULL`) or fixed.
@@ -692,9 +716,13 @@
   survive <- set[["survive"]]
   prior <- set[["prior"]]
   condition <- if (set[["joint"]]) {
-    log(survive[[start]])
+    sv <- survive[[start]]
+    if (!isTRUE(sv > 0)) return(-Inf)
+    log(sv)
   } else {
-    log(sum(prior * survive))
+    ps <- sum(prior * survive)
+    if (!isTRUE(ps > 0)) return(-Inf)
+    log(ps)
   }
   log(prior[[start]]) + pathPart + sum(log(lambda[bin[bif]])) +
     sum(log(set[["psi"]][bin[sa]] * (1 - set[["removal"]]))) + tipPart - condition

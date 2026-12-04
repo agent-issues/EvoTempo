@@ -70,7 +70,7 @@ test_that("Rebuild and helpers keep the tree consistent", {
   expect_equal(.LogSumExp(c(log(2), log(3))), log(5))
   set <- .AddSlices(moveTree, .Precompute(moveTree, movePar, moveModel), 6)
   pc <- .Pieces(moveTree, set, 7)
-  expect_equal(.LogTransferRow(pc, 3)[5], .LogTransferCol(pc, 5)[3], tolerance = 1e-10)
+  expect_equal(.LogTransferRow(set, pc, 3)[5], .LogTransferCol(set, pc, 5)[3], tolerance = 1e-10)
   expect_error(TempoTree(movePhylo, ranges = cbind(c(2, 0, 0, 0, 0), 3)), "within its range")
 })
 
@@ -127,6 +127,12 @@ test_that("Tree moves with no candidates return NULL", {
   d <- .SampleTree(rootFossil, set, .Messages(rootFossil, set))
   st <- list(tree = rootFossil, set = set, paths = d$paths, bin = d$bin)
   expect_null(.ProposeTreeMove("saJump", rootFossil, set, st))
+  # A slide whose regraft age crosses no branch
+  set <- .AddSlices(moveTree, .Precompute(moveTree, movePar, moveModel), 4)
+  d <- .SampleTree(moveTree, set, .Messages(moveTree, set))
+  st <- list(tree = moveTree, set = set, paths = d$paths, bin = d$bin)
+  local_mocked_bindings(.Crossing = function(...) integer(0))
+  expect_null(.ProposeTreeMove("slide", moveTree, set, st))
 })
 
 test_that("saJump leaves a tree without fossils unchanged", {

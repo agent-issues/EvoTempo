@@ -17,16 +17,6 @@ using namespace EvoTempo;
 
 namespace {
 
-// max() as R computes it: NaN if any element is NaN
-double RMax(const std::vector<double>& x) {
-  double top = R_NegInf;
-  for (double v : x) {
-    if (std::isnan(v)) return v;
-    if (v > top) top = v;
-  }
-  return top;
-}
-
 double LogSumExp(const std::vector<double>& x) {
   const double top = RMax(x);
   std::vector<double> e(x.size());
@@ -34,34 +24,65 @@ double LogSumExp(const std::vector<double>& x) {
   return top + std::log(LongSum(e));
 }
 
-// .LogTransferRow(pc, k) (row = true) or .LogTransferCol(pc, k); k one-based
-std::vector<double> LogTransfer(const Pieces& pc, int k, bool row, int K) {
+// .Transfer(set, pc, k, row): the frozen transfer of a branch from bin k
+// (one-based), as a chain of slice kernels: its row (forwards from the top
+// bin) or its column (backwards to the end bin), scaled to a maximum of 1
+// after each piece; the logs of the scales are added to logScale
+std::vector<double> Transfer(const FrozenSet& fs, const Pieces& pc, int k, bool row,
+                             double& logScale) {
+  const int K = fs.K;
   if (k < 1 || k > K) Rcpp::stop("Bin %d out of range", k);
-  std::vector<double> r(K, 0.0), x(K);
+  const int m = pc.Count();
+  std::vector<double> r(K, 0.0), x(K), ex(K), scratch(2 * static_cast<std::size_t>(K));
   r[k - 1] = 1.0;
-  double logScale = 0.0;
-  const int m = pc.M.size();
   for (int step = 0; step < m; ++step) {
-    const std::vector<double>& M = pc.M[row ? step : m - 1 - step];
-    if (row) {
-      for (int j = 0; j < K; ++j) {
-        double s = 0.0;
-        for (int i = 0; i < K; ++i) s += r[i] * M[i + static_cast<std::size_t>(j) * K];
-        x[j] = s;
+    const int j = row ? step : m - 1 - step;
+    const int s = pc.slice[j] - 1;
+    fs.Exp(s, pc.Span(j), ex.data());
+    if (step == 0) {
+      // A unit vector times M: a row or a column
+      if (row) {
+        fs.Row(s, ex.data(), k - 1, x.data());
+      } else {
+        fs.Col(s, ex.data(), k - 1, x.data());
       }
+    } else if (row) {
+      fs.VecMat(s, ex.data(), r.data(), x.data(), scratch.data());
     } else {
-      MatVec(M, r, x, K);
+      fs.MatVec(s, ex.data(), r.data(), x.data(), scratch.data());
     }
     const double top = RMax(x);
     for (int i = 0; i < K; ++i) r[i] = x[i] / top;
     logScale += std::log(top);
   }
-  for (int i = 0; i < K; ++i) r[i] = std::log(std::max(r[i], 0.0)) + logScale;
   return r;
 }
 
-int PiecesK(const Pieces& pc) {
-  return static_cast<int>(std::lround(std::sqrt(static_cast<double>(pc.M[0].size()))));
+// .LogTransferRow(set, pc, k) (row = true) or .LogTransferCol(set, pc, k)
+std::vector<double> LogTransfer(const FrozenSet& fs, const Pieces& pc, int k, bool row) {
+  double logScale = 0.0;
+  std::vector<double> r = Transfer(fs, pc, k, row, logScale);
+  for (double& v : r) v = std::log(std::max(v, 0.0)) + logScale;
+  return r;
+}
+
+// .LogTransferVec(set, pc, d): log of the transfer of a branch applied to the
+// values d at its young end
+std::vector<double> LogTransferVec(const FrozenSet& fs, const Pieces& pc,
+                                   const std::vector<double>& d) {
+  const int K = fs.K, m = pc.Count();
+  std::vector<double> r(d), x(K), ex(K), scratch(2 * static_cast<std::size_t>(K));
+  double logScale = 0.0;
+  for (int j = m - 1; j >= 0; --j) {
+    const int s = pc.slice[j] - 1;
+    fs.Exp(s, pc.Span(j), ex.data());
+    fs.MatVec(s, ex.data(), r.data(), x.data(), scratch.data());
+    const double top = RMax(x);
+    for (int i = 0; i < K; ++i) r[i] = x[i] / top;
+    logScale += std::log(top);
+  }
+  for (double& v : r) v = std::log(std::max(v, 0.0)) + logScale;
+  return r;
 }
 
 double LogPathExact(const TreeView& tr, const FrozenSet& fs, int v, const Path& p) {
@@ -82,12 +103,12 @@ double LogPathExact(const TreeView& tr, const FrozenSet& fs, int v, const Path& 
 double LogBridge(const TreeView& tr, const FrozenSet& fs, int v, const Path& p,
                  const Pieces& pc) {
   return LogPathExact(tr, fs, v, p) - PathWeight(fs, pc, p) -
-    LogTransfer(pc, p.k.front(), true, fs.K)[p.k.back() - 1];
+    LogTransfer(fs, pc, p.k.front(), true)[p.k.back() - 1];
 }
 
 std::vector<double> TipLogWeights(const TreeView& tr, const FrozenSet& fs, int v,
                                   int kTop, const Pieces& pc) {
-  std::vector<double> lw = LogTransfer(pc, kTop, true, fs.K);
+  std::vector<double> lw = LogTransfer(fs, pc, kTop, true);
   for (int k = 0; k < fs.K; ++k) {
     lw[k] += std::log(fs.TipValue(tr.tipType[v], tr.age[v], k));
   }
@@ -102,17 +123,19 @@ double TipLogQ(const TreeView& tr, const FrozenSet& fs, int v, const Path& p,
 
 }  // namespace
 
-// [[Rcpp::export(name = ".LogTransferRowCpp")]]
-NumericVector LogTransferRowCpp(List pc, int k) {
-  const Pieces pieces = PiecesFromR(pc);
-  const std::vector<double> r = LogTransfer(pieces, k, true, PiecesK(pieces));
+// [[Rcpp::export(name = ".LogTransferCpp")]]
+NumericVector LogTransferCpp(List set, List pc, int k, bool row) {
+  const FrozenSet fs(set);
+  const std::vector<double> r = LogTransfer(fs, PiecesFromR(pc, fs), k, row);
   return NumericVector(r.begin(), r.end());
 }
 
-// [[Rcpp::export(name = ".LogTransferColCpp")]]
-NumericVector LogTransferColCpp(List pc, int j) {
-  const Pieces pieces = PiecesFromR(pc);
-  const std::vector<double> r = LogTransfer(pieces, j, false, PiecesK(pieces));
+// .TransferRow(set, pc, k) (row = true) or .TransferCol(set, pc, k)
+// [[Rcpp::export(name = ".TransferCpp")]]
+NumericVector TransferCpp(List set, List pc, int k, bool row) {
+  const FrozenSet fs(set);
+  double logScale = 0.0;
+  const std::vector<double> r = Transfer(fs, PiecesFromR(pc, fs), k, row, logScale);
   return NumericVector(r.begin(), r.end());
 }
 
@@ -123,9 +146,9 @@ double LogPathExactCpp(List tree, List set, int v, List path) {
 
 // [[Rcpp::export(name = ".TipLogWeightsCpp")]]
 NumericVector TipLogWeightsCpp(List tree, List set, int v, int kTop, List pc) {
-  const FrozenSet fs(set, false);
+  const FrozenSet fs(set);
   const std::vector<double> lw = TipLogWeights(TreeView(tree), fs, v - 1, kTop,
-                                               PiecesFromR(pc));
+                                               PiecesFromR(pc, fs));
   return NumericVector(lw.begin(), lw.end());
 }
 
@@ -136,24 +159,22 @@ NumericVector NodeLogWeightsCpp(List tree, List set, int v, NumericVector factor
   const TreeView tr(tree);
   const FrozenSet fs(set);
   const int K = fs.K;
-  std::vector<double> lw = LogTransfer(MakePieces(tr, fs, v - 1), kTop, true, K);
+  std::vector<double> lw = LogTransfer(fs, MakePieces(tr, fs, v - 1), kTop, true);
   for (int k = 0; k < K; ++k) lw[k] = std::log(factor[k]) + lw[k];
-  std::vector<double> tipD(K), x(K);
+  std::vector<double> tipD(K);
   for (int i = 0; i < kids.size(); ++i) {
     const int kid = kids[i] - 1;
     const Pieces pc = MakePieces(tr, fs, kid);
     if (ISNAN(ends[i])) {
+      // Sum over the tip's bins: the branch's transfer applied to its values
       for (int l = 0; l < K; ++l) {
-        tipD[l] = std::log(fs.TipValue(tr.tipType[kid], tr.age[kid], l));
+        tipD[l] = fs.TipValue(tr.tipType[kid], tr.age[kid], l);
       }
-      for (int l = 0; l < K; ++l) {
-        const std::vector<double> row = LogTransfer(pc, l + 1, true, K);
-        for (int k = 0; k < K; ++k) x[k] = row[k] + tipD[k];
-        lw[l] += LogSumExp(x);
-      }
+      const std::vector<double> sum = LogTransferVec(fs, pc, tipD);
+      for (int l = 0; l < K; ++l) lw[l] += sum[l];
     } else {
       const int end = static_cast<int>(ends[i]);
-      const std::vector<double> col = LogTransfer(pc, end, false, K);
+      const std::vector<double> col = LogTransfer(fs, pc, end, false);
       for (int k = 0; k < K; ++k) lw[k] += col[k];
     }
   }

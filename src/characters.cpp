@@ -400,6 +400,283 @@ SEXP SetTag() {
   return tag;
 }
 
+
+// ---------------------------------------------------------------------------
+// MkCharsSet: persistent per-partition Pruners for MkCharacters() (R/Characters.R)
+// so tree moves between consecutive calls reuse the clean partials.  One
+// Pruner per partition (JC for unordered, UniformizedModel for ordered); the
+// Gamma(4) rate categories live inside the Pruner.  Same checkpoint/accept/
+// reject discipline as MkSet: Evaluate() infers accept/reject from the proposed
+// tree's distance to `last` vs `prev`.  Bit-identical to MkCharactersCpp().
+namespace {
+
+struct CharPart {
+  int K = 0;
+  bool ordered = false;
+  int nData = 0;
+  int nConst = 0;
+  int nCol = 0;
+  std::vector<int> count;                  // per mask
+  std::vector<double> tip;                 // K * nCol * nTip (as the R `tip`)
+  std::unique_ptr<UniformizedModel> uniModel;   // only for ordered partitions
+  std::unique_ptr<MkPrime::Pruner<MkPrime::JCModel>> jc;
+  std::unique_ptr<MkPrime::Pruner<UniformizedModel>> uni;
+  std::vector<int> tipStates;              // nTip*nCol of -1 (all states possible)
+  std::vector<double> lastSite, prevSite;
+  bool needsTipUpload = true;
+};
+
+struct MkCharsSet {
+  int nTip = 0;
+  std::vector<CharPart> parts;
+  std::vector<double> lastRates;
+  bool variable = false;
+  MkTree last, prev, next;
+  bool built = false;
+  bool open = false;
+  bool ratesDirty = false;  // CLs stale at s.last because rates just changed
+  unsigned long long generation = 0;
+};
+
+unsigned long long charsGeneration = 0;
+
+void CharsReset(MkCharsSet& s) {
+  for (CharPart& p : s.parts) {
+    p.jc.reset();
+    p.uni.reset();
+    p.needsTipUpload = true;
+    p.lastSite.clear();
+    p.prevSite.clear();
+  }
+  s.lastRates.clear();
+  s.built = false;
+  s.open = false;
+  s.ratesDirty = false;
+}
+
+void BuildPartPruner(CharPart& p, int nTip,
+                     const std::vector<double>& rates) {
+  p.tipStates.assign(static_cast<std::size_t>(nTip) * p.nCol, -1);
+  if (p.ordered) {
+    p.uni.reset(new MkPrime::Pruner<UniformizedModel>(
+      *p.uniModel, nTip, p.nCol, p.tipStates.data(), rates));
+  } else {
+    p.jc.reset(new MkPrime::Pruner<MkPrime::JCModel>(
+      MkPrime::JCModel(p.K), nTip, p.nCol, p.tipStates.data(), rates));
+  }
+  p.needsTipUpload = true;
+}
+
+template <class PRUNER>
+inline void SetTreeOn(PRUNER& pruner, const MkTree& x) {
+  pruner.set_tree(x.parent.data(), x.child.data(), x.len.data(),
+                  static_cast<int>(x.len.size()));
+}
+
+void ScorePartition(CharPart& p, int nTip, const MkTree& x) {
+  p.lastSite.resize(p.nCol);
+  if (p.jc) {
+    SetTreeOn(*p.jc, x);
+    if (p.needsTipUpload) {
+      const std::size_t block = static_cast<std::size_t>(p.nCol) * p.K;
+      for (int t = 1; t <= nTip; ++t) {
+        p.jc->set_tip_partials(t, p.tip.data() + (t - 1) * block);
+      }
+      p.needsTipUpload = false;
+    }
+    p.jc->site_likelihoods(p.lastSite.data());
+    nRecomputed += p.jc->n_recomputed();
+  } else if (p.uni) {
+    SetTreeOn(*p.uni, x);
+    if (p.needsTipUpload) {
+      const std::size_t block = static_cast<std::size_t>(p.nCol) * p.K;
+      for (int t = 1; t <= nTip; ++t) {
+        p.uni->set_tip_partials(t, p.tip.data() + (t - 1) * block);
+      }
+      p.needsTipUpload = false;
+    }
+    p.uni->site_likelihoods(p.lastSite.data());
+    nRecomputed += p.uni->n_recomputed();
+  }
+}
+
+void CheckpointAll(MkCharsSet& s) {
+  for (CharPart& p : s.parts) {
+    if (p.jc) p.jc->checkpoint();
+    else if (p.uni) p.uni->checkpoint();
+  }
+}
+void AcceptAll(MkCharsSet& s) {
+  for (CharPart& p : s.parts) {
+    if (p.jc) p.jc->accept();
+    else if (p.uni) p.uni->accept();
+  }
+}
+void RejectAll(MkCharsSet& s) {
+  for (CharPart& p : s.parts) {
+    if (p.jc) p.jc->reject();
+    else if (p.uni) p.uni->reject();
+  }
+}
+
+void CharsSetRates(MkCharsSet& s, const std::vector<double>& rates) {
+  if (rates == s.lastRates) return;
+  // Close any open tree-proposal checkpoint by accepting (we are still at
+  // s.last) before invalidating CLs, so the Pruner's rollback buffers are not
+  // left in a half-opened state we can no longer resolve by tree distance.
+  if (s.open) {
+    AcceptAll(s);
+    s.open = false;
+  }
+  s.prev = MkTree();
+  for (CharPart& p : s.parts) p.prevSite.clear();
+  for (CharPart& p : s.parts) {
+    if (p.jc) p.jc->set_rates(rates);
+    else if (p.uni) p.uni->set_rates(rates);
+  }
+  s.lastRates = rates;
+  s.ratesDirty = true;
+}
+
+void CharsEvaluate(MkCharsSet& s, const MkTree& x) {
+  if (!s.built) {
+    for (CharPart& p : s.parts) {
+      ScorePartition(p, s.nTip, x);
+    }
+    s.last = x;
+    s.built = true;
+    s.ratesDirty = false;
+    return;
+  }
+  if (s.ratesDirty) {
+    // Pruner CLs are stale at s.last (new rates vector); re-score at x
+    // (whichever tree) without checkpointing.  No rollback point is set here:
+    // the next CharLL call will start a fresh tree checkpoint cycle.
+    for (CharPart& p : s.parts) ScorePartition(p, s.nTip, x);
+    s.last = x;
+    s.ratesDirty = false;
+    return;
+  }
+  if (x == s.last) return;
+  if (s.open) {
+    s.open = false;
+    const bool back = x == s.prev;
+    const bool rejected = back || NDiff(x, s.prev) < NDiff(x, s.last);
+    if (rejected) {
+      RejectAll(s);
+      std::swap(s.last, s.prev);
+      for (CharPart& p : s.parts) std::swap(p.lastSite, p.prevSite);
+      if (back) return;
+    } else {
+      AcceptAll(s);
+    }
+  }
+  std::swap(s.prev, s.last);
+  for (CharPart& p : s.parts) std::swap(p.prevSite, p.lastSite);
+  CheckpointAll(s);
+  s.open = true;
+  for (CharPart& p : s.parts) ScorePartition(p, s.nTip, x);
+  s.last = x;
+}
+
+double CharsLogLik(const MkCharsSet& s) {
+  double total = 0.0;
+  for (const CharPart& p : s.parts) {
+    const std::vector<double>& site = p.lastSite;
+    for (int c = 0; c < p.nData; ++c) {
+      if (!(site[c] > 0.0)) return -std::numeric_limits<double>::infinity();
+      total += std::log(site[c]);
+    }
+    if (s.variable) {
+      const int nMask = static_cast<int>(p.count.size());
+      for (int m = 0; m < nMask; ++m) {
+        double q = 0.0;
+        for (int sidx = 0; sidx < p.nConst; ++sidx) {
+          q += site[p.nData + m * p.nConst + sidx];
+        }
+        if (!p.ordered) q *= p.K;
+        if (!(q < 1.0)) return -std::numeric_limits<double>::infinity();
+        total -= p.count[m] * std::log1p(-q);
+      }
+    }
+  }
+  return total;
+}
+
+SEXP CharsSetTag() {
+  static SEXP tag = Rf_install("EvoTempoMkCharsSet");
+  return tag;
+}
+
+void FillPart(CharPart& p, const List& g, int nTip) {
+  p.K = as<int>(g["nState"]);
+  p.ordered = as<bool>(g["ordered"]);
+  p.nData = as<int>(g["nData"]);
+  p.nConst = as<int>(g["nConst"]);
+  p.nCol = as<int>(g["nCol"]);
+  const NumericVector tip = g["tip"];
+  if (tip.size() != static_cast<R_xlen_t>(p.K) * p.nCol * nTip) {
+    stop("Partition tip partials do not match the tree");  // # nocov
+  }
+  p.tip.assign(tip.begin(), tip.end());
+  const IntegerVector count = g["count"];
+  p.count.assign(count.begin(), count.end());
+  if (p.ordered) {
+    const NumericMatrix Q = g["Q"];
+    p.uniModel.reset(new UniformizedModel(p.K, Q.begin()));
+  }
+  p.jc.reset();
+  p.uni.reset();
+  p.lastSite.clear();
+  p.prevSite.clear();
+  p.needsTipUpload = true;
+}
+
+bool CharsCheckRequested() {
+  const char* chk = std::getenv("EVOTEMPO_MK_CACHE_CHECK");
+  return chk && *chk && std::string(chk) != "0";
+}
+
+// One-shot evaluation of the whole MkCharacters likelihood for s.last with
+// s.lastRates; used only by the EVOTEMPO_MK_CACHE_CHECK path.
+double CharsFreshLogLik(const MkCharsSet& s) {
+  EdgeList el;
+  el.parent = s.last.parent;
+  el.child  = s.last.child;
+  el.len    = s.last.len;
+  double total = 0.0;
+  for (const CharPart& p : s.parts) {
+    std::vector<double> site;
+    if (p.ordered) {
+      site = SiteLikelihoods(*p.uniModel, el, s.nTip, p.nCol, p.tip.data(),
+                             s.lastRates);
+    } else {
+      const MkPrime::JCModel model(p.K);
+      site = SiteLikelihoods(model, el, s.nTip, p.nCol, p.tip.data(),
+                             s.lastRates);
+    }
+    for (int c = 0; c < p.nData; ++c) {
+      if (!(site[c] > 0.0)) return -std::numeric_limits<double>::infinity();
+      total += std::log(site[c]);
+    }
+    if (s.variable) {
+      const int nMask = static_cast<int>(p.count.size());
+      for (int m = 0; m < nMask; ++m) {
+        double q = 0.0;
+        for (int sidx = 0; sidx < p.nConst; ++sidx) {
+          q += site[p.nData + m * p.nConst + sidx];
+        }
+        if (!p.ordered) q *= p.K;
+        if (!(q < 1.0)) return -std::numeric_limits<double>::infinity();
+        total -= p.count[m] * std::log1p(-q);
+      }
+    }
+  }
+  return total;
+}
+
+}  // namespace MkChars anon
+
 }  // namespace
 
 // Log-likelihood of the partitions of MkCharacters() (R/Characters.R) with
@@ -434,7 +711,7 @@ double MkCharactersCpp(List tree, List partitions, NumericVector lengths,
         site = SiteLikelihoods(model, el, tr.nTip, nCol, tip.begin(), r);
       }
     } catch (const std::exception& e) {
-      stop(e.what());  // # nocov
+      stop("%s", e.what());  // # nocov
     }
     for (int c = 0; c < nData; ++c) {
       if (!(site[c] > 0.0)) return -std::numeric_limits<double>::infinity();
@@ -575,6 +852,7 @@ List MkCacheCpp(bool clear, bool corrupt) {
   if (clear) {
     registry.clear();
     ++generation;
+    ++charsGeneration;
     nRecomputed = 0;
     nCheckFailures = 0;
   }
@@ -586,4 +864,78 @@ List MkCacheCpp(bool clear, bool corrupt) {
   return List::create(_["entries"] = static_cast<int>(registry.size()),
                       _["recomputed"] = nRecomputed,
                       _["checkFailures"] = nCheckFailures);
+}
+
+
+// Persistent handle for the partitions of MkCharacters() evaluated together on
+// one tree, returning the log-likelihood (MkCharactersCpp's result).  Each
+// subsequent call reuses the Pruners' CLs for subtrees whose edges are
+// unchanged.  Falls back automatically: a stale handle (not surviving
+// serialization) returns NULL, and the R caller then rebuilds.
+// [[Rcpp::export(name = ".MkCharsSetCpp")]]
+SEXP MkCharsSetCpp(int nTip, List partitions) {
+  if (nTip < 2) stop("Mk likelihood needs at least two tips");
+  std::unique_ptr<MkCharsSet> s(new MkCharsSet());
+  s->nTip = nTip;
+  s->generation = charsGeneration;
+  s->parts.resize(partitions.size());
+  try {
+    for (R_xlen_t i = 0; i < partitions.size(); ++i) {
+      FillPart(s->parts[i], as<List>(partitions[i]), nTip);
+    }
+  } catch (const std::exception& e) {
+    stop("%s", e.what());
+  }
+  XPtr<MkCharsSet> handle(s.release(), true, CharsSetTag());
+  return handle;
+}
+
+// [[Rcpp::export(name = ".MkCharsSetLogLikCpp")]]
+SEXP MkCharsSetLogLikCpp(SEXP handle, IntegerVector parent, NumericVector lengths,
+                        NumericVector rates, bool variable) {
+  if (TYPEOF(handle) != EXTPTRSXP || R_ExternalPtrTag(handle) != CharsSetTag() ||
+      !R_ExternalPtrAddr(handle)) {
+    return R_NilValue;
+  }
+  MkCharsSet& s = *static_cast<MkCharsSet*>(R_ExternalPtrAddr(handle));
+  if (s.generation != charsGeneration) {
+    CharsReset(s);
+    s.generation = charsGeneration;
+  }
+  const std::vector<double> r(rates.begin(), rates.end());
+  if (r.empty()) stop("`rates` is empty");
+  bool needBuild = false;
+  for (const CharPart& p : s.parts) {
+    if (!p.jc && !p.uni) { needBuild = true; break; }
+  }
+  if (needBuild) {
+    try {
+      for (CharPart& p : s.parts) BuildPartPruner(p, s.nTip, r);
+    } catch (const std::exception& e) {
+      CharsReset(s);
+      stop("%s", e.what());
+    }
+    s.lastRates = r;
+  } else {
+    CharsSetRates(s, r);
+  }
+  s.variable = variable;
+  ReadTree(parent, lengths, s.next);
+  try {
+    CharsEvaluate(s, s.next);
+  } catch (const std::exception& e) {
+    CharsReset(s);
+    stop("%s", e.what());
+  }
+  const double ll = CharsLogLik(s);
+  if (CharsCheckRequested()) {
+    const double fresh = CharsFreshLogLik(s);
+    const bool bothNegInf = (ll == R_NegInf && fresh == R_NegInf);
+    if (!bothNegInf && ll != fresh) {
+      ++nCheckFailures;
+      stop("cached MkCharacters likelihood differs from a fresh evaluation: "
+           "cached=%.17g fresh=%.17g", ll, fresh);
+    }
+  }
+  return Rcpp::wrap(ll);
 }

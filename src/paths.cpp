@@ -37,13 +37,24 @@ int Sample1(const std::vector<double>& w) {
   if (!std::isfinite(tot) || !(tot > 0)) {
     throw InfeasibleProposal("No positive finite weight to sample from");
   }
-  return FindInterval(Unif() * tot, cw) + 1;
+  const int idx = FindInterval(Unif() * tot, cw) + 1;
+  return idx > static_cast<int>(w.size()) ? static_cast<int>(w.size()) : idx;
 }
 
 double LongSum(const std::vector<double>& x) {
   long double s = 0.0;
   for (double v : x) s += v;
   return static_cast<double>(s);
+}
+
+// max() as R computes it: NaN if any element is NaN
+double RMax(const std::vector<double>& x) {
+  double top = R_NegInf;
+  for (double v : x) {
+    if (std::isnan(v)) return v;
+    if (v > top) top = v;
+  }
+  return top;
 }
 
 List PathToR(const Path& p) {
@@ -77,7 +88,7 @@ Path PathFromR(SEXP x) {
 // error for a Halley step within 1e-4 * span of the last iterate.  R's .Bridge()
 // uses uniroot() at the same tolerance, so the engines agree to ~tol, not bit for
 // bit.  Draws no random numbers.
-double JumpTime(const std::vector<double>& cf, const std::vector<double>& lam,
+double JumpTime(const std::vector<double>& cf, const double* lam,
                 const std::vector<double>& rateDiff,
                 const std::vector<double>& eLam, double gaa, double eGaa,
                 double remain, double target, double total, double span) {
@@ -138,13 +149,29 @@ double JumpTime(const std::vector<double>& cf, const std::vector<double>& lam,
 }
 
 // .Bridge(): endpoint-conditioned path in slice s (zero-based) from bin i to
-// bin j (one-based) over `span`; jump times measured from the old end
+// bin j (one-based) over `span`; jump times measured from the old end.
+//
+// Each per-neighbour weight is a spectral sum
+//   w_c = Q[a, c] * hp[j] / hp[c] * sum_k V[c, k] V[j, k] J_k,
+// where V is orthonormal so the bare spectral sum
+//   S_c = sum_k V[c, k] V[j, k] J_k
+// carries absolute round-off of order K * eps * max_k |J_k|.  A bare sum
+// below that floor is noise of indeterminate sign; feasibility based on
+// sum_c max(w_c, 0) would otherwise accept positive-sign noise as a real
+// weight (#136), so we treat any bare sum with |S_c| <= tau * max_k |J_k| as
+// exactly zero, where tau = kBridgeSpectralFloorFactor * K *
+// std::numeric_limits<double>::epsilon().  The factor is shared with the R
+// engine (see R/Paths.R, `.kBridgeSpectralFloorFactor`).  Factor 4 (was
+// 100) is 23x the largest measured bare-sum round-off: 0.17 units of
+// K * eps * max_k |J_k| on the K = 11 test fixture, 0.0115 over 1080
+// K = 51 production slices (200-bit reference).
+static constexpr double kBridgeSpectralFloorFactor = 4.0;
 Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
   const int K = set.K;
-  const EvoTempo::Slice& sl = set.slices[s];
-  const std::vector<double>& lam = sl.values;
-  const std::vector<double>& V = sl.vectors;
-  const std::vector<double>& hp = set.halfPi;
+  const EvoTempo::Slice& sl = set.At(s);
+  const double* lam = sl.values;
+  const double* V = sl.vectors;
+  const double* hp = set.halfPi;
   Path out;
   out.k.push_back(i);
   int a = i;
@@ -152,15 +179,15 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
   std::vector<double> rateDiff(K), jAll(K), eLam(K), w;
   std::vector<int> nbr;
   std::vector<std::vector<double> > coef;
+  const double floorFactor = kBridgeSpectralFloorFactor * K *
+    std::numeric_limits<double>::epsilon();
   while (true) {
     const double remain = span - now;
     const int a0 = a - 1;
     const double gaa = set.q(a0, a0) +
       (2 * set.lambda[a0] * sl.eBar[a0] - set.sigma[a0]);
-    // J_k(remain); for rd > 0 its exponential is exp(gaa remain), and
-    // exp(lam_k remain) = exp(gaa remain) (1 + expm1(-rd remain)) is kept for
-    // the root finder's start only
     const double eGaa = std::exp(gaa * remain);
+    double jScale = 0.0;
     for (int k = 0; k < K; ++k) {
       const double rd = rateDiff[k] = gaa - lam[k];
       if (rd > 0) {
@@ -172,7 +199,10 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
         jAll[k] = rd < 0 ? eLam[k] * -std::expm1(rd * remain) / -rd :
           remain * eLam[k];
       }
+      const double aj = std::fabs(jAll[k]);
+      if (aj > jScale) jScale = aj;
     }
+    const double absFloor = floorFactor * jScale;
     nbr.clear();
     coef.clear();
     for (int c = 0; c < K; ++c) {
@@ -187,10 +217,19 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
       }
     }
     w.assign(1, a == j ? eGaa : 0.0);
-    std::vector<double> prod(K);
-    for (const std::vector<double>& cf : coef) {
+    std::vector<double> prod(K), bareProd(K);
+    for (size_t ci = 0; ci < coef.size(); ++ci) {
+      const std::vector<double>& cf = coef[ci];
+      const int c = nbr[ci] - 1;
       for (int k = 0; k < K; ++k) prod[k] = cf[k] * jAll[k];
-      w.push_back(LongSum(prod));
+      for (int k = 0; k < K; ++k) bareProd[k] = V[c + k * K] *
+        V[(j - 1) + k * K] * jAll[k];
+      const double bareSum = LongSum(bareProd);
+      if (std::fabs(bareSum) <= absFloor) {
+        w.push_back(0.0);
+      } else {
+        w.push_back(LongSum(prod));
+      }
     }
     long double pos = 0.0;
     for (double x : w) pos += std::max(x, 0.0);
@@ -198,6 +237,10 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
       throw InfeasibleProposal("Infeasible bridge");
     }
     const int pick = Sample1(w);
+    if (pick < 1 || pick > static_cast<int>(w.size())) {
+      Rcpp::stop("Bridge: Sample1 returned %d outside [1, %d]", pick,
+                 static_cast<int>(w.size()));
+    }
     if (pick == 1) break;
     const double target = Unif() * w[pick - 1];
     now += JumpTime(coef[pick - 2], lam, rateDiff, eLam, gaa, eGaa, remain,
@@ -209,37 +252,29 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
   return out;
 }
 
+
 // .Pieces(tree, set, v), v zero-based
 Pieces MakePieces(const TreeView& tr, const FrozenSet& set, int v) {
   const double top = tr.TopAge(v), bottom = tr.age[v];
   Pieces pc;
   pc.edges.push_back(top);
-  for (int i = static_cast<int>(set.bounds.size()) - 1; i >= 0; --i) {
+  for (int i = set.nBound - 1; i >= 0; --i) {
     const double b = set.bounds[i];
     if (b > bottom + 1e-12 && b < top - 1e-12) pc.edges.push_back(b);
   }
   pc.edges.push_back(bottom);
   const int m = pc.edges.size() - 1;
   pc.slice.resize(m);
-  pc.M.resize(m);
   for (int j = 0; j < m; ++j) {
     const double mid = (pc.edges[j + 1] + pc.edges[j]) / 2;
-    pc.slice[j] = std::min(FindInterval(mid, set.bounds), set.nSlice);
-    set.SliceExp(pc.slice[j] - 1, pc.edges[j] - pc.edges[j + 1], pc.M[j]);
+    pc.slice[j] = std::min(FindInterval(mid, set.bounds, set.nBound), set.nSlice);
   }
   return pc;
 }
 
-List PiecesToR(const Pieces& pc, int K) {
-  List M(pc.M.size());
-  for (std::size_t j = 0; j < pc.M.size(); ++j) {
-    NumericMatrix m(K, K);
-    std::copy(pc.M[j].begin(), pc.M[j].end(), m.begin());
-    M[j] = m;
-  }
+List PiecesToR(const Pieces& pc) {
   return List::create(_["edges"] = NumericVector(pc.edges.begin(), pc.edges.end()),
-                      _["slice"] = IntegerVector(pc.slice.begin(), pc.slice.end()),
-                      _["M"] = M);
+                      _["slice"] = IntegerVector(pc.slice.begin(), pc.slice.end()));
 }
 
 Pieces PiecesFromR(SEXP x) {
@@ -249,72 +284,99 @@ Pieces PiecesFromR(SEXP x) {
   pc.edges.assign(e.begin(), e.end());
   const IntegerVector s = l["slice"];
   pc.slice.assign(s.begin(), s.end());
-  List M = l["M"];
-  pc.M.resize(M.size());
-  for (int j = 0; j < M.size(); ++j) {
-    NumericMatrix m = M[j];
-    pc.M[j].assign(m.begin(), m.end());
+  if (pc.edges.size() != pc.slice.size() + 1) {
+    Rcpp::stop("Pieces need one more edge than slices");
   }
   return pc;
 }
 
-Beta BetaFromR(SEXP x) {
+// Pieces from R, checked against the slices of `set`
+Pieces PiecesFromR(SEXP x, const FrozenSet& set) {
+  Pieces pc = PiecesFromR(x);
+  for (int s : pc.slice) {
+    if (s < 1 || s > set.nSlice) Rcpp::stop("Slice %d out of range", s);
+  }
+  return pc;
+}
+
+Beta BetaFromR(SEXP x, int K) {
   List l(x);
   Beta b(l.size());
   for (int j = 0; j < l.size(); ++j) {
     const NumericVector v = l[j];
+    if (v.size() != K) Rcpp::stop("Messages need one value per bin");
     b[j].assign(v.begin(), v.end());
   }
   return b;
 }
 
-// out = M x for K x K column-major M
-void MatVec(const std::vector<double>& M, const std::vector<double>& x,
-            std::vector<double>& out, int K) {
-  out.assign(K, 0.0);
-  for (int j = 0; j < K; ++j) {
-    const double xj = x[j];
-    for (int i = 0; i < K; ++i) out[i] += M[i + static_cast<std::size_t>(j) * K] * xj;
+std::vector<double> PieceExp(const FrozenSet& set, const Pieces& pc) {
+  const int K = set.K, m = pc.Count();
+  std::vector<double> ex(static_cast<std::size_t>(m) * K);
+  for (int j = 0; j < m; ++j) {
+    set.Exp(pc.slice[j] - 1, pc.Span(j), ex.data() + static_cast<std::size_t>(j) * K);
+  }
+  return ex;
+}
+
+void Backward(const FrozenSet& set, const Pieces& pc, const std::vector<double>& ex,
+              Beta& b, int end, double* logScale) {
+  const int K = set.K, m = pc.Count();
+  std::vector<double> x(K), scratch(2 * static_cast<std::size_t>(K));
+  for (int j = m - 1; j >= 0; --j) {
+    const double* e = ex.data() + static_cast<std::size_t>(j) * K;
+    if (j == m - 1 && end > 0) {
+      // M times a unit vector: a column
+      set.Col(pc.slice[j] - 1, e, end - 1, x.data());
+    } else {
+      set.MatVec(pc.slice[j] - 1, e, b[j + 1].data(), x.data(), scratch.data());
+    }
+    const double mx = *std::max_element(x.begin(), x.end());
+    for (int k = 0; k < K; ++k) b[j][k] = x[k] / mx;
+    if (logScale) *logScale += std::log(mx);
   }
 }
 
-// .SampleBranch(); end (one-based) <= 0 to draw the bottom bin from beta
-Path SampleBranch(const FrozenSet& set, const Pieces& pc, const Beta* betaIn,
-                  int kTop, int end) {
-  const int K = set.K;
-  const int m = pc.M.size();
-  Beta local;
-  const Beta* beta = betaIn;
-  if (end > 0) {
-    local.assign(m + 1, std::vector<double>(K, 0.0));
-    local[m][end - 1] = 1.0;
-    std::vector<double> x;
-    for (int j = m - 1; j >= 0; --j) {
-      MatVec(pc.M[j], local[j + 1], x, K);
-      const double mx = *std::max_element(x.begin(), x.end());
-      for (int k = 0; k < K; ++k) local[j][k] = x[k] / mx;
-    }
-    beta = &local;
+// Bins at the piece boundaries, forwards from kTop given the backward
+// messages, then a bridge in each piece
+Path Forward(const FrozenSet& set, const Pieces& pc, const std::vector<double>& ex,
+             const Beta& beta, int kTop) {
+  const int K = set.K, m = pc.Count();
+  if (static_cast<int>(beta.size()) != m + 1) {
+    Rcpp::stop("Messages do not match the pieces of the branch");
   }
+  if (kTop < 1 || kTop > K) Rcpp::stop("Bin %d out of range", kTop);
   std::vector<int> b(m + 1);
   b[0] = kTop;
-  std::vector<double> w(K);
+  std::vector<double> w(K), row(K);
   for (int j = 0; j < m; ++j) {
-    const std::vector<double>& M = pc.M[j];
-    for (int k = 0; k < K; ++k) {
-      w[k] = M[(b[j] - 1) + static_cast<std::size_t>(k) * K] * (*beta)[j + 1][k];
-    }
+    set.Row(pc.slice[j] - 1, ex.data() + static_cast<std::size_t>(j) * K, b[j] - 1,
+            row.data());
+    const std::vector<double>& next = beta[j + 1];
+    for (int k = 0; k < K; ++k) w[k] = row[k] * next[k];
     b[j + 1] = Sample1(w);
   }
   Path out;
   out.k.push_back(kTop);
   for (int j = 0; j < m; ++j) {
-    const double span = pc.edges[j] - pc.edges[j + 1];
-    const Path br = Bridge(set, pc.slice[j] - 1, span, b[j], b[j + 1]);
+    const Path br = Bridge(set, pc.slice[j] - 1, pc.Span(j), b[j], b[j + 1]);
     for (double t : br.t) out.t.push_back(pc.edges[j] - t);
     out.k.insert(out.k.end(), br.k.begin() + 1, br.k.end());
   }
   return out;
+}
+
+// .SampleBranch(); end (one-based) <= 0 to draw the bottom bin from beta
+Path SampleBranch(const FrozenSet& set, const Pieces& pc, const Beta* betaIn,
+                  int kTop, int end) {
+  const int K = set.K, m = pc.Count();
+  const std::vector<double> ex = PieceExp(set, pc);
+  if (end <= 0) return Forward(set, pc, ex, *betaIn, kTop);
+  if (end > K) Rcpp::stop("Bin %d out of range", end);
+  Beta local(m + 1, std::vector<double>(K, 0.0));
+  local[m][end - 1] = 1.0;
+  Backward(set, pc, ex, local, end, nullptr);
+  return Forward(set, pc, ex, local, kTop);
 }
 
 // Messages in C++ form
@@ -327,18 +389,21 @@ struct Msg {
   double logScale = 0.0;
 };
 
-Msg MsgFromR(List msg, int nAll) {
+Msg MsgFromR(List msg, int nAll, const FrozenSet& set) {
   Msg out;
   const NumericMatrix D = msg["D"];
+  if (D.nrow() != nAll || D.ncol() != set.K) {
+    Rcpp::stop("Messages do not match the tree and the model");
+  }
   out.D.assign(D.begin(), D.end());
   List pcs = msg["pieces"], bet = msg["beta"];
   out.pieces.resize(nAll);
   out.beta.resize(nAll);
   out.has.assign(nAll, 0);
-  for (int v = 0; v < nAll && v < pcs.size(); ++v) {
-    if (Rf_isNull(pcs[v])) continue;
-    out.pieces[v] = PiecesFromR(pcs[v]);
-    out.beta[v] = BetaFromR(bet[v]);
+  for (int v = 0; v < nAll && v < pcs.size() && v < bet.size(); ++v) {
+    if (Rf_isNull(pcs[v]) || Rf_isNull(bet[v])) continue;
+    out.pieces[v] = PiecesFromR(pcs[v], set);
+    out.beta[v] = BetaFromR(bet[v], set.K);
     out.has[v] = 1;
   }
   out.logScale = as<double>(msg["logScale"]);
@@ -405,8 +470,8 @@ double PathWeight(const FrozenSet& set, const Pieces& pc, const Path& path) {
   for (int i = 0; i < n; ++i) {
     const double hi = cuts[i], lo = cuts[i + 1], mid = (hi + lo) / 2;
     const int k = path.k[FindInterval(-mid, neg) - 1] - 1;
-    const int s = std::min(FindInterval(mid, set.bounds), set.nSlice) - 1;
-    const double eBar = set.slices[s].eBar[k];
+    const int s = std::min(FindInterval(mid, set.bounds, set.nBound), set.nSlice) - 1;
+    const double eBar = set.At(s).eBar[k];
     terms[i] = 2 * set.lambda[k] * (set.Hermite(hi, k, true) -
                                      set.Hermite(lo, k, true) - eBar * (hi - lo));
   }
@@ -421,17 +486,63 @@ using namespace EvoTempo;
 List PiecesCpp(List tree, List set, int v) {
   const TreeView tr(tree);
   const FrozenSet fs(set);
-  return PiecesToR(MakePieces(tr, fs, v - 1), fs.K);
+  if (v < 1 || v > tr.nAll) Rcpp::stop("Node %d out of range", v);
+  return PiecesToR(MakePieces(tr, fs, v - 1));
 }
 
 // [[Rcpp::export(name = ".SliceExpCpp")]]
 NumericMatrix SliceExpCpp(List set, int s, double span) {
   const FrozenSet fs(set);
+  if (s < 1 || s > fs.nSlice) Rcpp::stop("Slice %d out of range", s);
   std::vector<double> out;
   fs.SliceExp(s - 1, span, out);
   NumericMatrix m(fs.K, fs.K);
   std::copy(out.begin(), out.end(), m.begin());
   return m;
+}
+
+namespace {
+
+// One slice kernel: what = 0 row i, 1 column i, 2 M x, 3 x M
+NumericVector SliceKernel(List set, int s, double span, int what, int i,
+                          const NumericVector* x) {
+  const FrozenSet fs(set);
+  const int K = fs.K;
+  if (s < 1 || s > fs.nSlice) Rcpp::stop("Slice %d out of range", s);
+  if (what < 2 && (i < 1 || i > K)) Rcpp::stop("Bin %d out of range", i);
+  if (what >= 2 && x->size() != K) Rcpp::stop("Need one value per bin");
+  std::vector<double> ex(K), scratch(2 * static_cast<std::size_t>(K));
+  fs.Exp(s - 1, span, ex.data());
+  NumericVector out(K);
+  switch (what) {
+  case 0: fs.Row(s - 1, ex.data(), i - 1, out.begin()); break;
+  case 1: fs.Col(s - 1, ex.data(), i - 1, out.begin()); break;
+  case 2: fs.MatVec(s - 1, ex.data(), x->begin(), out.begin(), scratch.data()); break;
+  default: fs.VecMat(s - 1, ex.data(), x->begin(), out.begin(), scratch.data());
+  }
+  return out;
+}
+
+}  // namespace
+
+// [[Rcpp::export(name = ".SliceRowCpp")]]
+NumericVector SliceRowCpp(List set, int s, double span, int i) {
+  return SliceKernel(set, s, span, 0, i, nullptr);
+}
+
+// [[Rcpp::export(name = ".SliceColCpp")]]
+NumericVector SliceColCpp(List set, int s, double span, int j) {
+  return SliceKernel(set, s, span, 1, j, nullptr);
+}
+
+// [[Rcpp::export(name = ".SliceMatVecCpp")]]
+NumericVector SliceMatVecCpp(List set, int s, double span, NumericVector b) {
+  return SliceKernel(set, s, span, 2, 0, &b);
+}
+
+// [[Rcpp::export(name = ".SliceVecMatCpp")]]
+NumericVector SliceVecMatCpp(List set, int s, double span, NumericVector a) {
+  return SliceKernel(set, s, span, 3, 0, &a);
 }
 
 // [[Rcpp::export(name = ".MessagesCpp")]]
@@ -447,19 +558,13 @@ List MessagesCpp(List tree, List set) {
   }
   List pieces(nAll), beta(nAll);
   double logScale = 0.0;
-  std::vector<double> x;
   auto Up = [&](int v) {
     const Pieces pc = MakePieces(tr, fs, v);
-    const int m = pc.M.size();
-    std::vector<std::vector<double> > b(m + 1, std::vector<double>(K));
+    const int m = pc.Count();
+    Beta b(m + 1, std::vector<double>(K));
     for (int k = 0; k < K; ++k) b[m][k] = D[v + static_cast<std::size_t>(k) * nAll];
-    for (int j = m - 1; j >= 0; --j) {
-      MatVec(pc.M[j], b[j + 1], x, K);
-      const double mx = *std::max_element(x.begin(), x.end());
-      for (int k = 0; k < K; ++k) b[j][k] = x[k] / mx;
-      logScale += std::log(mx);
-    }
-    pieces[v] = PiecesToR(pc, K);
+    Backward(fs, pc, PieceExp(fs, pc), b, 0, &logScale);
+    pieces[v] = PiecesToR(pc);
     List bl(m + 1);
     for (int j = 0; j <= m; ++j) bl[j] = NumericVector(b[j].begin(), b[j].end());
     beta[v] = bl;
@@ -493,6 +598,12 @@ List MessagesCpp(List tree, List set) {
   return out;
 }
 
+// [[Rcpp::export(name = ".Sample1Cpp")]]
+int Sample1Cpp(Rcpp::NumericVector w) {
+  std::vector<double> ww(w.begin(), w.end());
+  return Sample1(ww);
+}
+
 // [[Rcpp::export(name = ".BridgeCpp")]]
 List BridgeCpp(List set, int s, double span, int i, int j) {
   const FrozenSet fs(set);
@@ -506,10 +617,10 @@ List BridgeCpp(List set, int s, double span, int i, int j) {
 // [[Rcpp::export(name = ".SampleBranchCpp")]]
 List SampleBranchCpp(List set, List pc, SEXP beta, int kTop, SEXP end) {
   const FrozenSet fs(set);
-  const Pieces pieces = PiecesFromR(pc);
+  const Pieces pieces = PiecesFromR(pc, fs);
   const int e = Rf_isNull(end) ? 0 : as<int>(end);
   Beta b;
-  if (!e) b = BetaFromR(beta);
+  if (!e) b = BetaFromR(beta, fs.K);
   try {
     return PathToR(SampleBranch(fs, pieces, &b, kTop, e));
   } catch (const InfeasibleProposal& ex) {
@@ -517,11 +628,32 @@ List SampleBranchCpp(List set, List pc, SEXP beta, int kTop, SEXP end) {
   }
 }
 
+// .SampleTip(): the path on the branch above tip v (one-based) from the bin
+// at its top, with backward messages from the tip's values
+// [[Rcpp::export(name = ".SampleTipCpp")]]
+List SampleTipCpp(List tree, List set, int v, int kTop) {
+  const TreeView tr(tree);
+  const FrozenSet fs(set);
+  if (v < 1 || v > tr.nTip) Rcpp::stop("Tip %d out of range", v);
+  const int K = fs.K, tip = v - 1;
+  const Pieces pc = MakePieces(tr, fs, tip);
+  const int m = pc.Count();
+  const std::vector<double> ex = PieceExp(fs, pc);
+  Beta b(m + 1, std::vector<double>(K));
+  for (int k = 0; k < K; ++k) b[m][k] = fs.TipValue(tr.tipType[tip], tr.age[tip], k);
+  Backward(fs, pc, ex, b, 0, nullptr);
+  try {
+    return PathToR(Forward(fs, pc, ex, b, kTop));
+  } catch (const InfeasibleProposal& e) {
+    return Infeasible(e);
+  }
+}
+
 // [[Rcpp::export(name = ".SampleTreeCpp")]]
 List SampleTreeCpp(List tree, List set, List msg) {
   const TreeView tr(tree);
   const FrozenSet fs(set);
-  const Msg m = MsgFromR(msg, tr.nAll);
+  const Msg m = MsgFromR(msg, tr.nAll, fs);
   const int K = fs.K;
   Draw d;
   d.paths.resize(tr.nAll);
@@ -556,7 +688,7 @@ List SampleCladeCpp(List tree, List set, List msg, List paths, IntegerVector bin
                     int v, int kTop) {
   const TreeView tr(tree);
   const FrozenSet fs(set);
-  const Msg m = MsgFromR(msg, tr.nAll);
+  const Msg m = MsgFromR(msg, tr.nAll, fs);
   Draw d;
   d.paths.resize(tr.nAll);
   d.hasPath.assign(tr.nAll, 0);
@@ -577,15 +709,15 @@ double PathWeightCpp(List set, List pc, List path) {
 }
 
 // [[Rcpp::export(name = ".LogWeightCpp")]]
-double LogWeightCpp(List tree, List set, List msg, List paths, IntegerVector nodes) {
+double LogWeightCpp(List tree, List set, List paths, IntegerVector nodes) {
+  const TreeView tr(tree);
   const FrozenSet fs(set);
-  List pcs = msg["pieces"];
   std::vector<double> terms(nodes.size());
   for (int i = 0; i < nodes.size(); ++i) {
     const int v = nodes[i] - 1;
-    terms[i] = PathWeight(fs, PiecesFromR(pcs[v]), PathFromR(paths[v]));
+    if (v < 0 || v >= tr.nAll) Rcpp::stop("Node %d out of range", v + 1);
+    terms[i] = PathWeight(fs, MakePieces(tr, fs, v), PathFromR(paths[v]));
   }
-  (void) tree;
   return LongSum(terms);
 }
 
@@ -634,11 +766,15 @@ double LogAugmentedCpp(List tree, List set, List paths, IntegerVector bin) {
   const int rootBin = bin[tr.origin ? tr.nAll : tr.root] - 1;  // start bin
   double condition;
   if (fs.joint) {
-    condition = std::log(fs.survive[rootBin]);
+    const double sv = fs.survive[rootBin];
+    if (!(sv > 0)) return R_NegInf;
+    condition = std::log(sv);
   } else {
     std::vector<double> ps(fs.K);
     for (int k = 0; k < fs.K; ++k) ps[k] = fs.prior[k] * fs.survive[k];
-    condition = std::log(LongSum(ps));
+    const double psum = LongSum(ps);
+    if (!(psum > 0)) return R_NegInf;
+    condition = std::log(psum);
   }
   return std::log(fs.prior[rootBin]) + pathPart + LongSum(lamTerms) +
     LongSum(psiTerms) + LongSum(tipTerms) - condition;

@@ -1,5 +1,13 @@
 # EvoTempo 0.0.0.9000
 
+- The internal categorical draw (`.Sample1()` in R, `Sample1()` in C++) clamps the drawn index to `length(w)`.  When the total weight is subnormal, `u * total` can round up to `total`, and the draw returned `length(w) + 1` ("Bin 122 out of range" at K = 121, zMax = 6); the C++ `Bridge()` used that index unchecked and now stops with an error if it is out of range.  `.Sample1Cpp()` is exported to R for testing; regression tests in `test-Sample1.R`.
+- Path-bridge feasibility uses a spectral round-off floor (`.Bridge()` in R and `Bridge()` in C++): a per-neighbour bare spectral sum `S_c = sum_k V[c,k] V[j,k] J_k` is treated as exactly zero when `|S_c| <= 4 * K * .Machine$double.eps * max_k |J_k|`.  Without the floor, feasibility was decided by the sign of round-off noise, which differed between builds (-O0 on the CI runner had tests 171 of test-Paths.R and 304 of test-Engine.R fail where -O2 on Hamilton passed them).  Factor 4 is 23x the largest measured bare-sum round-off, in units of `K * eps * max_k |J_k|`: 0.17 on the K = 11 test fixture and 0.0115 over 1080 K = 51 slices from six resumed production chains (200-bit reference).  Factor 100 discarded real signal in a 3.1-million-call sweep of those chains (up to 24% of the kept mass at one hop); factor 4 is `.kBridgeSpectralFloorFactor` in R and `kBridgeSpectralFloorFactor` in C++ ([#136]).
+- `.FrozenLikelihood()`, `.LogAugmented()` (R/Paths.R) and `.PruneTree()` (R/TreeLikelihood.R), and their C++ counterparts `LikelihoodCpp()` and `LogAugmentedCpp()`, compute each `sum(prior * ...)` once and return `-Inf` (no warning) when the sum is not positive, instead of `log()` of a near-zero signed round-off (which fired `In log(sum(prior * top)) : NaNs produced` on a Hymenoptera (1,0) K = 51 chain, [#136]).
+- `.PathMove()` (R/MCMC.R) adds `is.finite(logRatio)` to its acceptance test (the only acceptance site in the sampler that lacked the guard); a NaN/-Inf `logRatio` now rejects the proposal instead of raising "missing value where TRUE/FALSE needed" ([#136]).
+
+
+
+
 - Package scaffold.
 - dCET numerics: `TempoGrid()`, `TempoGenerator()` (central, upwind, square-root
   approximation), `BuddMannGenerator()`, `BinRates()`, `ExtinctionProbability()`,
@@ -116,3 +124,16 @@
   cached evaluation; the penguin pipeline uses it, to the same values bit for
   bit, and runs 14-28% faster per iteration (two machines)
   ([#110](https://github.com/agent-issues/EvoTempo/issues/110)).
+- `TempoMCMC()` no longer forms the transfer matrices of the frozen proposal
+  model.  Each move applies the kernel of a time slice from the slice's
+  eigenpairs, in O(K^2) for K bins (internal `.SliceRow()`, `.SliceCol()`,
+  `.SliceMatVec()`, `.SliceVecMat()`); the upward pass is computed only when
+  a `tree` or `joint` move needs it; the eigenpairs come from LAPACK's
+  `dstevr`; and a move of the start age computes only the slices that its
+  bridges cross.  With the eigenpairs unchanged, seeded chains are the same
+  bit for bit; with `dstevr` they are those that the earlier engine gives
+  with the eigenpairs of `eigen()`.  On the penguin data, on one core, an
+  iteration takes 0.13 s instead of 0.17 at K = 26, 0.22 s instead of 0.40
+  at K = 51, and 0.63 s instead of 2.0 at K = 101.
+  `EVOTEMPO_CACHE_CHECK=1` now checks the cached values before every move
+  ([#126](https://github.com/agent-issues/EvoTempo/issues/126)).

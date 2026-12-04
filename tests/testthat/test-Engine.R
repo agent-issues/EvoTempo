@@ -95,9 +95,11 @@ test_that("Pruning with a dense generator agrees between engines", {
   }
   expect_equal(Prune("cpp"), Prune("R"), tolerance = 1e-9)
   # A zero likelihood (extant tip, rho = 0)
-  expect_equal(WithEngine("cpp", .PruneTree(engineTree, Q, lam, 0.2, 0.1, 0, 0,
-                                            prior, "none", FALSE, "root")),
-               -Inf)
+  for (engine in c("cpp", "R")) {
+    expect_equal(WithEngine(engine, .PruneTree(engineTree, Q, lam, 0.2, 0.1, 0, 0,
+                                               prior, "none", FALSE, "root")),
+                 -Inf)
+  }
 })
 
 test_that("E grids and frozen messages agree between engines", {
@@ -116,6 +118,22 @@ test_that("E grids and frozen messages agree between engines", {
                WithEngine("R", .Pieces(engineTree, setR, 7)), tolerance = 1e-10)
   expect_equal(WithEngine("cpp", .SliceExp(setR, 3, 0.4)),
                WithEngine("R", .SliceExp(setR, 3, 0.4)), tolerance = 1e-10)
+  # The slice kernels are the rows, columns and products of that matrix
+  M <- WithEngine("R", .SliceExp(setR, 3, 0.4))
+  b <- seq_len(nrow(M)) / nrow(M)
+  for (engine in c("cpp", "R")) {
+    expect_equal(WithEngine(engine, .SliceRow(setR, 3, 0.4, 4)), M[4, ],
+                 tolerance = 1e-12)
+    expect_equal(WithEngine(engine, .SliceCol(setR, 3, 0.4, 9)), M[, 9],
+                 tolerance = 1e-12)
+    expect_equal(WithEngine(engine, .SliceMatVec(setR, 3, 0.4, b)),
+                 as.vector(M %*% b), tolerance = 1e-12)
+    expect_equal(WithEngine(engine, .SliceVecMat(setR, 3, 0.4, b)),
+                 as.vector(b %*% M), tolerance = 1e-12)
+  }
+  expect_error(WithEngine("cpp", .SliceRow(setR, 7, 0.4, 4)), "out of range")
+  expect_error(WithEngine("cpp", .SliceCol(setR, 3, 0.4, 0)), "out of range")
+  expect_error(WithEngine("cpp", .SliceMatVec(setR, 3, 0.4, b[-1])), "one value per bin")
   # Slice eigendecompositions from the same E grid; eigenvectors are unique up
   # to sign, so compare the matrices they rebuild
   slicesC <- WithEngine("cpp", .AddSlices(engineTree, setR, 6))
@@ -129,6 +147,22 @@ test_that("E grids and frozen messages agree between engines", {
     expect_equal(abs(slicesC$slices[[s]]$vectors), abs(setR$slices[[s]]$vectors),
                  tolerance = 1e-10)
   }
+  # Slices computed in part, then completed, are those computed at once
+  for (engine in c("cpp", "R")) {
+    full <- WithEngine(engine, .AddSlices(engineTree, setR, 6))
+    part <- WithEngine(engine, .AddSlices(engineTree, setR, 6, c(2L, 5L)))
+    expect_equal(.MissingSlices(part), c(1L, 3L, 4L, 6L))
+    expect_identical(part$slices[c(2, 5)], full$slices[c(2, 5)])
+    expect_identical(WithEngine(engine, .CompleteSlices(part)), full)
+    expect_identical(WithEngine(engine, .CompleteSlices(full)), full)
+    expect_error(WithEngine(engine, .SliceRow(part, 1, 0.4, 4)), "has not been computed")
+    expect_error(WithEngine(engine, .Bridge(part, 3, 0.4, 4, 5)), "has not been computed")
+  }
+  # The slices that a branch overlaps include those of its pieces
+  for (v in .PathNodes(engineTree)) {
+    expect_true(all(.Pieces(engineTree, setR, v)$slice %in% .BranchSlices(engineTree, 6, v)))
+  }
+  expect_equal(.BranchSlices(engineTree, 6, .PathNodes(engineTree)), 1:6)
   # A grid at age zero needs no integration
   Q <- setR$Q
   zero <- .EGridCpp(c(0, 0), Q, setR$lambda, setR$mu, setR$psi, 0.3, 1e-10, 1e-14)
@@ -207,6 +241,28 @@ test_that("Path samplers draw the same paths in both engines", {
   expect_equal(cladeC$paths, cladeR$paths, tolerance = 1e-9)
   expect_error(WithEngine("cpp", .SampleClade(engineTree, set, msg, base$paths,
                                               base$bin, 6, 1L)), "No pieces")
+  # A terminal branch: .SampleTip() needs no upward pass, and draws what
+  # .SampleClade() draws from the messages
+  for (tip in c(1, 2, 5)) {
+    kTop <- base$bin[[engineTree$parent[[tip]]]]
+    for (engine in c("R", "cpp")) {
+      tipDraw <- Draw(engine, 5, function() .SampleTip(engineTree, set, tip, kTop))
+      cladeDraw <- Draw(engine, 5, function() {
+        .SampleClade(engineTree, set, msg, base$paths, base$bin, tip, kTop)
+      })
+      expect_equal(tipDraw, cladeDraw$paths[[tip]], tolerance = 1e-12)
+      expect_equal(cladeDraw$bin[[tip]], tipDraw$k[[length(tipDraw$k)]])
+    }
+    expect_equal(Draw("cpp", 5, function() .SampleTip(engineTree, set, tip, kTop)),
+                 Draw("R", 5, function() .SampleTip(engineTree, set, tip, kTop)),
+                 tolerance = 1e-9)
+  }
+  # The exact / frozen weight needs the tree and the slice bounds only
+  for (engine in c("R", "cpp")) {
+    expect_identical(
+      WithEngine(engine, .LogWeight(engineTree, set, NULL, base$paths, .PathNodes(engineTree))),
+      WithEngine(engine, .LogWeight(engineTree, set, msg, base$paths, .PathNodes(engineTree))))
+  }
   # Bridges
   for (ends in list(c(6, 6), c(5, 8))) {
     bR <- Draw("R", 11, function() .Bridge(set, 2, 0.8, ends[1], ends[2]))
@@ -247,7 +303,7 @@ test_that("Joint conditioning and infeasible proposals are handled in C++", {
                tolerance = 1e-10)
   expect_error(WithEngine("cpp", .Bridge(set, 1, 1e-9, 1, 11)),
                class = "infeasibleProposal")
-  tiny <- list(edges = c(1e-9, 0), slice = 1L, M = list(.SliceExp(set, 1, 1e-9)))
+  tiny <- list(edges = c(1e-9, 0), slice = 1L)
   expect_error(WithEngine("cpp", .SampleBranch(set, tiny, NULL, 1L, 11L)),
                class = "infeasibleProposal")
   bad <- msg
@@ -268,6 +324,39 @@ test_that("Joint conditioning and infeasible proposals are handled in C++", {
   fs <- .AddSlices(fossilSide, .Precompute(fossilSide, enginePar, engineModel), 4)
   d <- .SampleTree(fossilSide, fs, .Messages(fossilSide, fs))
   expect_equal(WithEngine("cpp", .LogAugmented(fossilSide, fs, d$paths, d$bin)), -Inf)
+})
+
+test_that("The C++ kernels reject arguments that do not fit the model", {
+  set <- .AddSlices(engineTree, .Precompute(engineTree, enginePar, engineModel), 4)
+  msg <- .Messages(engineTree, set)
+  pc <- .Pieces(engineTree, set, 7)
+  K <- nrow(set$Q)
+  Cpp <- function(expr) WithEngine("cpp", expr)
+  expect_error(Cpp(.Pieces(engineTree, set, 99)), "out of range")
+  expect_error(Cpp(.SampleTip(engineTree, set, 99, 1L)), "out of range")
+  expect_error(Cpp(.SampleTip(engineTree, set, 1, K + 1L)), "out of range")
+  expect_error(Cpp(.SampleBranch(set, pc, NULL, 1L, K + 1L)), "out of range")
+  expect_error(Cpp(.SampleBranch(set, list(edges = pc$edges, slice = c(pc$slice, 1L)),
+                                 NULL, 1L, 2L)), "one more edge")
+  expect_error(Cpp(.SampleBranch(set, list(edges = pc$edges, slice = pc$slice + 99L),
+                                 NULL, 1L, 2L)), "out of range")
+  expect_error(Cpp(.SampleBranch(set, pc, list(1, 2), 1L)), "one value per bin")
+  expect_error(Cpp(.SampleBranch(set, pc, list(numeric(K)), 1L)), "do not match the pieces")
+  short <- msg
+  short$D <- short$D[, -1]
+  expect_error(Cpp(.SampleTree(engineTree, set, short)), "do not match the tree")
+  expect_error(Cpp(.LogWeight(engineTree, set, NULL, list(), 99L)), "out of range")
+  expect_error(.SliceExpCpp(set, 99L, 0.1), "out of range")
+  wrong <- set
+  wrong$slices[[1]]$vectors <- wrong$slices[[1]]$vectors[-1, ]
+  expect_error(Cpp(.SliceRow(wrong, 1, 0.1, 1)), "does not match the model")
+  off <- rep(1, K - 1)
+  expect_error(.SlicesCpp(set, 0.5, off[-1], 1L), "adjacent bins")
+  expect_error(.SlicesCpp(set, 0.5, off, 5L), "out of range")
+  # A generator that is not finite has no eigenpairs: its kernels are NaN
+  nonFinite <- .SlicesCpp(set, 0.5, off * NaN, 1L)[[1]]
+  expect_true(all(is.na(nonFinite$values)) && all(is.na(nonFinite$vectors)))
+  expect_equal(nonFinite$eBar, .EVector(set$eg, 0.5), tolerance = 1e-12)
 })
 
 test_that("Character likelihoods agree between engines", {
@@ -335,14 +424,21 @@ test_that("Tree-move kernels agree between engines", {
     expect_equal(WithEngine("cpp", f()), WithEngine("R", f()), tolerance = 1e-10)
   }
   pc <- .Pieces(tree, set, 7)
-  Agree(function() .LogTransferRow(pc, 3))
-  Agree(function() .LogTransferCol(pc, 5))
-  # R's max() is NaN if any element is: a finite maximum would differ here
-  bad <- pc
-  bad$M[[1]][1, 2] <- NaN
-  Agree(function() .LogTransferRow(bad, 1))
-  Agree(function() .LogTransferCol(bad, 2))
-  expect_error(WithEngine("cpp", .LogTransferRow(pc, 12L)), "out of range")
+  expect_named(pc, c("edges", "slice"))
+  Agree(function() .LogTransferRow(set, pc, 3))
+  Agree(function() .LogTransferCol(set, pc, 5))
+  Agree(function() .TransferRow(set, pc, 3))
+  Agree(function() .TransferCol(set, pc, 5))
+  Agree(function() .LogTransferVec(set, pc, set$psi * seq_along(set$halfPi)))
+  # R's max() is NaN if any element is: a finite maximum would differ here.
+  # One NaN in halfPi leaves one element of a row or a column NaN.
+  bad <- set
+  bad$halfPi[[2]] <- NaN
+  expect_equal(sum(is.nan(WithEngine("cpp", .SliceRow(bad, pc$slice[[1]], 0.3, 1)))), 1)
+  expect_true(all(is.nan(WithEngine("cpp", .LogTransferRow(bad, pc, 1)))))
+  Agree(function() .LogTransferRow(bad, pc, 1))
+  Agree(function() .LogTransferCol(bad, pc, 3))
+  expect_error(WithEngine("cpp", .LogTransferRow(set, pc, 12L)), "out of range")
   Agree(function() .LogPathExact(tree, set, 7, d$paths[[7]]))
   Agree(function() .TipLogWeights(tree, set, 1, 4L))
   Agree(function() .LogTipQ(tree, set, 4, d$paths[[4]]))

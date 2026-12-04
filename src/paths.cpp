@@ -37,7 +37,8 @@ int Sample1(const std::vector<double>& w) {
   if (!std::isfinite(tot) || !(tot > 0)) {
     throw InfeasibleProposal("No positive finite weight to sample from");
   }
-  return FindInterval(Unif() * tot, cw) + 1;
+  const int idx = FindInterval(Unif() * tot, cw) + 1;
+  return idx > static_cast<int>(w.size()) ? static_cast<int>(w.size()) : idx;
 }
 
 double LongSum(const std::vector<double>& x) {
@@ -160,8 +161,11 @@ double JumpTime(const std::vector<double>& cf, const double* lam,
 // weight (#136), so we treat any bare sum with |S_c| <= tau * max_k |J_k| as
 // exactly zero, where tau = kBridgeSpectralFloorFactor * K *
 // std::numeric_limits<double>::epsilon().  The factor is shared with the R
-// engine (see R/Paths.R, `.kBridgeSpectralFloorFactor`).
-static constexpr double kBridgeSpectralFloorFactor = 100.0;
+// engine (see R/Paths.R, `.kBridgeSpectralFloorFactor`).  Factor 4 (was
+// 100) is 23x the largest measured bare-sum round-off: 0.17 units of
+// K * eps * max_k |J_k| on the K = 11 test fixture, 0.0115 over 1080
+// K = 51 production slices (200-bit reference).
+static constexpr double kBridgeSpectralFloorFactor = 4.0;
 Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
   const int K = set.K;
   const EvoTempo::Slice& sl = set.At(s);
@@ -233,6 +237,10 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
       throw InfeasibleProposal("Infeasible bridge");
     }
     const int pick = Sample1(w);
+    if (pick < 1 || pick > static_cast<int>(w.size())) {
+      Rcpp::stop("Bridge: Sample1 returned %d outside [1, %d]", pick,
+                 static_cast<int>(w.size()));
+    }
     if (pick == 1) break;
     const double target = Unif() * w[pick - 1];
     now += JumpTime(coef[pick - 2], lam, rateDiff, eLam, gaa, eGaa, remain,
@@ -588,6 +596,12 @@ List MessagesCpp(List tree, List set) {
                           _["logScale"] = logScale);
   if (tr.origin) out["top"] = NumericVector(top.begin(), top.end());
   return out;
+}
+
+// [[Rcpp::export(name = ".Sample1Cpp")]]
+int Sample1Cpp(Rcpp::NumericVector w) {
+  std::vector<double> ww(w.begin(), w.end());
+  return Sample1(ww);
 }
 
 // [[Rcpp::export(name = ".BridgeCpp")]]

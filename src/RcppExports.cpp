@@ -176,6 +176,17 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// Sample1Cpp
+int Sample1Cpp(Rcpp::NumericVector w);
+RcppExport SEXP _EvoTempo_Sample1Cpp(SEXP wSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type w(wSEXP);
+    rcpp_result_gen = Rcpp::wrap(Sample1Cpp(w));
+    return rcpp_result_gen;
+END_RCPP
+}
 // BridgeCpp
 List BridgeCpp(List set, int s, double span, int i, int j);
 RcppExport SEXP _EvoTempo_BridgeCpp(SEXP setSEXP, SEXP sSEXP, SEXP spanSEXP, SEXP iSEXP, SEXP jSEXP) {
@@ -546,6 +557,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_EvoTempo_SliceMatVecCpp", (DL_FUNC) &_EvoTempo_SliceMatVecCpp, 4},
     {"_EvoTempo_SliceVecMatCpp", (DL_FUNC) &_EvoTempo_SliceVecMatCpp, 4},
     {"_EvoTempo_MessagesCpp", (DL_FUNC) &_EvoTempo_MessagesCpp, 2},
+    {"_EvoTempo_Sample1Cpp", (DL_FUNC) &_EvoTempo_Sample1Cpp, 1},
     {"_EvoTempo_BridgeCpp", (DL_FUNC) &_EvoTempo_BridgeCpp, 5},
     {"_EvoTempo_SampleBranchCpp", (DL_FUNC) &_EvoTempo_SampleBranchCpp, 5},
     {"_EvoTempo_SampleTipCpp", (DL_FUNC) &_EvoTempo_SampleTipCpp, 4},

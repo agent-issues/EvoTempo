@@ -37,7 +37,8 @@ int Sample1(const std::vector<double>& w) {
   if (!std::isfinite(tot) || !(tot > 0)) {
     throw InfeasibleProposal("No positive finite weight to sample from");
   }
-  return FindInterval(Unif() * tot, cw) + 1;
+  const int idx = FindInterval(Unif() * tot, cw) + 1;
+  return idx > static_cast<int>(w.size()) ? static_cast<int>(w.size()) : idx;
 }
 
 double LongSum(const std::vector<double>& x) {
@@ -236,6 +237,10 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
       throw InfeasibleProposal("Infeasible bridge");
     }
     const int pick = Sample1(w);
+    if (pick < 1 || pick > static_cast<int>(w.size())) {
+      Rcpp::stop("Bridge: Sample1 returned %d outside [1, %d]", pick,
+                 static_cast<int>(w.size()));
+    }
     if (pick == 1) break;
     const double target = Unif() * w[pick - 1];
     now += JumpTime(coef[pick - 2], lam, rateDiff, eLam, gaa, eGaa, remain,
@@ -591,6 +596,12 @@ List MessagesCpp(List tree, List set) {
                           _["logScale"] = logScale);
   if (tr.origin) out["top"] = NumericVector(top.begin(), top.end());
   return out;
+}
+
+// [[Rcpp::export(name = ".Sample1Cpp")]]
+int Sample1Cpp(Rcpp::NumericVector w) {
+  std::vector<double> ww(w.begin(), w.end());
+  return Sample1(ww);
 }
 
 // [[Rcpp::export(name = ".BridgeCpp")]]

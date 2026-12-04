@@ -470,7 +470,7 @@
     # Weights underflow when fixed end bins cannot be connected numerically
     .Infeasible("No positive finite weight to sample from")
   }
-  findInterval(stats::runif(1) * total, cw) + 1L
+  min(findInterval(stats::runif(1) * total, cw) + 1L, length(w))
 }
 
 # Endpoint-conditioned path under the frozen generator of a slice, over

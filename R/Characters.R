@@ -174,6 +174,15 @@ MkLikelihood <- function(tree, characters, lengths, nState = 2L,
 #'                    coding = "variable", nRateCat = 4)
 #' mk$nState
 #' @family dCET inference
+# Package-scoped slot for the per-chain MkCharacters handle.  TempoMCMC()
+# installs the env and restores it on exit; .MkCharactersLogLik() consults
+# the slot and, when a handle is present, uses the persistent-pruner path
+# (.MkCharsSetCpp / .MkCharsSetLogLikCpp).  The slot design (not a function
+# argument) keeps the cache alive when a caller replaces MkLikelihood via
+# assignInNamespace() and then delegates through .mkOriginal().
+.mkCharsCache <- new.env(parent = emptyenv())
+.mkCharsCache[["env"]] <- NULL
+
 #' @export
 MkCharacters <- function(characters, nState = NULL, ordered = FALSE,
                          coding = c("all", "variable"), nRateCat = 1L) {
@@ -434,6 +443,27 @@ GammaRates <- function(alpha, nCat = 4L) {
   }
   variable <- characters[["coding"]] == "variable"
   if (TempoEngine(engine) == "cpp") {
+    ce <- .mkCharsCache[["env"]]
+    if (!is.null(ce) && !isFALSE(getOption("EvoTempo.mkCharCache", TRUE))) {
+      if (is.null(ce[["ptr"]])) {
+        ce[["ptr"]] <- .MkCharsSetCpp(characters[["nTip"]],
+                                      characters[["partitions"]])
+      }
+      out <- .MkCharsSetLogLikCpp(ce[["ptr"]], tree[["parent"]],
+                                  as.double(lengths), as.double(rates), variable)
+      if (is.null(out)) {
+        ce[["ptr"]] <- .MkCharsSetCpp(characters[["nTip"]],
+                                      characters[["partitions"]])
+        out <- .MkCharsSetLogLikCpp(ce[["ptr"]], tree[["parent"]],
+                                    as.double(lengths), as.double(rates), variable)
+      }
+      if (is.null(out)) {
+        # Handle rebuild failed (pathological): fall back to the non-cache path
+        return(.MkCharactersCpp(tree, characters[["partitions"]],
+                                as.double(lengths), as.double(rates), variable))
+      }
+      return(out)
+    }
     return(.MkCharactersCpp(tree, characters[["partitions"]], as.double(lengths),
                             as.double(rates), variable))
   }

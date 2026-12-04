@@ -137,3 +137,15 @@
   at K = 51, and 0.63 s instead of 2.0 at K = 101.
   `EVOTEMPO_CACHE_CHECK=1` now checks the cached values before every move
   ([#126](https://github.com/agent-issues/EvoTempo/issues/126)).
+- The C++ engine of `MkLikelihood()` on `MkCharacters()` partitions keeps a
+  persistent Pruner per partition in an internal handle
+  (`.MkCharsSetCpp()`, `.MkCharsSetLogLikCpp()`), so a `TempoMCMC()` proposal
+  updates only the partials that its tree change touches (and refreshes all of
+  them on a rate / `alpha` change); the first call builds the Pruners, each
+  later call reuses them.  The result is bit-identical to a fresh
+  `.MkCharactersCpp()` call; `EVOTEMPO_MK_CACHE_CHECK=1` adds a per-call cross-
+  check against a fresh evaluation.  The handle lives inside `TempoMCMC()`'s
+  scope (not visible to callers) and is rebuilt automatically after a
+  serialize / restore or an `.MkCache(clear = TRUE)`.  Hymenoptera (1, 0)
+  K = 26 moves from 1.03 s to 0.63 s per iteration
+  ([#131](https://github.com/agent-issues/EvoTempo/issues/131)).

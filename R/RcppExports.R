@@ -21,6 +21,14 @@
     .Call(`_EvoTempo_MkCacheCpp`, clear, corrupt)
 }
 
+.MkCharsSetCpp <- function(nTip, partitions) {
+    .Call(`_EvoTempo_MkCharsSetCpp`, nTip, partitions)
+}
+
+.MkCharsSetLogLikCpp <- function(handle, parent, lengths, rates, variable) {
+    .Call(`_EvoTempo_MkCharsSetLogLikCpp`, handle, parent, lengths, rates, variable)
+}
+
 .PiecesCpp <- function(tree, set, v) {
     .Call(`_EvoTempo_PiecesCpp`, tree, set, v)
 }

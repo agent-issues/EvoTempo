@@ -429,6 +429,23 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       MkLikelihood(tr, characters, lengths, nState)
     }
   }
+  # Persistent handle for MkCharacters partitions (dev/plans/mk-character-cache.md):
+  # the partition Pruners live in an env installed into the package-scoped
+  # .mkCharsCache slot (R/Characters.R), which .MkCharactersLogLik() reads when
+  # the cpp engine is active.  The slot design (not a MkLikelihood() argument)
+  # keeps cache reuse through CetMk-style wrappers that replace MkLikelihood
+  # via assignInNamespace() and delegate to .mkOriginal().  on.exit() restores
+  # the previous handle so nested TempoMCMC() calls do not share Pruners.
+  useMkCharsCache <- inherits(characters, "MkCharacters") &&
+    !isFALSE(getOption("EvoTempo.mkCharCache", TRUE)) &&
+    identical(TempoEngine(getOption("EvoTempo.engine", "cpp")), "cpp")
+  if (useMkCharsCache) {
+    mkCharEnv <- new.env(parent = emptyenv())
+    mkCharEnv[["ptr"]] <- NULL
+    oldMkEnv <- .mkCharsCache[["env"]]
+    .mkCharsCache[["env"]] <- mkCharEnv
+    on.exit(.mkCharsCache[["env"]] <- oldMkEnv, add = TRUE)
+  }
   set <- .AddSlices(tree, .Precompute(tree, par, model), nSlice)
   msg <- .Messages(tree, set)
   draw <- .SampleTree(tree, set, msg)

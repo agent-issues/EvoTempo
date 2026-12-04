@@ -160,8 +160,15 @@
   identical(set[["key"]], .SetKey(tree, par))
 }
 
-# Frozen-E slices: symmetrized generator Q + diag(g) per slice
-.AddSlices <- function(tree, set, nSlice) {
+# Frozen-E slices: symmetrized generator Q + diag(g) per slice, and its
+# eigenpairs, from which the slice kernels are applied.  `which` selects the
+# slices to compute (the others are NULL): a proposal that is likely to be
+# rejected needs only those that its branches cross, and .CompleteSlices()
+# adds the rest if it is accepted.
+# (R130-5: builds bounds and a fresh slice list, then fills `which`. Discards
+# any `set$slices` already present: callers that add slices incrementally to
+# an existing set should call .CompleteSlices() / .FillSlices() directly.)
+.AddSlices <- function(tree, set, nSlice, which = seq_len(nSlice)) {
   Q <- set[["Q"]]
   nBin <- nrow(Q)
   lower <- seq_len(nBin - 1L)
@@ -169,15 +176,26 @@
   down <- Q[cbind(lower + 1L, lower)]
   logPi <- c(0, cumsum(log(up) - log(down)))
   set[["halfPi"]] <- exp((logPi - max(logPi)) / 2)
-  off <- sqrt(up * down)
   bounds <- seq(0, .StartAge(tree), length.out = nSlice + 1L)
   set[["bounds"]] <- bounds
+  set[["slices"]] <- vector("list", nSlice)
+  .FillSlices(set, which)
+}
+
+# Compute the slices `which` of a set with bounds
+.FillSlices <- function(set, which) {
+  Q <- set[["Q"]]
+  nBin <- nrow(Q)
+  lower <- seq_len(nBin - 1L)
+  off <- sqrt(Q[cbind(lower, lower + 1L)] * Q[cbind(lower + 1L, lower)])
+  bounds <- set[["bounds"]]
   if (.UseCpp()) {
-    set[["slices"]] <- .SlicesCpp(set, (bounds[-1] + bounds[-length(bounds)]) / 2,
-                                  off)
+    new <- .SlicesCpp(set, (bounds[-1] + bounds[-length(bounds)]) / 2, off,
+                      as.integer(which))
+    set[["slices"]][which] <- new[which]
     return(set)
   }
-  set[["slices"]] <- lapply(seq_len(nSlice), function(s) {
+  set[["slices"]][which] <- lapply(which, function(s) {
     eBar <- .EVector(set[["eg"]], (bounds[s] + bounds[s + 1L]) / 2)
     sym <- diag(diag(Q) + 2 * set[["lambda"]] * eBar - set[["sigma"]])
     sym[cbind(lower, lower + 1L)] <- off
@@ -188,15 +206,108 @@
   set
 }
 
-# Frozen transfer matrix of slice `s` over `span`
+# The slices of `set` that have not been computed
+.MissingSlices <- function(set) {
+  which(vapply(set[["slices"]], is.null, NA))
+}
+
+# Compute the slices of `set` that .AddSlices(which = ) left out
+.CompleteSlices <- function(set) {
+  missing <- .MissingSlices(set)
+  if (length(missing)) .FillSlices(set, missing) else set
+}
+
+# Edges (old to young) and slice indices of the pieces of the branch above v,
+# for slices with bounds `bounds`
+.PieceBounds <- function(tree, bounds, v) {
+  top <- .TopAge(tree, v)
+  bottom <- tree[["age"]][[v]]
+  inside <- bounds[bounds > bottom + 1e-12 & bounds < top - 1e-12]
+  edges <- c(top, rev(inside), bottom)
+  mids <- (edges[-1] + edges[-length(edges)]) / 2
+  list(edges = edges, slice = pmin(findInterval(mids, bounds), length(bounds) - 1L))
+}
+
+# Slices that the branches above `nodes` overlap, when the start age of `tree`
+# is cut into nSlice slices.  The ends of each branch are moved out by more
+# than the tolerance of .Pieces(), so that the slice of any point of the
+# branch is included.
+.BranchSlices <- function(tree, nSlice, nodes) {
+  bounds <- seq(0, .StartAge(tree), length.out = nSlice + 1L)
+  Clamp <- function(i) min(max(i, 1L), nSlice)
+  sort(unique(unlist(lapply(nodes, function(v) {
+    seq(Clamp(findInterval(tree[["age"]][[v]] - 1e-9, bounds)),
+        Clamp(findInterval(.TopAge(tree, v) + 1e-9, bounds)))
+  }))))
+}
+
+# Slice `s` of `set`, which must have been computed
+.Slice <- function(set, s) {
+  sl <- set[["slices"]][[s]]
+  if (is.null(sl)) {
+    stop("Slice ", s, " has not been computed")
+  }
+  sl
+}
+
+# Frozen transfer matrix of slice `s` over `span`,
+#   M = (V diag(exp(values span)) V^T) o outer(1 / halfPi, halfPi).
+# For tests only: the kernels never form it, but apply it from the eigenpairs
+# of the slice in O(K^2), through .SliceRow(), .SliceCol(), .SliceMatVec()
+# and .SliceVecMat().
 .SliceExp <- function(set, s, span) {
   if (.UseCpp()) {
     return(.SliceExpCpp(set, s, span))
   }
-  sl <- set[["slices"]][[s]]
+  sl <- .Slice(set, s)
   hp <- set[["halfPi"]]
   v <- sl[["vectors"]]
   (v %*% (exp(sl[["values"]] * span) * t(v))) * outer(1 / hp, hp)
+}
+
+# Row `i` of the transfer matrix of slice `s` over `span`: the law of the bin
+# at the young end given bin `i` at the old end (times the frozen weight)
+.SliceRow <- function(set, s, span, i) {
+  if (.UseCpp()) {
+    return(.SliceRowCpp(set, s, span, i))
+  }
+  sl <- .Slice(set, s)
+  hp <- set[["halfPi"]]
+  v <- sl[["vectors"]]
+  as.vector(v %*% (exp(sl[["values"]] * span) * v[i, ])) * ((1 / hp[[i]]) * hp)
+}
+
+# Column `j` of the transfer matrix of slice `s` over `span`
+.SliceCol <- function(set, s, span, j) {
+  if (.UseCpp()) {
+    return(.SliceColCpp(set, s, span, j))
+  }
+  sl <- .Slice(set, s)
+  hp <- set[["halfPi"]]
+  v <- sl[["vectors"]]
+  as.vector(v %*% (exp(sl[["values"]] * span) * v[j, ])) * ((1 / hp) * hp[[j]])
+}
+
+# M b: a backward step across slice `s` over `span`
+.SliceMatVec <- function(set, s, span, b) {
+  if (.UseCpp()) {
+    return(.SliceMatVecCpp(set, s, span, b))
+  }
+  sl <- .Slice(set, s)
+  hp <- set[["halfPi"]]
+  v <- sl[["vectors"]]
+  as.vector(v %*% (exp(sl[["values"]] * span) * crossprod(v, hp * b))) / hp
+}
+
+# a M: a forward step across slice `s` over `span`
+.SliceVecMat <- function(set, s, span, a) {
+  if (.UseCpp()) {
+    return(.SliceVecMatCpp(set, s, span, a))
+  }
+  sl <- .Slice(set, s)
+  hp <- set[["halfPi"]]
+  v <- sl[["vectors"]]
+  hp * as.vector(v %*% (exp(sl[["values"]] * span) * crossprod(v, a / hp)))
 }
 
 .TipValues <- function(tree, set) {
@@ -226,41 +337,55 @@
                                 logical(tree[["nNode"]])))]
 }
 
-# Pieces of the branch above v: boundaries (old to young) and slice indices
+# Pieces of the branch above v: boundaries (old to young) and the index of
+# the slice that each piece lies in.  A piece's transfer matrix is that of its
+# slice over its span, applied through .SliceRow() and its companions.
 .Pieces <- function(tree, set, v) {
   if (.UseCpp()) {
     return(.PiecesCpp(tree, set, v))
   }
-  top <- .TopAge(tree, v)
-  bottom <- tree[["age"]][[v]]
-  b <- set[["bounds"]]
-  inside <- b[b > bottom + 1e-12 & b < top - 1e-12]
-  edges <- c(top, rev(inside), bottom)
-  mids <- (edges[-1] + edges[-length(edges)]) / 2
-  slice <- pmin(findInterval(mids, b), length(set[["slices"]]))
-  list(edges = edges, slice = slice,
-       M = lapply(seq_along(slice), function(j) {
-         .SliceExp(set, slice[[j]], edges[[j]] - edges[[j + 1L]])
-       }))
+  .PieceBounds(tree, set[["bounds"]], v)
 }
 
-# Postorder frozen messages: D at each node, and per branch the backward
-# message at each piece boundary; log of the frozen likelihood.  With an
-# origin, `top` is the message at the origin.
-#
-# Round-2 perf A1: `cachedPieces`, when supplied, is a per-branch list (length
-# tree$nTip + tree$nNode); any non-NULL entry is a `.Pieces(tree, set, v)`
-# result that the caller has established is still valid at `tree`/`set` (same
-# top age, bottom age, slice bounds).  For those branches the frozen transfer
-# matrices are re-used, and only branches with NULL cache entries are rebuilt.
-# The upward MatVec pass is otherwise identical, so the output is bit-for-bit
-# equal to the fresh-rebuild result.
-.Messages <- function(tree, set, cachedPieces = NULL) {
-  if (.UseCpp()) {
-    if (is.null(cachedPieces)) {
-      return(.MessagesCpp(tree, set))
+# Backward messages of the branch with pieces `pc` at its piece boundaries,
+# old to young, each scaled to a maximum of 1: from the message `bottom` at
+# its young end, or from the fixed bin `end` there.  `logScale` is increased
+# by the logs of the scales.
+.Backward <- function(set, pc, bottom = NULL, end = NULL, logScale = 0) {
+  slice <- pc[["slice"]]
+  edges <- pc[["edges"]]
+  m <- length(slice)
+  beta <- vector("list", m + 1L)
+  beta[[m + 1L]] <- if (is.null(end)) {
+    bottom
+  } else {
+    replace(numeric(nrow(set[["Q"]])), end, 1)
+  }
+  for (j in rev(seq_len(m))) {
+    span <- edges[[j]] - edges[[j + 1L]]
+    x <- if (j == m && !is.null(end)) {
+      .SliceCol(set, slice[[j]], span, end)
+    } else {
+      .SliceMatVec(set, slice[[j]], span, beta[[j + 1L]])
     }
-    return(.MessagesCachedCpp(tree, set, cachedPieces))
+    top <- max(x)
+    beta[[j]] <- x / top
+    logScale <- logScale + log(top)
+  }
+  list(beta = beta, logScale = logScale)
+}
+
+# Postorder frozen messages (the upward pass): D at each node, and per branch
+# its pieces and the backward message at each piece boundary; log of the
+# frozen likelihood.  With an origin, `top` is the message at the origin.
+#
+# Only the whole-tree draws (.SampleTree(), .SampleClade() below an internal
+# node) and .FrozenLikelihood() read the messages, so TempoMCMC() computes
+# them where a `tree` or `joint` move needs them, and keeps them in `st$msg`
+# for as long as the tree and the frozen model stay the same.
+.Messages <- function(tree, set) {
+  if (.UseCpp()) {
+    return(.MessagesCpp(tree, set))
   }
   nTip <- tree[["nTip"]]
   nAll <- nTip + tree[["nNode"]]
@@ -274,17 +399,11 @@
   origin <- .Origin(tree)
   Up <- function(v) {
     pc <- .Pieces(tree, set, v)
-    m <- length(pc[["M"]])
-    b <- vector("list", m + 1L)
-    b[[m + 1L]] <- D[v, ]
-    for (j in rev(seq_len(m))) {
-      x <- as.vector(pc[["M"]][[j]] %*% b[[j + 1L]])
-      b[[j]] <- x / max(x)
-      logScale <<- logScale + log(max(x))
-    }
+    back <- .Backward(set, pc, D[v, ], logScale = logScale)
+    logScale <<- back[["logScale"]]
     pieces[[v]] <<- pc
-    beta[[v]] <<- b
-    b[[1]]
+    beta[[v]] <<- back[["beta"]]
+    back[["beta"]][[1]]
   }
   for (v in tree[["postorder"]]) {
     kids <- tree[["kids"]][v - nTip, ]
@@ -306,61 +425,6 @@
   out
 }
 
-# Round-2 perf A1: branches whose pieces must be rebuilt when switching from
-# `oldTree` to `newTree` at the same `set`.  A branch above node v depends on
-# bottom age `age[v]`, top age `age[parent[v]]` (or the start age for the root)
-# and the slice bounds (stored in `set`, assumed unchanged).  If the topology
-# (parent, kids, postorder, tipType, sampled) differs we return NULL to signal
-# "rebuild all pieces" to the caller.
-.ChangedPieces <- function(oldTree, newTree) {
-  if (!identical(oldTree[["parent"]], newTree[["parent"]]) ||
-      !identical(oldTree[["kids"]], newTree[["kids"]]) ||
-      !identical(oldTree[["postorder"]], newTree[["postorder"]]) ||
-      !identical(oldTree[["tipType"]], newTree[["tipType"]]) ||
-      !identical(oldTree[["sampled"]], newTree[["sampled"]]) ||
-      !identical(oldTree[["nTip"]], newTree[["nTip"]]) ||
-      !identical(oldTree[["nNode"]], newTree[["nNode"]]) ||
-      !isTRUE(all.equal(.Origin(oldTree), .Origin(newTree)))) {
-    return(NULL)
-  }
-  oldAge <- oldTree[["age"]]
-  newAge <- newTree[["age"]]
-  oldStem <- if (.Origin(oldTree)) oldTree[["stem"]] else 0
-  newStem <- if (.Origin(newTree)) newTree[["stem"]] else 0
-  changed <- oldAge != newAge
-  if (!any(changed) && isTRUE(oldStem == newStem)) {
-    return(integer(0))
-  }
-  dirty <- which(changed)                       # branch above v: bottom changed
-  parent <- newTree[["parent"]]
-  for (v in which(changed)) {
-    kids <- which(parent == v)                  # branch above kid: top changed
-    dirty <- c(dirty, kids)
-  }
-  if (oldStem != newStem) {
-    dirty <- c(dirty, newTree[["root"]])        # branch above root carries the stem
-  }
-  as.integer(unique(dirty))
-}
-
-# Round-2 perf A1: given the previous msg (whose pieces are valid at the old
-# tree and the same set), return a cached-pieces list suitable for .Messages():
-# entries at positions in `changedBranches` are NULL (rebuild), other entries
-# carry the old pieces.
-.CachedPiecesFor <- function(oldMsg, nAll, changedBranches) {
-  cached <- vector("list", nAll)
-  if (is.null(oldMsg) || is.null(oldMsg[["pieces"]])) {
-    return(cached)
-  }
-  src <- oldMsg[["pieces"]]
-  m <- min(length(src), nAll)
-  for (v in seq_len(m)) cached[[v]] <- src[[v]]
-  if (length(changedBranches)) {
-    cached[changedBranches] <- list(NULL)
-  }
-  cached
-}
-
 # Frozen message at the start: at the origin, or at the root
 .StartMessage <- function(tree, msg) {
   if (.Origin(tree)) msg[["top"]] else msg[["D"]][tree[["root"]], ]
@@ -371,9 +435,14 @@
   top <- .StartMessage(tree, msg)
   prior <- set[["prior"]]
   if (joint) {
-    log(sum(prior * top / set[["survive"]])) + msg[["logScale"]]
+    total <- sum(prior * top / set[["survive"]])
+    if (!isTRUE(total > 0)) return(-Inf)
+    log(total) + msg[["logScale"]]
   } else {
-    log(sum(prior * top)) + msg[["logScale"]] - log(sum(prior * set[["survive"]]))
+    num <- sum(prior * top)
+    denom <- sum(prior * set[["survive"]])
+    if (!isTRUE(num > 0) || !isTRUE(denom > 0)) return(-Inf)
+    log(num) + msg[["logScale"]] - log(denom)
   }
 }
 
@@ -401,22 +470,45 @@
     # Weights underflow when fixed end bins cannot be connected numerically
     .Infeasible("No positive finite weight to sample from")
   }
-  findInterval(stats::runif(1) * total, cw) + 1L
+  min(findInterval(stats::runif(1) * total, cw) + 1L, length(w))
 }
 
 # Endpoint-conditioned path under the frozen generator of a slice, over
 # `span`, from bin i to bin j, by direct sampling (Hobolth & Stone 2009) on
 # the symmetrized eigendecomposition.  Jump times are measured forward from
 # the old end.
+#
+# Each per-neighbour weight is a spectral sum
+#   w_c = Q[a, c] * hp[j] / hp[c] * sum_k V[c, k] V[j, k] J_k,
+# where V is orthonormal (|V[c, k]|, |V[j, k]| <= 1) so the bare spectral sum
+#   S_c = sum_k V[c, k] V[j, k] J_k
+# carries absolute round-off of order K * eps * max_k |J_k|.  A bare sum below
+# that floor is noise of indeterminate sign; feasibility based on
+# `sum(pmax(w, 0))` would otherwise accept positive-sign noise as a real
+# weight (#136), so we treat any bare sum with |S_c| <= tau * max_k |J_k| as
+# exactly zero, where tau = kBridgeSpectralFloorFactor * K * .Machine$double.eps.
+# The factor was 100 in an earlier revision.  Measured bare-sum round-off, in
+# units of K * eps * max_k |J_k|: at most 0.0115 over 1080 K = 51 slices
+# from six resumed production chains (200-bit reference), and up to 0.17 on
+# the K = 11 test fixture.  A sweep of 3.1 million bridge calls on those
+# chains found factor 100 discarding real signal (up to 24% of the kept mass
+# at one hop in a Hymenoptera (1,1) chain).  Factor 4 is 23x the largest
+# measured round-off and still comfortably rejects below-floor noise.  Shared with the C++ engine (see `src/paths.cpp`).
+.kBridgeSpectralFloorFactor <- 4
 .Bridge <- function(set, s, span, i, j) {
   if (.UseCpp()) {
     return(.CheckInfeasible(.BridgeCpp(set, s, span, i, j)))
   }
   sl <- set[["slices"]][[s]]
+  if (is.null(sl)) {
+    stop("Slice ", s, " has not been computed")
+  }
   lam <- sl[["values"]]
   V <- sl[["vectors"]]
   hp <- set[["halfPi"]]
   Q <- set[["Q"]]
+  K <- length(lam)
+  tauFactor <- .kBridgeSpectralFloorFactor * K * .Machine$double.eps
   diagG <- diag(Q) + (2 * set[["lambda"]] * sl[["eBar"]] - set[["sigma"]])
   times <- numeric(0)
   bins <- i
@@ -437,8 +529,12 @@
     nbr <- which(Q[a, ] > 0)
     coef <- lapply(nbr, function(c) Q[a, c] * hp[[j]] / hp[[c]] * V[c, ] * V[j, ])
     jAll <- J(remain)
-    w <- c(if (a == j) exp(gaa * remain) else 0,
-           vapply(coef, function(cf) sum(cf * jAll), 0))
+    jScale <- max(abs(jAll))
+    # Spectral sums below the round-off floor are indistinguishable from zero
+    bareSum <- vapply(nbr, function(c) sum(V[c, ] * V[j, ] * jAll), 0)
+    full <- vapply(seq_along(coef), function(ic) sum(coef[[ic]] * jAll), 0)
+    full[abs(bareSum) <= tauFactor * jScale] <- 0
+    w <- c(if (a == j) exp(gaa * remain) else 0, full)
     if (!(sum(pmax(w, 0)) > 0)) {
       # Endpoints too far apart for the remaining time: the bridge density
       # underflows and cannot be sampled
@@ -460,38 +556,47 @@
   list(t = times, k = bins)
 }
 
+
 # Sample the path on branch v given the bin at its top; the bottom bin is
 # drawn from the backward messages (`end = NULL`) or fixed.
 .SampleBranch <- function(set, pc, beta, kTop, end = NULL) {
   if (.UseCpp()) {
     return(.CheckInfeasible(.SampleBranchCpp(set, pc, beta, kTop, end)))
   }
-  m <- length(pc[["M"]])
+  slice <- pc[["slice"]]
+  edges <- pc[["edges"]]
+  m <- length(slice)
   if (!is.null(end)) {
     # Backward messages from a fixed end bin
-    nBin <- nrow(set[["Q"]])
-    beta <- vector("list", m + 1L)
-    beta[[m + 1L]] <- replace(numeric(nBin), end, 1)
-    for (j in rev(seq_len(m))) {
-      x <- as.vector(pc[["M"]][[j]] %*% beta[[j + 1L]])
-      beta[[j]] <- x / max(x)
-    }
+    beta <- .Backward(set, pc, end = end)[["beta"]]
   }
   b <- integer(m + 1L)
   b[1] <- kTop
   for (j in seq_len(m)) {
-    b[j + 1L] <- .Sample1(pc[["M"]][[j]][b[j], ] * beta[[j + 1L]])
+    b[j + 1L] <- .Sample1(.SliceRow(set, slice[[j]], edges[[j]] - edges[[j + 1L]],
+                                    b[j]) * beta[[j + 1L]])
   }
   jumpT <- numeric(0)
   bins <- kTop
-  edges <- pc[["edges"]]
   for (j in seq_len(m)) {
     span <- edges[[j]] - edges[[j + 1L]]
-    br <- .Bridge(set, pc[["slice"]][[j]], span, b[j], b[j + 1L])
+    br <- .Bridge(set, slice[[j]], span, b[j], b[j + 1L])
     jumpT <- c(jumpT, edges[[j]] - br[["t"]])
     bins <- c(bins, br[["k"]][-1])
   }
   list(t = jumpT, k = bins)
+}
+
+# Sample the path on the branch above tip v and the tip's bin, given the bin
+# at its top: the branch's backward messages start from the tip's values, as
+# in .Messages(), and need nothing else of the upward pass
+.SampleTip <- function(tree, set, v, kTop) {
+  if (.UseCpp()) {
+    return(.CheckInfeasible(.SampleTipCpp(tree, set, v, kTop)))
+  }
+  pc <- .Pieces(tree, set, v)
+  .SampleBranch(set, pc, .Backward(set, pc, .TipValues(tree, set)[v, ])[["beta"]],
+                kTop)
 }
 
 # Sample bins and paths in the clade below the top of branch v
@@ -567,12 +672,14 @@
                                   .Hermite(set[["eg"]], lo, k) - eBar * (hi - lo)))
 }
 
-# log(exact / frozen) weight of the paths on branches `nodes`
-.LogWeight <- function(tree, set, msg, paths, nodes) {
+# log(exact / frozen) weight of the paths on branches `nodes`.  It depends on
+# the tree and the slice bounds only: `msg` is not read, and is an argument
+# for the sake of earlier callers.
+.LogWeight <- function(tree, set, msg = NULL, paths, nodes) {
   if (.UseCpp()) {
-    return(.LogWeightCpp(tree, set, msg, paths, nodes))
+    return(.LogWeightCpp(tree, set, paths, nodes))
   }
-  sum(vapply(nodes, function(v) .PathWeight(set, msg[["pieces"]][[v]], paths[[v]]), 0))
+  sum(vapply(nodes, function(v) .PathWeight(set, .Pieces(tree, set, v), paths[[v]]), 0))
 }
 
 # Exact log augmented density (spec equation 3.4), start at the root or, with
@@ -615,9 +722,13 @@
   survive <- set[["survive"]]
   prior <- set[["prior"]]
   condition <- if (set[["joint"]]) {
-    log(survive[[start]])
+    sv <- survive[[start]]
+    if (!isTRUE(sv > 0)) return(-Inf)
+    log(sv)
   } else {
-    log(sum(prior * survive))
+    ps <- sum(prior * survive)
+    if (!isTRUE(ps > 0)) return(-Inf)
+    log(ps)
   }
   log(prior[[start]]) + pathPart + sum(log(lambda[bin[bif]])) +
     sum(log(set[["psi"]][bin[sa]] * (1 - set[["removal"]]))) + tipPart - condition

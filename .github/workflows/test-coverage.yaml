@@ -21,5 +21,22 @@ jobs:
           extra-packages: any::covr
           needs: coverage
       - name: Test coverage
-        run: covr::codecov(quiet = FALSE, token = "${{ secrets.CODECOV_TOKEN }}")
+        run: |
+          install <- file.path(normalizePath(Sys.getenv("RUNNER_TEMP"), winslash = "/"), "package")
+          cov <- tryCatch(
+            covr::package_coverage(quiet = FALSE, clean = FALSE, install_path = install),
+            error = function(e) {
+              # Repeat the end of each test output file as an error annotation:
+              # annotations are returned by the checks API, the raw log is not.
+              outs <- list.files(install, pattern = "[.]Rout([.]fail)?$",
+                                 recursive = TRUE, full.names = TRUE)
+              for (f in outs) {
+                x <- utils::tail(readLines(f, warn = FALSE), 120)
+                x <- gsub("%", "%25", x, fixed = TRUE)
+                cat("::error title=", basename(f), "::",
+                    paste(x, collapse = "%0A"), "\n", sep = "")
+              }
+              stop(e)
+            })
+          covr::codecov(coverage = cov, token = "${{ secrets.CODECOV_TOKEN }}")
         shell: Rscript {0}

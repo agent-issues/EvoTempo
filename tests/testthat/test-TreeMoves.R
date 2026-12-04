@@ -70,7 +70,7 @@ test_that("Rebuild and helpers keep the tree consistent", {
   expect_equal(.LogSumExp(c(log(2), log(3))), log(5))
   set <- .AddSlices(moveTree, .Precompute(moveTree, movePar, moveModel), 6)
   pc <- .Pieces(moveTree, set, 7)
-  expect_equal(.LogTransferRow(pc, 3)[5], .LogTransferCol(pc, 5)[3], tolerance = 1e-10)
+  expect_equal(.LogTransferRow(set, pc, 3)[5], .LogTransferCol(set, pc, 5)[3], tolerance = 1e-10)
   expect_error(TempoTree(movePhylo, ranges = cbind(c(2, 0, 0, 0, 0), 3)), "within its range")
 })
 

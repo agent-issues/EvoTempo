@@ -322,20 +322,23 @@ test_that(".SetKey() identifies sets by E parameters and node ages", {
 # Bridge spectral floor (#136).  Engineered eigenvector perturbations expose
 # the floor without relying on build-dependent sign of round-off.
 
-# T1 (spurious positive sum is rejected): K = 11 pathModel, bridge from bin 1
-# to bin 11 across span 1e-9 (naturally infeasible).  Perturb V[c, ] <-
-# V[c, ] + delta * V[j, ] for every row c != j and j = 5 and
-# delta = +/- 1e-14.  Every bare spectral sum S_c = sum_k V[c,k] V[j,k] J_k
-# then gains delta * sum_k V[j,k]^2 J_k > 0, of relative size ~1e-14 (above
-# natural round-off but below tau * max|J|).  With the floor every step is
-# infeasible for both signs; without the floor every step picks a spurious
-# positive weight whatever the seed and the bridge returns a path.
+# T1 (positive-noise sum is rejected).  K=11 fixture; 1 unit = K * eps =
+# 2.44e-15.  Verifier-measured natural round-off of the bare spectral sum
+# on this fixture is at most 0.17 units in absolute value across all hops
+# of the a=1..11 random walk toward j=5 (and at most 0.114 units in the
+# verifier's 3.1-million-call production sweep with a 200-bit reference).
+# Perturb V[c, ] <- V[c, ] + delta * V[j, ] for every c != j with
+# delta = +/- 1 * unit so the engineered bare sum sits at +1 unit
+# (well above natural round-off) but below the floor of 4 units.  Expect
+# infeasibleProposal in both engines.
 test_that("Spectral floor rejects positive-noise bridges (#136 T1)", {
   set <- .AddSlices(pathTree, .Precompute(pathTree, pathPar, pathModel), 4)
   V <- set[["slices"]][[1L]][["vectors"]]
   K <- length(set[["prior"]])
+  unit <- K * .Machine$double.eps  # = 2.44e-15
   j <- 5L
-  for (delta in c(1e-14, -1e-14)) {
+  for (delta_units in c(1, -1)) {
+    delta <- delta_units * unit
     perturbed <- set
     V2 <- V
     for (c_ in seq_len(K)) if (c_ != j) V2[c_, ] <- V[c_, ] + delta * V[j, ]
@@ -353,17 +356,17 @@ test_that("Spectral floor rejects positive-noise bridges (#136 T1)", {
   }
 })
 
-# T2 (resolvable sum is kept): same perturbation layout as T1 but with
-# delta = +1e-10, ~400x above the floor.  Both engines return the same path
-# under a seeded RNG.
+# T2 (resolvable sum is kept).  Same perturbation layout, delta = +40 units.
+# Above the floor by 10x.  Expect a path; engines agree.
 test_that("Bridges above the spectral floor are kept and engines agree (#136 T2)", {
   set <- .AddSlices(pathTree, .Precompute(pathTree, pathPar, pathModel), 4)
   V <- set[["slices"]][[1L]][["vectors"]]
   K <- length(set[["prior"]])
+  unit <- K * .Machine$double.eps
   j <- 5L
   perturbed <- set
   V2 <- V
-  for (c_ in seq_len(K)) if (c_ != j) V2[c_, ] <- V[c_, ] + 1e-10 * V[j, ]
+  for (c_ in seq_len(K)) if (c_ != j) V2[c_, ] <- V[c_, ] + 40 * unit * V[j, ]
   perturbed[["slices"]][[1L]][["vectors"]] <- V2
   for (seed in 1:5) {
     set.seed(seed)
@@ -377,20 +380,20 @@ test_that("Bridges above the spectral floor are kept and engines agree (#136 T2)
   }
 })
 
-# T3 (floor is on the bare sum, not the prefactored weight): same perturbation
-# layout, delta = 4e-13 (above tau = 100 * K * eps ~ 2.4e-13, so bareSum
-# survives the floor).  The prefactor Q[a,c] * hp[j]/hp[c] for the first hop
-# is ~0.188 (< 1), so Q * hp-ratio * bareSum < tau * max|J|.  A mutant that
-# floors the prefactored full weight zeroes this and returns infeasible;
-# the correct implementation keeps it and returns a path.
+# T3 (floor is on the bare sum, not the prefactored weight).  Same layout,
+# delta = +6 units.  The first-hop prefactor Q[a, c] * hp[j] / hp[c] is
+# about 0.49, so pre * bareSum is about 2.95 units (below the floor of 4).
+# Patched keeps (floors only the bare sum); a mutant that floors the
+# prefactored weight zeroes the first hop and reports infeasible.
 test_that("Spectral floor is on the bare sum, not the prefactored weight (#136 T3)", {
   set <- .AddSlices(pathTree, .Precompute(pathTree, pathPar, pathModel), 4)
   V <- set[["slices"]][[1L]][["vectors"]]
   K <- length(set[["prior"]])
+  unit <- K * .Machine$double.eps
   j <- 5L
   perturbed <- set
   V2 <- V
-  for (c_ in seq_len(K)) if (c_ != j) V2[c_, ] <- V[c_, ] + 4e-13 * V[j, ]
+  for (c_ in seq_len(K)) if (c_ != j) V2[c_, ] <- V[c_, ] + 6 * unit * V[j, ]
   perturbed[["slices"]][[1L]][["vectors"]] <- V2
   set.seed(1)
   bR <- withr::with_options(list(EvoTempo.engine = "R"),
@@ -400,6 +403,33 @@ test_that("Spectral floor is on the bare sum, not the prefactored weight (#136 T
                             .Bridge(perturbed, 1L, 1e-9, 1L, j))
   expect_type(bR, "list")
   expect_type(bC, "list")
+})
+
+# T4 (the floor is factor 4, not a larger factor): delta = +20 units sits
+# above the factor-4 floor but below a factor-100 floor.  Patched (factor
+# 4) keeps and returns a path; a build with factor 100 floors and reports
+# infeasible (verifier-measured production evidence that factor 100 was
+# too generous).
+test_that("Spectral floor factor is 4, not a larger value (#136 T4)", {
+  set <- .AddSlices(pathTree, .Precompute(pathTree, pathPar, pathModel), 4)
+  V <- set[["slices"]][[1L]][["vectors"]]
+  K <- length(set[["prior"]])
+  unit <- K * .Machine$double.eps
+  j <- 5L
+  perturbed <- set
+  V2 <- V
+  for (c_ in seq_len(K)) if (c_ != j) V2[c_, ] <- V[c_, ] + 20 * unit * V[j, ]
+  perturbed[["slices"]][[1L]][["vectors"]] <- V2
+  for (seed in 1:5) {
+    set.seed(seed)
+    bR <- withr::with_options(list(EvoTempo.engine = "R"),
+                              .Bridge(perturbed, 1L, 1e-9, 1L, j))
+    set.seed(seed)
+    bC <- withr::with_options(list(EvoTempo.engine = "cpp"),
+                              .Bridge(perturbed, 1L, 1e-9, 1L, j))
+    expect_type(bR, "list")
+    expect_equal(bR, bC, tolerance = 1e-9)
+  }
 })
 
 # #136: `.FrozenLikelihood()` returns -Inf (no warning) when the prior-weighted

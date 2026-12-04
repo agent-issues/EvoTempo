@@ -57,6 +57,10 @@
     .Call(`_EvoTempo_MessagesCpp`, tree, set)
 }
 
+.Sample1Cpp <- function(w) {
+    .Call(`_EvoTempo_Sample1Cpp`, w)
+}
+
 .BridgeCpp <- function(set, s, span, i, j) {
     .Call(`_EvoTempo_BridgeCpp`, set, s, span, i, j)
 }

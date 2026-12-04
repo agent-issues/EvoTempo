@@ -160,8 +160,11 @@ double JumpTime(const std::vector<double>& cf, const double* lam,
 // weight (#136), so we treat any bare sum with |S_c| <= tau * max_k |J_k| as
 // exactly zero, where tau = kBridgeSpectralFloorFactor * K *
 // std::numeric_limits<double>::epsilon().  The factor is shared with the R
-// engine (see R/Paths.R, `.kBridgeSpectralFloorFactor`).
-static constexpr double kBridgeSpectralFloorFactor = 100.0;
+// engine (see R/Paths.R, `.kBridgeSpectralFloorFactor`).  Factor 4 (was
+// 100) is 23x the largest measured bare-sum round-off: 0.17 units of
+// K * eps * max_k |J_k| on the K = 11 test fixture, 0.0115 over 1080
+// K = 51 production slices (200-bit reference).
+static constexpr double kBridgeSpectralFloorFactor = 4.0;
 Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
   const int K = set.K;
   const EvoTempo::Slice& sl = set.At(s);

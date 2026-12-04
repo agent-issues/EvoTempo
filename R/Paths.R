@@ -487,8 +487,14 @@
 # `sum(pmax(w, 0))` would otherwise accept positive-sign noise as a real
 # weight (#136), so we treat any bare sum with |S_c| <= tau * max_k |J_k| as
 # exactly zero, where tau = kBridgeSpectralFloorFactor * K * .Machine$double.eps.
-# The factor is shared between the R and C++ engines (see `src/paths.cpp`).
-.kBridgeSpectralFloorFactor <- 100
+# The factor was 100 in an earlier revision.  Measured bare-sum round-off, in
+# units of K * eps * max_k |J_k|: at most 0.0115 over 1080 K = 51 slices
+# from six resumed production chains (200-bit reference), and up to 0.17 on
+# the K = 11 test fixture.  A sweep of 3.1 million bridge calls on those
+# chains found factor 100 discarding real signal (up to 24% of the kept mass
+# at one hop in a Hymenoptera (1,1) chain).  Factor 4 is 23x the largest
+# measured round-off and still comfortably rejects below-floor noise.  Shared with the C++ engine (see `src/paths.cpp`).
+.kBridgeSpectralFloorFactor <- 4
 .Bridge <- function(set, s, span, i, j) {
   if (.UseCpp()) {
     return(.CheckInfeasible(.BridgeCpp(set, s, span, i, j)))

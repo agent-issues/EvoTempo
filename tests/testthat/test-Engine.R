@@ -537,3 +537,16 @@ test_that("Chains with shift moves and fractional counts match between engines",
   expect_equal(cpp$moves, ref$moves)
   expect_gt(cpp$acceptance[["shift"]], 0)
 })
+
+# #136: the R pruner returns -Inf when the prior-weighted root sum is zero
+test_that("A zero prior gives -Inf in the R pruner, joint or not (#136)", {
+  K <- 5
+  Q <- matrix(1, K, K)
+  diag(Q) <- 0
+  diag(Q) <- -rowSums(Q)
+  for (joint in c(TRUE, FALSE)) {
+    expect_identical(WithEngine("R", .PruneTree(engineTree, Q, 0.5, 0.2, 0.1, 0.6,
+                                                0, rep(0, K), "none", joint,
+                                                "root")), -Inf)
+  }
+})

@@ -234,3 +234,36 @@ test_that("EVOTEMPO_MK_CACHE_CHECK=1 cross-check passes across proposals", {
                  tolerance = 1e-10)
   }
 })
+
+test_that("A dead handle (e.g. after a checkpoint reload) is rebuilt", {
+  handle <- .MkCharsSetCpp(csTree[["nTip"]], csMkAll[["partitions"]])
+  dead <- unserialize(serialize(handle, NULL))
+  expect_null(.MkCharsSetLogLikCpp(dead, csTree[["parent"]], as.double(csLen),
+                                   1, FALSE))
+  ce <- new.env(parent = emptyenv())
+  ce[["ptr"]] <- dead
+  oldEnv <- .mkCharsCache[["env"]]
+  .mkCharsCache[["env"]] <- ce
+  withr::defer(.mkCharsCache[["env"]] <- oldEnv)
+  v <- withr::with_options(
+    list(EvoTempo.engine = "cpp", EvoTempo.mkCharCache = TRUE),
+    .MkCharactersLogLik(csTree, csMkAll, csLen, NULL))
+  expect_equal(v, Fresh(csTree, csMkAll, csLen), tolerance = 1e-10)
+  expect_false(identical(ce[["ptr"]], dead))
+  expect_equal(.MkCharsSetLogLikCpp(ce[["ptr"]], csTree[["parent"]],
+                                    as.double(csLen), 1, FALSE), v)
+})
+
+test_that("Partition errors are raised as R errors and leave no handle", {
+  parts <- csMkAll[["partitions"]]
+  bad <- parts
+  bad[[1]][["nCol"]] <- bad[[1]][["nCol"]] + 1L
+  expect_error(.MkCharsSetCpp(csTree[["nTip"]], bad), "do not match the tree")
+  empty <- parts
+  empty[[1]][["nCol"]] <- 0L
+  empty[[1]][["tip"]] <- numeric(0)
+  empty[[1]][["count"]] <- integer(0)
+  handle <- .MkCharsSetCpp(csTree[["nTip"]], empty)
+  expect_error(.MkCharsSetLogLikCpp(handle, csTree[["parent"]], as.double(csLen),
+                                    1, FALSE), "at least|>= 1 character")
+})

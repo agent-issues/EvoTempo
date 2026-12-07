@@ -458,9 +458,12 @@ GammaRates <- function(alpha, nCat = 4L) {
                                     as.double(lengths), as.double(rates), variable)
       }
       if (is.null(out)) {
-        # Handle rebuild failed (pathological): fall back to the non-cache path
+        # nocov start
+        # A handle just built by .MkCharsSetCpp() is always valid, so this
+        # fallback to the non-cache path is defensive only
         return(.MkCharactersCpp(tree, characters[["partitions"]],
                                 as.double(lengths), as.double(rates), variable))
+        # nocov end
       }
       return(out)
     }

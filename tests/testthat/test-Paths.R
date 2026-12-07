@@ -476,3 +476,57 @@ test_that("A non-finite logRatio in .PathMove rejects, not errors (#136)", {
   expect_false(res$accepted)
 })
 
+# .CacheCheck() (R/MCMC.R) stops on each kind of stale cache; it is a no-op
+# when the augmented likelihood has not been cached yet.
+test_that(".CacheCheck() reports each kind of stale cache", {
+  withr::local_envvar(EVOTEMPO_CACHE_CHECK = "1")
+  par <- c(pathPar, rate = 0.5)
+  set <- .AddSlices(pathTree, .Precompute(pathTree, par, pathModel), 4)
+  msg <- .Messages(pathTree, set)
+  set.seed(31)
+  d <- .SampleTree(pathTree, set, msg)
+  mk <- MkCharacters(matrix(c(0L, 1L, 0L, 1L, 1L, 1L, 0L, 0L, 1L, 0L), 5),
+                     nState = 2)
+  lengths <- .CharacterLengths(pathTree, set[["grid"]][["x"]], d[["paths"]],
+                               par[["rate"]], pathModel[["gamma"]])
+  st <- list(tree = pathTree, par = par, set = set, msg = msg,
+             paths = d[["paths"]], bin = d[["bin"]],
+             augLL = .LogAugmented(pathTree, set, d[["paths"]], d[["bin"]]),
+             charLL = MkLikelihood(pathTree, mk, lengths, 2L))
+  expect_null(.CacheCheck(st, pathModel, mk, 2L, FALSE))
+  noAug <- st
+  noAug[["augLL"]] <- NULL
+  expect_null(.CacheCheck(noAug, pathModel, mk, 2L, FALSE))
+  badAug <- st
+  badAug[["augLL"]] <- st[["augLL"]] + 1
+  expect_error(.CacheCheck(badAug, pathModel, mk, 2L, FALSE), "st\\$augLL")
+  badChar <- st
+  badChar[["charLL"]] <- st[["charLL"]] + 1
+  expect_error(.CacheCheck(badChar, pathModel, mk, 2L, FALSE), "st\\$charLL")
+  noSlice <- st
+  noSlice[["set"]][["slices"]][2] <- list(NULL)
+  expect_error(.CacheCheck(noSlice, pathModel, NULL, 2L, FALSE), "lacks slices 2")
+  badMsg <- st
+  badMsg[["msg"]][["logScale"]] <- badMsg[["msg"]][["logScale"]] + 1
+  expect_error(.CacheCheck(badMsg, pathModel, NULL, 2L, FALSE), "st\\$msg")
+})
+
+# #136: the joint branch of .FrozenLikelihood() and both conditioning branches
+# of the R .LogAugmented() return -Inf when their sum is not positive.
+test_that("Non-positive conditioning sums give -Inf (#136, joint and R engine)", {
+  set <- .AddSlices(pathTree, .Precompute(pathTree, pathPar, pathModel), 4)
+  msg <- .Messages(pathTree, set)
+  K <- length(set[["prior"]])
+  local_mocked_bindings(.StartMessage = function(tree, msg) rep(-1e-16, K))
+  expect_identical(.FrozenLikelihood(pathTree, set, msg, joint = TRUE), -Inf)
+  set.seed(32)
+  d <- .SampleTree(pathTree, set, msg)
+  for (joint in c(TRUE, FALSE)) {
+    s0 <- set
+    s0[["joint"]] <- joint
+    s0[["survive"]] <- rep(0, K)
+    expect_identical(withr::with_options(
+      list(EvoTempo.engine = "R"),
+      .LogAugmented(pathTree, s0, d[["paths"]], d[["bin"]])), -Inf)
+  }
+})

@@ -13,6 +13,8 @@ jobs:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
@@ -38,5 +40,23 @@ jobs:
               }
               stop(e)
             })
-          covr::codecov(coverage = cov, token = "${{ secrets.CODECOV_TOKEN }}")
+          # CI-only: list changed lines (vs main) that the tests do not reach.
+          tal <- covr::tally_coverage(cov, by = "line")
+          tal <- tal[tal$value == 0, c("filename", "line")]
+          d <- system2("git", c("diff", "-U0", "origin/main...HEAD", "--", "R", "src"), stdout = TRUE)
+          out <- character(0); f <- NA_character_
+          for (x in d) {
+            if (startsWith(x, "+++ ")) f <- sub("^[+]{3} b/", "", x)
+            else if (startsWith(x, "@@")) {
+              m <- regmatches(x, regexec("[+]([0-9]+)(,([0-9]+))?", x))[[1]]
+              s <- as.integer(m[2]); n <- if (nzchar(m[4])) as.integer(m[4]) else 1L
+              if (n > 0) {
+                hit <- tal$line[tal$filename == f & tal$line >= s & tal$line < s + n]
+                if (length(hit)) out <- c(out, paste0(f, ":", sort(hit)))
+              }
+            }
+          }
+          cat("::error title=uncovered changed lines (", length(out), ")::",
+              paste(out, collapse = "%0A"), "\n", sep = "")
+          writeLines(out)
         shell: Rscript {0}

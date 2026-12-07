@@ -932,9 +932,13 @@ SEXP MkCharsSetLogLikCpp(SEXP handle, IntegerVector parent, NumericVector length
     const double fresh = CharsFreshLogLik(s);
     const bool bothNegInf = (ll == R_NegInf && fresh == R_NegInf);
     if (!bothNegInf && ll != fresh) {
+      // # nocov start
+      // Tripwire for a cache defect; the cached and fresh paths agree in the
+      // EVOTEMPO_MK_CACHE_CHECK tests, so this is not reached.
       ++nCheckFailures;
       stop("cached MkCharacters likelihood differs from a fresh evaluation: "
            "cached=%.17g fresh=%.17g", ll, fresh);
+      // # nocov end
     }
   }
   return Rcpp::wrap(ll);

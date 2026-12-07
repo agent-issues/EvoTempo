@@ -372,3 +372,22 @@ test_that("fnpr runs from an origin start", {
   expect_equal(run$state$tree$age, st$tree$age)
   expect_equal(.StartAge(run$state$tree), .StartAge(st$tree))
 })
+
+test_that(".TreeMove() recomputes a missing augLL and agrees with a cached one", {
+  set <- .AddSlices(moveTree, .Precompute(moveTree, movePar, moveModel), 4)
+  msg <- .Messages(moveTree, set)
+  set.seed(33)
+  d <- .SampleTree(moveTree, set, msg)
+  st <- list(tree = moveTree, par = movePar, set = set, msg = msg,
+             paths = d[["paths"]], bin = d[["bin"]], charLL = 0)
+  stA <- st
+  stA[["augLL"]] <- .LogAugmented(moveTree, set, d[["paths"]], d[["bin"]])
+  for (seed in 1:10) {
+    set.seed(seed)
+    a <- .TreeMove("nodeAge", st, function(...) 0)
+    set.seed(seed)
+    b <- .TreeMove("nodeAge", stA, function(...) 0)
+    expect_identical(a[["accepted"]], b[["accepted"]])
+    expect_equal(a[["state"]][["tree"]], b[["state"]][["tree"]])
+  }
+})

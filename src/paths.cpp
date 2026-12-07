@@ -238,8 +238,11 @@ Path Bridge(const FrozenSet& set, int s, double span, int i, int j) {
     }
     const int pick = Sample1(w);
     if (pick < 1 || pick > static_cast<int>(w.size())) {
+      // # nocov start
+      // Tripwire: Sample1() clamps its index to [1, w.size()] (#138).
       Rcpp::stop("Bridge: Sample1 returned %d outside [1, %d]", pick,
                  static_cast<int>(w.size()));
+      // # nocov end
     }
     if (pick == 1) break;
     const double target = Unif() * w[pick - 1];
@@ -645,7 +648,9 @@ List SampleTipCpp(List tree, List set, int v, int kTop) {
   try {
     return PathToR(Forward(fs, pc, ex, b, kTop));
   } catch (const InfeasibleProposal& e) {
-    return Infeasible(e);
+    // As in BridgeCpp() and SampleBranchCpp(); no test fixture makes a tip
+    // draw infeasible, since its end bin comes from its own messages.
+    return Infeasible(e);  // # nocov
   }
 }
 

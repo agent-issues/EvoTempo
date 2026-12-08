@@ -208,6 +208,7 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
   .cet$records <- list()
   .cet$injected <- FALSE
   .cet$constraintRejections <- list()
+  if (exists("ResetBlockSegment", mode = "function")) ResetBlockSegment()
   tSeg <- proc.time()[["elapsed"]]
   stopifnot(identical(dat$characters$tipLabel, dat$tree$tipLabel))
   if (is.null(ckp)) {
@@ -216,10 +217,58 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
                      characters = dat$characters, agePriors = CetAgePriors(),
                      charPriors = CetCharPriors())
   } else {
+    # With CET_FBD_BLOCK > 0 the chain's joint-prior target is -Inf on
+    # {lambda <= mu}; move the captured state into support (common.R
+    # MoveStartIntoSupport) before resuming, and log the action.
+    if (k == first && isTRUE(.cet$blockRounds > 0)) {
+      mv <- MoveStartIntoSupport(ckp$captured, model, nSlice)
+      if (mv$moved) {
+        Progress("%s MoveStartIntoSupport: swapped lambda<->mu (was lambda=%.6g, mu=%.6g; now lambda=%.6g, mu=%.6g); augLL recomputed",
+                 format(Sys.time()), mv$oldPar$lambda, mv$oldPar$mu,
+                 mv$newPar$lambda, mv$newPar$mu)
+      }
+      ckp$captured <- mv$captured
+      # Dedicated block-step adaptation segment: run N iterations with every
+      # chain move but suppress the per-sample recorder and discard the
+      # output.  Only the adapted .cet$blockStep (and the RNG state) are
+      # kept.  N comes from CET_FBD_BLOCK_ADAPT (default 200 iterations;
+      # moves are called once per iteration per block round, ~600 for
+      # CET_FBD_BLOCK = 1 x three blocks).
+      .cet$blockAdaptLeft <- as.integer(Sys.getenv("CET_FBD_BLOCK_ADAPT", "200"))
+      adaptIter <- .cet$blockAdaptLeft
+      if (adaptIter > 0L) {
+        Progress("%s block-step adaptation: %d iterations (no samples written)",
+                 format(Sys.time()), adaptIter)
+        .cet$resume <- ckp$captured
+        .cet$records <- list()
+        .cet$injected <- FALSE
+        .cet$constraintRejections <- list()
+        suppressed <- suppressWarnings(TempoMCMC(
+          ckp$captured$st$tree, model, ckp$captured$st$par, priors,
+          nIter = adaptIter, burnin = adaptIter, thin = adaptIter,
+          nSlice = nSlice, moves = ckp$captured$moves,
+          characters = dat$characters, agePriors = CetAgePriors(),
+          charPriors = CetCharPriors()))
+        stopifnot(.cet$injected)
+        # Overwrite the captured state with the adapted one (par, augLL,
+        # bins, paths, seed); keep the saved move counts.
+        ckp$captured$st <- .cet$captured$st
+        ckp$captured$seed <- .cet$captured$seed
+        ckp$captured$blockStep <- .cet$blockStep
+        ckp$captured$blockCalls <- .cet$blockCalls
+        Progress("%s block-step adaptation done; step=%.4g/%.4g/%.4g (d/turnover/sampling)",
+                 format(Sys.time()), .cet$blockStep[1], .cet$blockStep[2], .cet$blockStep[3])
+        # Discard adaptation records; the real segment emits its own.
+        .cet$records <- list()
+        .cet$injected <- FALSE
+        .cet$constraintRejections <- list()
+        if (exists("ResetBlockSegment", mode = "function")) ResetBlockSegment()
+      }
+    }
     .cet$resume <- ckp$captured
     run <- TempoMCMC(ckp$captured$st$tree, model, ckp$captured$st$par, priors,
                      nIter = seg, burnin = 0, thin = thin, nSlice = nSlice,
-                     moves = ckp$captured$moves, characters = dat$characters,
+                     moves = moves, characters = dat$characters,
                      agePriors = CetAgePriors(), charPriors = CetCharPriors())
     stopifnot(.cet$injected)
   }
@@ -229,8 +278,16 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
   stopifnot(length(rec) == nrow(run$samples))
   smp <- run$samples
   smp$charLL <- vapply(rec, `[[`, 0, "charLL")
+  # logPrior is the SAME log-prior that TempoMCMC()'s acceptance step uses:
+  # with the joint FBD-rate prior installed by common.R's FbdConditional() /
+  # LogPriorJoint() (CET_FBD_BLOCK >= 1), summing priors[[p]](par[[p]]) over
+  # names(priors) would hit FbdConditional()'s guard (it is only valid inside
+  # .ParameterSweep / .JointSweep), and in any case would double-count the
+  # joint term.  Use the active .LogPrior from the EvoTempo namespace, which
+  # is either the stock sum-over-priors implementation or LogPriorJoint().
+  .logPrior <- get(".LogPrior", envir = asNamespace("EvoTempo"))
   smp$logPrior <- vapply(seq_len(nrow(smp)), function(i) {
-    sum(vapply(names(priors), function(p) priors[[p]](rec[[i]]$state$par[[p]]), 0))
+    .logPrior(rec[[i]]$state$par, priors)
   }, 0)
   smp$logOriginPrior <- vapply(rec, function(r) CetAgePriors()$origin(
     r$state$tree$age[[r$state$tree$root]] + r$state$tree$stem), 0)
@@ -248,6 +305,11 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
                     constraintRejections = ifelse(names(run$acceptance) %in% names(cr),
                                                   cr[names(run$acceptance)], 0),
                     secs = secs, burnin = if (is.null(ckp)) burnin else 0)
+  if (exists("BlockSegmentAcceptance", mode = "function")) {
+    bs <- BlockSegmentAcceptance(segment = k, segSecs = secs,
+                                 burnin = if (is.null(ckp)) burnin else 0)
+    if (!is.null(bs)) acc <- rbind(acc, bs[, names(acc)])
+  }
   # acceptance.csv is rewritten with any earlier rows of segment k replaced: a
   # kill after this write and before the checkpoint below reruns segment k on
   # resubmission, which used to append its rows a second time (R114-1).

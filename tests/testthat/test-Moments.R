@@ -155,4 +155,11 @@ test_that("TempoEquilibrium() raises infeasibleProposal on non-finite input (reg
   expect_error(TempoEquilibrium(Q, Inf, 0), class = "infeasibleProposal")
   Qbad <- Q; Qbad[1, 1] <- NaN
   expect_error(TempoEquilibrium(Qbad, 0.05, 0.04), class = "infeasibleProposal")
+  expect_error(TempoEquilibrium(Q, 0.1, NaN), class = "infeasibleProposal")
+  Qinf <- Q; Qinf[2, 1] <- Inf
+  expect_error(TempoEquilibrium(Qinf, 0.05, 0.04), class = "infeasibleProposal")
+  lam <- rep(0.05, nrow(Q)); lam[3] <- NaN
+  expect_error(TempoEquilibrium(Q, lam, 0.04), class = "infeasibleProposal")
+  # Finite input is unaffected
+  expect_equal(sum(TempoEquilibrium(Q, 0.05, 0.04)), 1, tolerance = 1e-10)
 })

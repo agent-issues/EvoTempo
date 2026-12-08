@@ -177,7 +177,7 @@ TempoEquilibrium <- function(Q, lambda = 0, mu = 0) {
   # as `infeasibleProposal` (MCMC.R:.TreeMove catches it as a rejection)
   # rather than letting `if (all(r == 0))` raise
   # `missing value where TRUE/FALSE needed`.
-  if (anyNA(Q) || !all(is.finite(c(lambda, mu)))) {
+  if (!all(is.finite(Q)) || !all(is.finite(c(lambda, mu)))) {
     stop(structure(class = c("infeasibleProposal", "error", "condition"),
                    list(message = "TempoEquilibrium: non-finite Q, lambda or mu",
                         call = sys.call())))

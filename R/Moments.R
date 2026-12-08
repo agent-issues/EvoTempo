@@ -172,6 +172,16 @@ TempoDistribution <- function(times, Q, lambda, mu, start, normalize = TRUE,
 #' @family dCET numerics
 #' @export
 TempoEquilibrium <- function(Q, lambda = 0, mu = 0) {
+  # A block or ridge move may propose (lambda, mu) that make the engine's
+  # generator Q non-finite before the proposal is scored.  Classify this
+  # as `infeasibleProposal` (MCMC.R:.TreeMove catches it as a rejection)
+  # rather than letting `if (all(r == 0))` raise
+  # `missing value where TRUE/FALSE needed`.
+  if (anyNA(Q) || !all(is.finite(c(lambda, mu)))) {
+    stop(structure(class = c("infeasibleProposal", "error", "condition"),
+                   list(message = "TempoEquilibrium: non-finite Q, lambda or mu",
+                        call = sys.call())))
+  }
   nBin <- nrow(Q)
   r <- rep_len(lambda, nBin) - rep_len(mu, nBin)
   lower <- seq_len(nBin - 1L)

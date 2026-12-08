@@ -146,3 +146,13 @@ test_that("AncestralTempo() weights the prior by expected descendants", {
   expect_equal(anc[1, "mean"], sum(prior * grid$x), ignore_attr = TRUE)
   expect_gt(anc[2, "mean"], anc[1, "mean"])
 })
+
+
+test_that("TempoEquilibrium() raises infeasibleProposal on non-finite input (regression)", {
+  grid <- TempoGrid(16, c(-3, 3), 0.5)
+  Q <- TempoGenerator(grid, 1, 1, "central")
+  expect_error(TempoEquilibrium(Q, NaN, 0.1), class = "infeasibleProposal")
+  expect_error(TempoEquilibrium(Q, Inf, 0), class = "infeasibleProposal")
+  Qbad <- Q; Qbad[1, 1] <- NaN
+  expect_error(TempoEquilibrium(Qbad, 0.05, 0.04), class = "infeasibleProposal")
+})

@@ -1008,7 +1008,7 @@ if ("package:EvoTempo" %in% search()) {
 # the captured state is outside support, swap lambda and mu (preserves lambda+
 # mu and |lambda-mu|, so the chain's character likelihood is minimally
 # perturbed); the set and augLL are recomputed from the moved par.
-MoveStartIntoSupport <- function(captured, model, nSlice) {
+MoveStartIntoSupport <- function(captured, model, nSlice, characters = NULL) {
   par <- captured$st$par
   if (is.null(par) || !isTRUE(par$mu > 0 && par$lambda > 0)) {
     stop("MoveStartIntoSupport: captured state has non-positive lambda or mu")
@@ -1018,9 +1018,24 @@ MoveStartIntoSupport <- function(captured, model, nSlice) {
   old <- par
   par$lambda <- old$mu
   par$mu <- old$lambda
+  oldGridX <- captured$st$set$grid$x
+  oldCharLL <- captured$st[["charLL"]]
   set <- get(".AddSlices", .ns)(captured$st$tree,
                                 get(".Precompute", .ns)(captured$st$tree, par, model),
                                 nSlice)
+  # R142-3: the tempo grid x = s * z - s^2/2 (TempoGrid, Generator.R) depends
+  # only on s, and charLL is a function of (tree, characters, grid$x, paths,
+  # rate, alpha) -- none of which change on a lambda<->mu swap.  Verify both
+  # claims cheaply here: the grid must be bit-identical, and (if characters are
+  # supplied) the recomputed charLL must equal the stored one to 1e-9.
+  stopifnot(isTRUE(all.equal(oldGridX, set$grid$x, tolerance = 1e-12)))
+  if (!is.null(characters) && !is.null(oldCharLL)) {
+    lens <- get(".CharacterLengths", .ns)(captured$st$tree, set$grid$x,
+                                          captured$st$paths, par$rate, model$gamma)
+    newCharLL <- PoweredMk(captured$st$tree, characters, lens,
+                           alpha = par$alpha, power = 1)
+    stopifnot(abs(oldCharLL - newCharLL) < 1e-9)
+  }
   captured$st$par <- par
   captured$st$set <- set
   captured$st$augLL <- get(".LogAugmented", .ns)(captured$st$tree, set,

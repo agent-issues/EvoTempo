@@ -104,13 +104,23 @@ Oracle <- function(beta, seed) {
   attr(res, "acceptance") <- acc / nIterOracle
   res
 }
-Cet <- function(beta, seed, control = FALSE) {
+Cet <- function(beta, seed, control = FALSE, breakUprior = FALSE) {
   set.seed(seed)
   if (control) {
-    # Negative control: JointFbdLogPrior without its Jacobian terms
+    # Negative control (R142-1): JointFbdLogPrior without its Jacobian terms
     assign("JointFbdLogPrior", function(lambda, mu, psi, meanlog = -3.5, sdlog = 1.5) {
       if (!(lambda > mu && mu > 0 && psi > 0)) return(-Inf)
       stats::dlnorm(lambda - mu, meanlog, sdlog, log = TRUE)
+    }, envir = globalenv())
+  }
+  if (breakUprior) {
+    # Negative control (R142-2): break the block-move target FbdUPriorTri by
+    # dropping the u[1] Jacobian term (the log|d-exp(u1)/d-u1| = u[1]).
+    assign("FbdUPriorTri", function(u) {
+      d <- exp(u[1])
+      stats::dlnorm(d, meanlog = -3.5, sdlog = 1.5, log = TRUE) +
+        stats::plogis(u[2], log.p = TRUE) + stats::plogis(-u[2], log.p = TRUE) +
+        stats::plogis(u[3], log.p = TRUE) + stats::plogis(-u[3], log.p = TRUE)
     }, envir = globalenv())
   }
   # Force joint prior ON for this check
@@ -131,14 +141,17 @@ Cet <- function(beta, seed, control = FALSE) {
   res
 }
 
-jobs <- c(lapply(seq_len(nChain), function(k) list(kind = "oracle", beta = 0, seed = 100 + k)),
-          lapply(seq_len(nChain), function(k) list(kind = "cet",    beta = 0, seed = 200 + k)),
-          lapply(seq_len(nChain), function(k) list(kind = "control",beta = 0, seed = 300 + k)))
+jobs <- c(lapply(seq_len(nChain), function(k) list(kind = "oracle",      beta = 0, seed = 100 + k)),
+          lapply(seq_len(nChain), function(k) list(kind = "cet",         beta = 0, seed = 200 + k)),
+          lapply(seq_len(nChain), function(k) list(kind = "control",     beta = 0, seed = 300 + k)),
+          lapply(seq_len(nChain), function(k) list(kind = "breakUprior", beta = 0, seed = 400 + k)))
 cat(sprintf("Running %d chains (cores=%d)...\n", length(jobs), cores))
 t0 <- proc.time()[["elapsed"]]
 draws <- parallel::mclapply(jobs, function(j) {
   tryCatch(if (j$kind == "oracle") Oracle(j$beta, j$seed)
-           else Cet(j$beta, j$seed, j$kind == "control"),
+           else Cet(j$beta, j$seed,
+                    control     = (j$kind == "control"),
+                    breakUprior = (j$kind == "breakUprior")),
            error = function(e) structure(list(), error = conditionMessage(e)))
 }, mc.cores = cores, mc.preschedule = FALSE)
 cat(sprintf("%d chains in %.1f min\n", length(jobs), (proc.time()[["elapsed"]] - t0) / 60))
@@ -181,7 +194,7 @@ stats <- rbind(data.frame(col = cols, what = "mean"),
                data.frame(col = rep(cols, each = 3), what = rep(c("0.1", "0.5", "0.9"), 4)))
 kinds <- vapply(jobs, `[[`, "", "kind")
 rows <- list()
-for (k in c("cet", "control")) {
+for (k in c("cet", "control", "breakUprior")) {
   o <- draws[kinds == "oracle"]; x <- draws[kinds == k]
   for (i in seq_len(nrow(stats))) {
     so <- Stat(o, stats$col[i], stats$what[i])
@@ -199,10 +212,14 @@ utils::write.csv(res, file.path(outDir, "prior-check.csv"), row.names = FALSE)
 acc <- unlist(lapply(draws[kinds == "oracle"], function(d) attr(d, "acceptance")))
 if (length(acc)) cat(sprintf("oracle acceptance %.3f-%.3f\n", min(acc), max(acc)))
 fail <- character()
-zc <- res$z[res$sampler == "cet"]; zx <- res$z[res$sampler == "control"]
-cat(sprintf("max |z| CET %.2f, control %.2f\n", max(abs(zc)), max(abs(zx))))
+zc <- res$z[res$sampler == "cet"]
+zx <- res$z[res$sampler == "control"]
+zu <- res$z[res$sampler == "breakUprior"]
+cat(sprintf("max |z| CET %.2f, control %.2f, breakUprior %.2f\n",
+            max(abs(zc)), max(abs(zx)), max(abs(zu))))
 if (any(abs(zc) >= 3.5)) fail <- c(fail, "CET differs from oracle")
 if (!any(abs(zx) >= 3.5)) fail <- c(fail, "control not rejected")
+if (!any(abs(zu) >= 3.5)) fail <- c(fail, "breakUprior not rejected")
 if (length(fail)) {
   cat("PRIOR CHECK FAILED:", paste(fail, collapse="; "), "\n")
 } else {

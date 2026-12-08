@@ -221,7 +221,8 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
     # {lambda <= mu}; move the captured state into support (common.R
     # MoveStartIntoSupport) before resuming, and log the action.
     if (k == first && isTRUE(.cet$blockRounds > 0)) {
-      mv <- MoveStartIntoSupport(ckp$captured, model, nSlice)
+      if (isTRUE(ckp$captured$blockAdapted)) .cet$blockAdapted <- TRUE
+      mv <- MoveStartIntoSupport(ckp$captured, model, nSlice, dat$characters)
       if (mv$moved) {
         Progress("%s MoveStartIntoSupport: swapped lambda<->mu (was lambda=%.6g, mu=%.6g; now lambda=%.6g, mu=%.6g); augLL recomputed",
                  format(Sys.time()), mv$oldPar$lambda, mv$oldPar$mu,
@@ -234,7 +235,12 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
       # kept.  N comes from CET_FBD_BLOCK_ADAPT (default 200 iterations;
       # moves are called once per iteration per block round, ~600 for
       # CET_FBD_BLOCK = 1 x three blocks).
-      .cet$blockAdaptLeft <- as.integer(Sys.getenv("CET_FBD_BLOCK_ADAPT", "200"))
+      # R142-4: the adapted block step lives in the checkpoint; only (re-)adapt
+      # on the first resume that has not already paid the cost.  Subsequent
+      # resubmissions see captured$blockAdapted == TRUE and skip the dedicated
+      # adaptation segment, preserving the saved .cet$blockStep.
+      .cet$blockAdaptLeft <- if (isTRUE(ckp$captured$blockAdapted)) 0L
+        else as.integer(Sys.getenv("CET_FBD_BLOCK_ADAPT", "200"))
       adaptIter <- .cet$blockAdaptLeft
       if (adaptIter > 0L) {
         Progress("%s block-step adaptation: %d iterations (no samples written)",
@@ -256,6 +262,8 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
         ckp$captured$seed <- .cet$captured$seed
         ckp$captured$blockStep <- .cet$blockStep
         ckp$captured$blockCalls <- .cet$blockCalls
+        ckp$captured$blockAdapted <- TRUE
+        .cet$blockAdapted <- TRUE
         Progress("%s block-step adaptation done; step=%.4g/%.4g/%.4g (d/turnover/sampling)",
                  format(Sys.time()), .cet$blockStep[1], .cet$blockStep[2], .cet$blockStep[3])
         # Discard adaptation records; the real segment emits its own.
@@ -329,6 +337,7 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
     quit(save = "no", status = 137)
   }
   acc <- acc[acc$segment == k, ]
+  .cet$captured$blockAdapted <- isTRUE(.cet$blockAdapted)
   ckp <- c(list(segment = k, captured = .cet$captured, label = label, rep = rep,
                 startIndex = startIndex, startTree = startTree, startTreeRel = startTreeRel,
                 startTreeMd5 = startTreeMd5, segSecs = secs), target)

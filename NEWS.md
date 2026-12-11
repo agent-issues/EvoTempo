@@ -1,5 +1,6 @@
 # EvoTempo 0.0.0.9000
 
+- `TempoEquilibrium()` raises an `infeasibleProposal` condition when `Q`, `lambda` or `mu` is not finite, instead of failing with "missing value where TRUE/FALSE needed"; MCMC moves that catch `infeasibleProposal` now reject such proposals.
 - Package scaffold.
 - dCET numerics: `TempoGrid()`, `TempoGenerator()` (central, upwind, square-root
   approximation), `BuddMannGenerator()`, `BinRates()`, `ExtinctionProbability()`,

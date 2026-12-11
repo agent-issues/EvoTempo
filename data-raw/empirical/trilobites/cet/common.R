@@ -153,7 +153,8 @@ AlignMoves <- function(saved, current) {
   if (length(unknown)) {
     stop("checkpoint has moves this EvoTempo does not know: ", toString(unknown))
   }
-  replace(setNames(numeric(length(current)), names(current)), names(saved), saved)
+  nonZero <- saved[saved > 0]
+  replace(current, names(nonZero), unname(nonZero))
 }
 
 RecordingStats <- function(tree, lengths = NULL, inverse = NULL) {
@@ -166,10 +167,12 @@ RecordingStats <- function(tree, lengths = NULL, inverse = NULL) {
       for (v in c("st", "step", "jointStep", "ageStep", "alphaStep")) {
         assign(v, r[[v]], envir = pf)
       }
+      if (!is.null(r[["blockStep"]])) .cet$blockStep <- r[["blockStep"]]
+      if (!is.null(r[["blockCalls"]])) .cet$blockCalls <- r[["blockCalls"]]
       # TempoMCMC() selects moves by position in its move names: align the
       # saved counts by name, as a checkpoint may predate a move (#118)
       assign("moves", AlignMoves(r[["moves"]], get("moves", envir = pf)), envir = pf)
-      assign(".Random.seed", r[["seed"]], envir = globalenv())
+      assign(".Random.seed", r[["seed"]], envir = globalenv()); .rsd <- Sys.getenv("CET_RESUME_SEED", ""); if (nzchar(.rsd)) set.seed(as.integer(.rsd))
       .cet$resume <- NULL
       .cet$injected <- TRUE
     }
@@ -192,7 +195,8 @@ RecordingStats <- function(tree, lengths = NULL, inverse = NULL) {
     .cet$captured <- list(st = st, step = get("step", pf), jointStep = get("jointStep", pf),
                           ageStep = get("ageStep", pf), moves = get("moves", pf),
                           alphaStep = get("alphaStep", pf),
-                          seed = get(".Random.seed", globalenv()))
+                          seed = get(".Random.seed", globalenv()),
+                          blockStep = .cet$blockStep, blockCalls = .cet$blockCalls)
   }
   .statsOriginal(tree, lengths, inverse)
 }
@@ -698,7 +702,8 @@ CetStart <- function(k) {
 # bifurcations), slide 16 (0.15 x), saJump 11 (0.1 x tips) and originAge 1;
 # no fossilAge (point ages).  CET_TREE_MOVES scales the tree moves.
 CetMoves <- function(tt, characters, model,
-                     scale = as.numeric(Sys.getenv("CET_TREE_MOVES", "1"))) {
+                     scale = as.numeric(Sys.getenv("CET_TREE_MOVES", "1")),
+                     fnpr = as.numeric(Sys.getenv("CET_FNPR", "0"))) {
   nTip <- tt$nTip
   nBif <- nTip - 1L
   path <- c(if (model[["gamma"]] != 0 && !is.null(characters)) {
@@ -708,7 +713,8 @@ CetMoves <- function(tt, characters, model,
     TempoMoves(tt, NULL, model)
   })
   c(path, nodeAge = ceiling(scale * 0.25 * nBif), slide = ceiling(scale * 0.15 * nBif),
-    saJump = ceiling(scale * 0.1 * nTip), originAge = 1)
+    saJump = ceiling(scale * 0.1 * nTip), originAge = 1,
+    if (fnpr > 0) c(fnpr = ceiling(fnpr * 0.15 * nBif)))
 }
 
 # ---- Utilities ---------------------------------------------------------------------
@@ -766,4 +772,294 @@ Ess <- function(x) {
   x <- x[is.finite(x)]
   if (length(x) < 4 || stats::var(x) == 0) return(NA_real_)
   RhatEss(list(matrix(x, ncol = 1, dimnames = list(NULL, "x"))))$ess[[1]]
+}
+
+
+# ============================================================================
+# FBD joint-prior sampling + block moves (port from the Hymenoptera pipeline;
+# commit 23fdec1, data-raw/empirical/hymenoptera/cet/common.R).  Trigger:
+# CET_FBD_BLOCK > 0.  Target in u = (log d, logit turnover, logit sampling
+# proportion) with d = lambda - mu, turnover = mu/lambda, sampling = psi/
+# (mu + psi): JointFbdLogPrior(lambda(u), mu(u), psi(u)) + 3 u1 + 2 u2 + u3,
+# where the Jacobian |d(lambda, mu, psi)/d u| = exp(3 u1 + 2 u2 + u3).
+# CetPriors() switches to the joint density via FbdConditional() so that the
+# chain's invariant target becomes JointFbdLogPrior (not the marginal priors).
+# ============================================================================
+.cet$blockRounds <- as.integer(Sys.getenv("CET_FBD_BLOCK", "0"))
+.cet$useJointFbd <- .cet$blockRounds > 0 ||
+                    isTRUE(nzchar(Sys.getenv("CET_JOINT_FBD")))
+fbdNames <- c("lambda", "mu", "psi")
+blockNames <- c("d", "turnover", "sampling")
+
+ResetBlock <- function() {
+  .cet$blockStep <- setNames(c(1, 1, 1), blockNames)
+  .cet$blockHits <- setNames(numeric(3), blockNames)
+  .cet$blockCalls <- 0L
+  .cet$blockTry <- .cet$blockAcc <- setNames(numeric(3), blockNames)
+  # Number of block-move calls on which to keep adapting after a resume that
+  # starts with `burnin = 0` (CET_FBD_BLOCK_ADAPT; default 200 iterations
+  # worth, ~ one short segment).  Decremented inside FbdBlockMoves() once the
+  # resume is live; samples produced while this counter is > 0 are discarded
+  # by run-chain.R's dedicated adaptation segment (see Adaptation below).
+  .cet$blockAdaptLeft <- 0L
+}
+ResetBlock()
+
+# Transform between (lambda, mu, psi) and u = (log d, logit turnover,
+# logit sampling_prop).  Match the Hymenoptera transform and inverse.
+FbdToU <- function(par) {
+  d <- par[["lambda"]] - par[["mu"]]
+  c(log(d), log(par[["mu"]]) - log(d), log(par[["psi"]]) - log(par[["mu"]]))
+}
+FbdFromU <- function(u) {
+  d <- exp(u[1])
+  mu <- d * exp(u[2])
+  list(lambda = d + mu, mu = mu, psi = mu * exp(u[3]))
+}
+# Trilobite joint prior on u.  Equivalent to JointFbdLogPrior(lambda, mu, psi)
+# + 3 u1 + 2 u2 + u3 (the two forms must agree).
+FbdUPriorTri <- function(u) {
+  d <- exp(u[1])
+  stats::dlnorm(d, meanlog = -3.5, sdlog = 1.5, log = TRUE) + u[1] +
+    stats::plogis(u[2], log.p = TRUE) + stats::plogis(-u[2], log.p = TRUE) +
+    stats::plogis(u[3], log.p = TRUE) + stats::plogis(-u[3], log.p = TRUE)
+}
+
+# One parameter at a time, random-walk Metropolis in u; the two un-changing
+# coordinates cancel from the prior and the Jacobian so we only need their
+# update per move.  Adaptation in burn-in: target acceptance 0.3, every 20
+# calls, using the engine's .Adapt().
+FbdBlockMoves <- function(st, model, nSlice, burn) {
+  tree <- st[["tree"]]
+  cur <- get(".LogAugmented", .ns)(tree, st[["set"]], st[["paths"]], st[["bin"]])
+  for (j in seq_along(blockNames)) {
+    u <- FbdToU(st[["par"]])
+    v <- u
+    v[j] <- u[j] + .cet$blockStep[[j]] * (stats::runif(1) - 0.5)
+    prop <- st[["par"]]
+    prop[fbdNames] <- FbdFromU(v)
+    .cet$blockTry[[j]] <- .cet$blockTry[[j]] + 1
+    # Guard against proposals that make .Precompute() / TempoEquilibrium()
+    # throw numerical errors (eigen failure near lambda == mu, log of a
+    # non-positive quantity).  Any thrown error rejects the proposal as if
+    # the generator were infeasible.
+    set <- tryCatch(get(".Precompute", .ns)(tree, prop, model),
+                    infeasibleProposal = function(e) NULL)
+    if (is.null(set)) next
+    new <- tryCatch(get(".LogAugmented", .ns)(tree, set, st[["paths"]], st[["bin"]]),
+                    infeasibleProposal = function(e) -Inf)
+    logRatio <- new - cur + FbdUPriorTri(v) - FbdUPriorTri(u)
+    if (is.finite(logRatio) && log(stats::runif(1)) < logRatio) {
+      st[["par"]] <- prop
+      st[["set"]] <- get(".AddSlices", .ns)(tree, set, nSlice)
+      st[["augLL"]] <- new
+      st["msg"] <- list(NULL)
+      cur <- new
+      .cet$blockAcc[[j]] <- .cet$blockAcc[[j]] + 1
+      if (burn) .cet$blockHits[[j]] <- .cet$blockHits[[j]] + 1
+    }
+  }
+  # Adapt during burn-in (TempoMCMC's `i <= burnin`) OR during a resume's
+  # dedicated adaptation window (.cet$blockAdaptLeft > 0, consumed one call
+  # per invocation).  After both are zero the step is frozen.
+  adaptNow <- burn || isTRUE(.cet$blockAdaptLeft > 0)
+  if (adaptNow) {
+    .cet$blockCalls <- .cet$blockCalls + 1L
+    if (.cet$blockCalls %% 20L == 0L) {
+      .cet$blockStep <- get(".Adapt", .ns)(.cet$blockStep, .cet$blockHits / 20)
+      .cet$blockHits[] <- 0
+    }
+  }
+  if (isTRUE(.cet$blockAdaptLeft > 0)) {
+    .cet$blockAdaptLeft <- .cet$blockAdaptLeft - 1L
+  }
+  st
+}
+
+# A conditional-prior wrapper, as in Hymenoptera common.R.  When the chain's
+# target is the joint (CET_FBD_BLOCK > 0), the three marginal priors are
+# replaced by conditionals that evaluate JointFbdLogPrior at the caller's
+# current state with one component swapped in.  This is the invariant of
+# .ParameterSweep() / .JointSweep() under the joint target.
+if (!exists(".sweepOriginal")) {
+  .sweepOriginal <- get(".ParameterSweep", .ns)
+  .jointOriginal <- get(".JointSweep", .ns)
+  .logPriorOriginal <- get(".LogPrior", .ns)
+  .shiftOriginalTri <- get(".ShiftMove", .ns)
+}
+# JointFbdLogPrior takes named args (lambda, mu, psi); wrap in a par-named form.
+JointFbdLogPriorPar <- function(par) {
+  JointFbdLogPrior(par[["lambda"]], par[["mu"]], par[["psi"]])
+}
+FbdConditional <- function(p, JointPrior = JointFbdLogPriorPar) {
+  force(p); force(JointPrior)
+  f <- function(x) {
+    caller <- sys.function(sys.parent())
+    pf <- parent.frame()
+    cur <- if (identical(caller, .sweepOriginal)) {
+      get("par", envir = pf, inherits = FALSE)
+    } else if (identical(caller, .jointOriginal)) {
+      get("st", envir = pf, inherits = FALSE)[["par"]]
+    } else {
+      stop("FBD-rate prior on `", p, "` called from an unexpected function")
+    }
+    cur[[p]] <- x
+    JointPrior(cur)
+  }
+  attr(f, "cetJoint") <- p
+  attr(f, "cetJointPrior") <- JointPrior
+  f
+}
+IsJoint <- function(priors) {
+  any(vapply(priors, function(f) !is.null(attr(f, "cetJoint")), TRUE))
+}
+JointNames <- function(priors) {
+  names(priors)[vapply(priors, function(f) !is.null(attr(f, "cetJoint")), TRUE)]
+}
+JointPriorOf <- function(priors) attr(priors[[JointNames(priors)[1]]], "cetJointPrior")
+
+LogPriorJoint <- function(par, priors) {
+  if (!IsJoint(priors)) return(.logPriorOriginal(par, priors))
+  joint <- JointNames(priors)
+  other <- setdiff(names(priors), joint)
+  JointPriorOf(priors)(par) +
+    sum(vapply(other, function(p) priors[[p]](par[[p]]), 0))
+}
+# .ShiftMove rescales free parameters by exp(-e_p d) and scores the sum of
+# priors[[p]](new) - priors[[p]](old).  Under the joint prior, substitute
+# the carrier's prior so the sum equals JointFbdLogPrior(new) - JointFbdLogPrior(old).
+ShiftJoint <- function(st, model, free, priors, nSlice, CharLL) {
+  if (IsJoint(priors)) {
+    expo <- c(rate = model[["gamma"]], lambda = model[["beta"]], mu = model[["beta"]],
+              psi = 0, theta = 0)
+    comp <- intersect(names(expo)[expo != 0], free)
+    jc <- intersect(comp, JointNames(priors))
+    if (length(jc)) {
+      old <- st[["par"]]
+      carrier <- jc[1]
+      JP <- JointPriorOf(priors)
+      priors[[carrier]] <- function(x) {
+        if (identical(x, old[[carrier]])) return(JP(old))
+        new <- old
+        for (q in jc) new[[q]] <- old[[q]] * (x / old[[carrier]])^(expo[[q]] / expo[[carrier]])
+        JP(new)
+      }
+      for (q in setdiff(jc, carrier)) priors[[q]] <- function(x) 0
+    }
+  }
+  res <- .shiftOriginalTri(st, model, free, priors, nSlice, CharLL)
+  if (IsJoint(priors) && all(fbdNames %in% free) && .cet$blockRounds > 0) {
+    tm <- parent.frame()
+    burn <- get("i", envir = tm, inherits = FALSE) <=
+            get("burnin", envir = tm, inherits = FALSE)
+    for (k in seq_len(.cet$blockRounds)) {
+      res$state <- FbdBlockMoves(res$state, model, nSlice, burn)
+    }
+  }
+  res
+}
+utils::assignInNamespace(".LogPrior", LogPriorJoint, ns = "EvoTempo")
+utils::assignInNamespace(".ShiftMove", ShiftJoint, ns = "EvoTempo")
+
+# Wrap CetPriors() to swap in the conditional joint priors when CET_FBD_BLOCK > 0.
+.cetPriorsMarginal <- CetPriors
+CetPriors <- function() {
+  if (!.cet$useJointFbd) return(.cetPriorsMarginal())
+  pri <- .cetPriorsMarginal()
+  for (p in fbdNames) pri[[p]] <- FbdConditional(p)
+  pri
+}
+
+
+# ---- TempoEquilibrium NaN guard (package defect fix via assignInNamespace) ---
+# TempoEquilibrium(Q, lambda, mu) builds r = lambda - mu componentwise, then
+# does `if (all(r == 0))`.  If any Q, lambda or mu is non-finite (e.g., from a
+# block move whose FbdToU hits log(negative) when a resumed state sits at
+# lambda <= mu), that comparison returns NA and the error that surfaces is
+# `missing value where TRUE/FALSE needed`.  Classify the failure as
+# `infeasibleProposal` so the sampler's existing handler rejects the move.
+.tempoEquilibriumOriginal <- get("TempoEquilibrium", envir = .ns)
+TempoEquilibriumGuarded <- function(Q, lambda = 0, mu = 0) {
+  bad <- !all(is.finite(Q)) || !all(is.finite(lambda)) || !all(is.finite(mu))
+  if (bad) {
+    e <- structure(class = c("infeasibleProposal", "error", "condition"),
+                   list(message = "TempoEquilibrium: non-finite Q, lambda or mu",
+                        call = sys.call()))
+    stop(e)
+  }
+  .tempoEquilibriumOriginal(Q, lambda, mu)
+}
+utils::assignInNamespace("TempoEquilibrium", TempoEquilibriumGuarded, ns = "EvoTempo")
+if ("package:EvoTempo" %in% search()) {
+  .pkgEnv <- as.environment("package:EvoTempo")
+  if ("TempoEquilibrium" %in% ls(.pkgEnv)) {
+    unlockBinding("TempoEquilibrium", .pkgEnv)
+    assign("TempoEquilibrium", TempoEquilibriumGuarded, envir = .pkgEnv)
+    lockBinding("TempoEquilibrium", .pkgEnv)
+  }
+}
+
+# ---- Keep resumed start inside the joint-prior support ----------------------
+# When CET_FBD_BLOCK > 0 the chain targets JointFbdLogPrior, which is -Inf on
+# {lambda <= mu}: a resumed state with lambda <= mu has zero prior density and
+# every proposal from it is rejected (arm D b1g1_run1 observed, 2026-12-04:
+# captured par lambda=3.28058 mu=3.28506, chain frozen at lambda-mu = -0.0045
+# for 7h, lambdaMinusMu q05=q95).  Rule: on resume with the joint prior, if
+# the captured state is outside support, swap lambda and mu (preserves lambda+
+# mu and |lambda-mu|, so the chain's character likelihood is minimally
+# perturbed); the set and augLL are recomputed from the moved par.
+MoveStartIntoSupport <- function(captured, model, nSlice, characters = NULL) {
+  par <- captured$st$par
+  if (is.null(par) || !isTRUE(par$mu > 0 && par$lambda > 0)) {
+    stop("MoveStartIntoSupport: captured state has non-positive lambda or mu")
+  }
+  if (par$lambda > par$mu) return(list(captured = captured, moved = FALSE,
+                                        oldPar = par, newPar = par))
+  old <- par
+  par$lambda <- old$mu
+  par$mu <- old$lambda
+  oldGridX <- captured$st$set$grid$x
+  oldCharLL <- captured$st[["charLL"]]
+  set <- get(".AddSlices", .ns)(captured$st$tree,
+                                get(".Precompute", .ns)(captured$st$tree, par, model),
+                                nSlice)
+  # R142-3: the tempo grid x = s * z - s^2/2 (TempoGrid, Generator.R) depends
+  # only on s, and charLL is a function of (tree, characters, grid$x, paths,
+  # rate, alpha) -- none of which change on a lambda<->mu swap.  Verify both
+  # claims cheaply here: the grid must be bit-identical, and (if characters are
+  # supplied) the recomputed charLL must equal the stored one to 1e-9.
+  stopifnot(isTRUE(all.equal(oldGridX, set$grid$x, tolerance = 1e-12)))
+  if (!is.null(characters) && !is.null(oldCharLL)) {
+    lens <- get(".CharacterLengths", .ns)(captured$st$tree, set$grid$x,
+                                          captured$st$paths, par$rate, model$gamma)
+    newCharLL <- PoweredMk(captured$st$tree, characters, lens,
+                           alpha = par$alpha, power = 1)
+    stopifnot(abs(oldCharLL - newCharLL) < 1e-9)
+  }
+  captured$st$par <- par
+  captured$st$set <- set
+  captured$st$augLL <- get(".LogAugmented", .ns)(captured$st$tree, set,
+                                                   captured$st$paths, captured$st$bin)
+  captured$st["msg"] <- list(NULL)
+  list(captured = captured, moved = TRUE, oldPar = old, newPar = par)
+}
+
+
+# ---- Per-segment block-move tracking ---------------------------------------
+# Reset at the start of each segment (run-chain.R).  BlockSegmentAcceptance()
+# returns the rate rows for acceptance.csv.
+ResetBlockSegment <- function() {
+  .cet$blockTry[] <- 0
+  .cet$blockAcc[] <- 0
+}
+BlockSegmentAcceptance <- function(segment, segSecs, burnin) {
+  if (!isTRUE(.cet$blockRounds > 0)) return(NULL)
+  rate <- .cet$blockAcc / pmax(.cet$blockTry, 1)
+  data.frame(segment = segment,
+             move = paste0("u_", blockNames),
+             rate = unname(rate),
+             constraintRejections = 0L,
+             secs = segSecs,
+             burnin = burnin,
+             stringsAsFactors = FALSE)
 }

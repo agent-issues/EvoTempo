@@ -242,13 +242,17 @@ ConstantPatternLogLik <- function(tree, pat, lengths) {
   log((L0[, root] + (k - 1) * L1[, root]) / k) + logScale
 }
 
-# Saved move counts on the move names of the running TempoMCMC()
+# Saved move counts on the move names of the running TempoMCMC().  A move
+# scheduled now but absent or zero in the checkpoint keeps its current count:
+# a resume must not switch off a move added since the checkpoint was written
+# (the trilobite pipeline's fix, #142 review R142-5; #144)
 AlignMoves <- function(saved, current) {
   unknown <- setdiff(names(saved), names(current))
   if (length(unknown)) {
     stop("checkpoint has moves this EvoTempo does not know: ", toString(unknown))
   }
-  replace(setNames(numeric(length(current)), names(current)), names(saved), saved)
+  nonZero <- saved[saved > 0]
+  replace(current, names(nonZero), unname(nonZero))
 }
 
 RecordingStats <- function(tree, lengths = NULL, inverse = NULL) {

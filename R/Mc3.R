@@ -14,10 +14,6 @@
     draw <- .SampleTree(st[["tree"]], st[["set"]], st[["msg"]])
     st[["paths"]] <- draw[["paths"]]
     st[["bin"]] <- draw[["bin"]]
-    # Fresh paths invalidate the cached augmented density (#126 caches)
-    if (!is.null(st[["augLL"]])) {
-      st[["augLL"]] <- .LogAugmented(st[["tree"]], st[["set"]], st[["paths"]], st[["bin"]])
-    }
     st[["charLL"]] <- CharLL(st[["tree"]], st[["paths"]], st[["par"]], st[["set"]], h)
     st
   }))

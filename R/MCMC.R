@@ -532,8 +532,9 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   # s; at gamma = 0, s drops out.  lambda, mu, psi and theta do not enter
   # .CharacterLengths at all.  (This vector is read by Target() through
   # st$charLenAffected; `alpha` is handled by .AlphaMove outside the sweep.)
+  # On a grid fixed in log-tempo (grid = "x", #146) x does not depend on s.
   st[["charLenAffected"]] <- if (is.null(characters)) character(0)
-    else if (gammaZero) "rate"
+    else if (gammaZero || .GridSpace(model) == "x") "rate"
     else c("rate", "s")
   # Target(): under a parameter proposal only `par` (and so possibly `set`)
   # changes; `tree`, `paths` and `bin` are fixed, so when the set is reused
@@ -886,7 +887,7 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
 }
 
 # Shift move (#19; dev/mixing/README.md): every bin moves by m = +/-1, so the
-# log-tempo moves by d = m h s everywhere, and each free parameter p that
+# log-tempo moves by d = m h s everywhere (d = m dx on an x grid), and each free parameter p that
 # tempo scales is multiplied by exp(-e_p d).  The map is a bijection with
 # inverse the shift by -m, its Jacobian in natural scale is prod p' / p, and
 # with `rate` free (or gamma = 0) the character lengths, and so the character
@@ -959,7 +960,9 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   if (any(allBins + m < 1L | allBins + m > model[["nBin"]])) {
     return(NULL)
   }
-  d <- m * st[["set"]][["grid"]][["h"]] * st[["par"]][["s"]]
+  grid <- st[["set"]][["grid"]]
+  # Log-tempo step of one bin: h s on a z grid, fixed on an x grid (#146)
+  d <- if (is.null(grid[["dx"]])) m * grid[["h"]] * st[["par"]][["s"]] else m * grid[["dx"]]
   expo <- c(rate = model[["gamma"]], lambda = model[["beta"]], mu = model[["beta"]],
             psi = model[["delta"]], theta = model[["alpha"]])
   comp <- intersect(names(expo)[expo != 0], free)

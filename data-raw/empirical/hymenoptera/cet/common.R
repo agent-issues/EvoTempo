@@ -796,11 +796,29 @@ ChainsUsed <- function(chAll, leftOut, cross, mkv = .cet$mkv) {
 # Hymenoptera: crown start (the comparator conditions on the root age) with
 # conditioning on a sampled extant descendant of each root daughter (RevBayes
 # condition = "survival" with rho > 0); rho = 0.0005 as the comparator
+# CET_GRID = "x" (#146): grid fixed on log tempo over [CET_XMIN, CET_XMAX]
+# with CET_NBIN points.  [-20, 11] holds the stationary law to 5 sd for every
+# s up to the prior's bound of 3, so the window does not truncate the prior.
 CetModel <- function(beta, gamma,
                      nBin = as.integer(Sys.getenv("CET_NBIN", "26")),
-                     zMax = as.numeric(Sys.getenv("CET_ZMAX", "5"))) {
+                     zMax = as.numeric(Sys.getenv("CET_ZMAX", "5")),
+                     grid = Sys.getenv("CET_GRID", "z")) {
+  if (identical(grid, "x")) {
+    xRange <- as.numeric(c(Sys.getenv("CET_XMIN", "-20"), Sys.getenv("CET_XMAX", "11")))
+    return(DCETModel(nBin = nBin, grid = "x", xRange = xRange, beta = beta,
+                     gamma = gamma, rho = 5e-4, condition = "extant", start = "root"))
+  }
   DCETModel(nBin = nBin, zRange = c(-zMax, zMax), beta = beta, gamma = gamma,
             rho = 5e-4, condition = "extant", start = "root")
+}
+
+# One-line description of a model's tempo grid, recorded in checkpoints
+GridSpec <- function(model) {
+  if (identical(model$grid, "x")) {
+    sprintf("x %d [%g, %g] cover %g", model$nBin, model$xRange[[1]], model$xRange[[2]], model$cover)
+  } else {
+    sprintf("z %d [%g, %g]", model$nBin, model$zRange[[1]], model$zRange[[2]])
+  }
 }
 
 LnTrunc <- function(meanlog, sdlog, zTrunc = 4) {

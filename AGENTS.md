@@ -166,6 +166,7 @@ Regenerate documentation with a plain `roxygen2::roxygenise()`. Coverage target:
 | `R/TreeLikelihood.R` | `TempoTree()` (ages, tip types), `DCETModel()`, marginal likelihood by joint E/D integration, closed-form FBD |
 | `R/Paths.R` | Tempo paths: exact augmented density (E and its integral on a Hermite grid), frozen-E slices, FFBS messages, direct-sampling bridges, importance weights |
 | `R/MCMC.R` | `TempoMCMC()` (data augmentation), `MarginalMCMC()`, `SampleTempoPaths()`, priors and parameter moves |
+| `R/Mc3.R` | Metropolis-coupled chains of `TempoMCMC()`: heat ladder, per-slot states, per-level tuning, swaps (design in `dev/plans/mc3.md`) |
 | `R/Characters.R` | `MkLikelihood()` (Mk pruning on tempo-weighted lengths; the C++ engine uses MkPrime kernels); `MkCharacters()` (states per character, ordered characters, ambiguity sets, Mkv per missing-data mask, discrete Gamma rates) and `GammaRates()` |
 | `R/Engine.R` | `TempoEngine()`: `engine = "cpp"` (default) / `"R"` switch, option `EvoTempo.engine`; R is the reference oracle |
 | `R/Integrate.R` | Thin wrappers over `deSolve` (`lsode`) for the R engine |
@@ -185,7 +186,7 @@ Regenerate documentation with a plain `roxygen2::roxygenise()`. Coverage target:
 | `data-raw/cpp-engine-agreement.R` | C++ vs R agreement and run times on the rung 3/4 fixtures (K = 16, 26); results in `data-raw/cpp-engine-results/` |
 | `data-raw/empirical/` | Curated tip-dated datasets (penguins, Hymenoptera, trilobites): raw downloads with checksums, NEXUS matrices, tip-age tables, constraints, per-dataset README; `build.R` regenerates everything from `raw/` |
 | `data-raw/empirical/penguins/cet/` | Penguin CET pipeline, stage 1 (morphology only): data conversion, chain driver with exact checkpoint/resume, Slurm scripts, bridge-sampling Bayes factors between the (beta, gamma) cells, summaries, and the matched morphology-only RevBayes comparator; it rebinds `MkLikelihood()` and `.TreeStats()` in the namespace (see its README) |
-| `data-raw/empirical/trilobites/cet/` | Trilobite CET pipeline (morphology only, all-fossil tree): as the penguin pipeline, with ages before the end of the Cambrian sampling window (485.4 Ma, rho = 0, survival from the origin), ordered and ambiguous characters scored as in the RevBayes comparator (`prune.cpp`), the ingroup constraint enforced on tree proposals, priors matched to `../revbayes/`, and checks against RevBayes (`check-mkv.R`) and forward simulation (`check-window.R`); README.md |
+| `data-raw/empirical/trilobites/cet/` | Trilobite CET pipeline (morphology only, all-fossil tree): as the penguin pipeline, with ages before the end of the Cambrian sampling window (485.4 Ma, rho = 0, survival from the origin), characters scored as in the RevBayes comparator by the package's `MkCharacters()` (ordered and ambiguous characters, per-mask Mkv, Gamma(4) rates among characters with a free shape), the ingroup constraint enforced on tree proposals, priors matched to `../revbayes/`, and checks against RevBayes (`check-mkv.R`) and forward simulation (`check-window.R`); README.md |
 | `manuscript/` | Quarto manuscript (build-ignored; rendered by `render-manuscript.yaml`). Not in `vignettes/`: R CMD check treats a `.qmd` there as a vignette without an engine |
 | `tests/testthat/test-Engine.R` | C++ vs R agreement for every ported function, and identical seeded chains in both engines |
 | `data-raw/mk-cache-benchmark.R` | Time per proposal by move type on the penguin data, with and without the cached character likelihood; smoke results in `data-raw/mk-cache-results/` |
@@ -201,6 +202,7 @@ Regenerate documentation with a plain `roxygen2::roxygenise()`. Coverage target:
 | `data-raw/rung5-age-batches.R` | Per-batch summaries (mean, sd and Stouffer sum of the per-replicate z of the means) of the 240 `originFree` replicates, from the committed `rung5-age-pooled-per-run.csv` (#57) |
 | `data-raw/tempo-location-v0.R`, `data-raw/tempo-location-results/` | Tempo location (#116): the Hymenoptera (1, 0) ridge profile under the mean-rate model (spec check V0), and the rung reruns at the new default; README there |
 | `data-raw/rung4b-theta-identity.R` | Importance-sampling identity (augmented to marginal likelihood) across theta, with or without the character |
+| `data-raw/mc3-validation.R` | Metropolis-coupled chains (#110): exact oracle on a steep ladder, swap mutants it must reject, and single against coupled chains with tree moves; results in `data-raw/mc3-results/` |
 | `data-raw/rung6-sbc.R` | Rung 6: simulation-based calibration per (beta, gamma) cell on fixed true time trees with characters |
 | `data-raw/rung6-sbc-full*.{R,sh,py}` | Rung 6 full size (#21): SBC with tree moves, 200 replicates per cell as Slurm array tasks on Hamilton; results and verdict in `data-raw/rung6-full-results/` |
 | `data-raw/rung7-power.R`, `-array.sh`, `-summary.R`, `-figure.py` | Rung 7: power of (beta, gamma) model selection by marginal likelihoods on fixed true trees (quadrature, bridge sampling, character-power stepping-stone, posterior-to-posterior bridge); results and caveats in `data-raw/rung7-results/README.md` |
@@ -214,6 +216,18 @@ the Hastings ratio (`prod p' / p` for multiplicative parameter changes), and mus
 proposals that leave the grid. The exact one-parameter oracle (`data-raw/rung4b-one-parameter.R`,
 seventh argument `shift`) checks each compensation separately; batch-means z-scores there scatter
 by about +/-2 at 8 chains, so use 16 or more.
+
+## Metropolis-coupled chains
+
+`TempoMCMC(nChain = N)` (#110; `dev/plans/mc3.md`) runs N levels with heats 1 / (1 + deltaHeat (r - 1))
+on the **character likelihood only**: `CharLL()` returns heat x log-likelihood, so `st$charLL` of a
+heated state is heated, and no move changes. States live in slots (`mc3$chain`), tuning in levels
+(`mc3$tune`); a swap exchanges two entries of `mc3$slot` and re-evaluates the two stored `charLL`,
+so anything cached with a state (a persistent pruner) stays valid. The cached character likelihood (#119) is not such a cache: it is one per character matrix, shared by every level, and diffs each call against the last tree it scored, so interleaved levels and swaps cost it time, never correctness (`test-Mc3.R` compares a coupled run with the cache on, checked, and off). The levels share R's one
+random-number stream: levels in order within an iteration, then two uniforms per swap attempt.
+`nChain = 1` must stay bit-identical to an uncoupled chain; anything a level carries between
+iterations must be listed in `tuneNames`, or the levels will share it. A swap mutant (wrong sign,
+always accept) must fail `OracleMc3()` (`data-raw/mc3-validation.R`).
 
 ## Origin start and start-age moves
 

@@ -4,6 +4,7 @@
   levels power the character likelihood, adjacent levels swap every
   `swapInterval` iterations, and swap rates are returned in `swaps`
   ([#110](https://github.com/agent-issues/EvoTempo/issues/110)).
+- `TempoEquilibrium()` raises an `infeasibleProposal` condition when `Q`, `lambda` or `mu` is not finite, instead of failing with "missing value where TRUE/FALSE needed"; MCMC moves that catch `infeasibleProposal` now reject such proposals.
 - Package scaffold.
 - dCET numerics: `TempoGrid()`, `TempoGenerator()` (central, upwind, square-root
   approximation), `BuddMannGenerator()`, `BinRates()`, `ExtinctionProbability()`,

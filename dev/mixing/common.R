@@ -246,7 +246,7 @@ BinAt <- function(path, a) {
 
 # Anchored segments of the pieces of one branch: list of piece-index vectors
 Segments <- function(pc, set, every, phase) {
-  n <- length(pc$M)
+  n <- length(pc$slice)
   if (n == 1L || !is.finite(every)) {
     return(list(seq_len(n)))
   }
@@ -257,13 +257,13 @@ Segments <- function(pc, set, every, phase) {
 }
 
 SubPieces <- function(pc, js) {
-  list(edges = pc$edges[c(js, max(js) + 1L)], slice = pc$slice[js], M = pc$M[js])
+  list(edges = pc$edges[c(js, max(js) + 1L)], slice = pc$slice[js])
 }
 
 SegmentEnds <- function(pc, path, js) {
   lastJ <- js[[length(js)]]
   c(if (js[[1]] == 1L) path$k[[1]] else BinAt(path, pc$edges[[js[[1]]]]),
-    if (lastJ == length(pc$M)) path$k[[length(path$k)]] else
+    if (lastJ == length(pc$slice)) path$k[[length(path$k)]] else
       BinAt(path, pc$edges[[lastJ + 1L]]))
 }
 
@@ -277,7 +277,7 @@ LogAnchored <- function(tree, set, msg, paths, every, phase) {
     out <- out + .LogPathExact(tree, set, v, path) - .PathWeight(set, pc, path)
     for (js in Segments(pc, set, every, phase)) {
       ab <- SegmentEnds(pc, path, js)
-      out <- out - .LogTransferRow(SubPieces(pc, js), ab[[1]])[[ab[[2]]]]
+      out <- out - .LogTransferRow(set, SubPieces(pc, js), ab[[1]])[[ab[[2]]]]
     }
   }
   out

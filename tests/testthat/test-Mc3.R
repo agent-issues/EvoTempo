@@ -269,3 +269,12 @@ test_that("The cold level of coupled chains is exact", {
   expect_gt(min(res$swaps), 0.05)
   expect_lt(max(abs(res$z)), 4)
 })
+
+test_that("Every level keeps its caches current (cache check, #126 x #110)", {
+  withr::local_envvar(EVOTEMPO_CACHE_CHECK = "1")
+  for (engine in c("cpp", "R")) {
+    expect_no_error(
+      Mc3Run(engine, nIter = 6, burnin = 4, nChain = 3, deltaHeat = 0.5, swapInterval = 1)
+    )
+  }
+})

@@ -120,6 +120,8 @@ moves <- CetMoves(dat$tree, dat$characters, model)
 Progress <- function(...) {
   cat(sprintf(...), "\n", file = file.path(outDir, "progress.txt"), append = TRUE)
 }
+# location and scheme (#116): a checkpoint written before #116 records none
+# (it ran under "bm", central) and is refused
 # nRateCat: a checkpoint from before Gamma rates (#97), which records none, stops
 # The build and the data: a resubmission must resume under the same EvoTempo
 # build, characters and alpha prior, or stop (review of #114, R114-3, R114-6)
@@ -128,7 +130,8 @@ target <- list(mkv = mkv, power = power, beta = beta, gamma = gamma, nBin = grid
                zMax = grid$zMax, thin = thin, seg = seg, nRateCat = cetRateCats,
                alphaPrior = CetCharPriorTag(), alphaPriorCode = CetCharPriorCode(),
                charactersMd5 = DataMd5("characters.csv"), partitionsMd5 = DataMd5("partitions.csv"),
-               evotempoVersion = build$version, evotempoSha = build$sha, evotempoMd5 = build$md5)
+               evotempoVersion = build$version, evotempoSha = build$sha, evotempoMd5 = build$md5,
+               location = model$location, scheme = model$scheme)
 ckpFile <- file.path(outDir, "checkpoint.rds")
 if (file.exists(ckpFile)) {
   ckp <- readRDS(ckpFile)

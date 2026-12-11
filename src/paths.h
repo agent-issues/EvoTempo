@@ -19,12 +19,20 @@ typedef std::vector<std::vector<double> > Beta;
 
 int Sample1(const std::vector<double>& w);
 double LongSum(const std::vector<double>& x);
+double RMax(const std::vector<double>& x);
 Rcpp::List PathToR(const Path& p);
 Path PathFromR(SEXP x);
 Pieces MakePieces(const TreeView& tr, const FrozenSet& set, int v);
 Pieces PiecesFromR(SEXP x);
-void MatVec(const std::vector<double>& M, const std::vector<double>& x,
-            std::vector<double>& out, int K);
+// Pieces from R, checked against the slices of `set`
+Pieces PiecesFromR(SEXP x, const FrozenSet& set);
+// exp(values * span) of each piece's slice: K per piece, piece after piece
+std::vector<double> PieceExp(const FrozenSet& set, const Pieces& pc);
+// Backward messages b[j] = M_j b[j + 1] / max, j = m - 1, ..., 0, from b[m],
+// which the caller fills; with end > 0 (one-based), b[m] is the unit vector
+// of that bin.  Adds the logs of the scales to *logScale, if given.
+void Backward(const FrozenSet& set, const Pieces& pc, const std::vector<double>& ex,
+              Beta& b, int end, double* logScale);
 Path SampleBranch(const FrozenSet& set, const Pieces& pc, const Beta* betaIn,
                   int kTop, int end);
 double PathWeight(const FrozenSet& set, const Pieces& pc, const Path& path);

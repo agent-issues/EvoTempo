@@ -18,14 +18,17 @@ DCETModel(
   condition = c("extant", "survival", "none"),
   joint = FALSE,
   start = c("root", "origin"),
-  location = c("mean", "bm")
+  location = c("mean", "bm"),
+  grid = c("z", "x"),
+  xRange = NULL,
+  cover = 5
 )
 }
 \arguments{
 \item{nBin}{Integer giving the number of tempo bins.}
 
 \item{zRange}{Numeric vector giving the range of bin centres in units of
-\code{s}.}
+\code{s} (with \code{grid = "z"}).}
 
 \item{scheme}{Character string specifying the discretization:
 \itemize{
@@ -72,6 +75,16 @@ probability (marginal conditioning).}
 
 \item{location}{Character string specifying the tempo location: \code{mean} or
 \code{bm} (see Details).}
+
+\item{grid}{Character string: \code{z} (bins fixed in units of \code{s}) or \code{x}
+(bins fixed in log-tempo; see Details).}
+
+\item{xRange}{Numeric vector giving the range of bin centres in log-tempo
+(with \code{grid = "x"}, where it is required).}
+
+\item{cover}{Non-negative numeric giving the number of standard deviations
+of the tempo law that the window must hold on either side (with
+\code{grid = "x"}; see Details).}
 }
 \value{
 \code{DCETModel()} returns an object of class \code{DCETModel}.
@@ -97,6 +110,17 @@ With the default \code{location = "mean"} the lineage-stationary log-tempo is
 \code{rate}, \code{theta}) are lineage-mean rates; \code{location = "bm"} is Budd &
 Mann's parameterization, with rates at log-tempo 0 (see \code{\link[=TempoGrid]{TempoGrid()}} and
 \code{dev/spec/tempo-location.md}).
+
+With \code{grid = "z"} (default) the bins are fixed in units of \code{s}, so that the
+log-tempo of every bin moves with \code{s}.  With \code{grid = "x"} (#146;
+\code{dev/plans/xgrid.md}) they are fixed in log-tempo, on \code{xRange}, and \code{s}
+enters only through the generator and the start-bin prior; the generator
+is that of a \code{z} grid with the same bins (see \code{\link[=TempoGrid]{TempoGrid()}}).  A value of
+\code{s} is then admissible only if the window holds the law that a \code{z} grid is
+centred on (\eqn{N(-s^2/2, s^2)} under \code{location = "mean"},
+\eqn{N(0, s^2)} under \code{"bm"}) to \code{cover} standard deviations either side;
+others are rejected as infeasible proposals inside MCMC moves, and are an
+error in a direct call.
 }
 \examples{
 DCETModel(beta = 0)

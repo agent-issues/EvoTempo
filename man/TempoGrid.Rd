@@ -4,7 +4,13 @@
 \alias{TempoGrid}
 \title{Log-tempo grid}
 \usage{
-TempoGrid(nBin, zRange = c(-5, 5), s = 1, location = c("mean", "bm"))
+TempoGrid(
+  nBin,
+  zRange = c(-5, 5),
+  s = 1,
+  location = c("mean", "bm"),
+  xRange = NULL
+)
 }
 \arguments{
 \item{nBin}{Integer giving the number of bins, \eqn{K}.}
@@ -17,11 +23,15 @@ log-tempo.}
 
 \item{location}{Character string specifying the tempo location: \code{mean} or
 \code{bm} (see Details).}
+
+\item{xRange}{Optional numeric vector giving the lowest and highest bin
+centres in log-tempo; if given, \code{zRange} is ignored (see Details).}
 }
 \value{
 \code{TempoGrid()} returns an object of class \code{TempoGrid}: a list with
 elements \code{z} (bin centres in units of \code{s}), \code{x} (log-tempo), \code{h}
-(spacing in \code{z}), \code{s} and \code{location}.
+(spacing in \code{z}), \code{s} and \code{location}; with \code{xRange}, also \code{space}
+(\code{"x"}) and \code{dx} (spacing in \code{x}).
 }
 \description{
 Equally spaced log-tempo bins in standardized units \eqn{z}.
@@ -38,6 +48,13 @@ law of \eqn{x} is \eqn{N(-s^2/2, s^2)}, centred on the grid, so
 \item \code{bm}: \eqn{x = s z}, Budd & Mann's parameterization (Ornstein-Uhlenbeck
 mean 0), whose lineage-stationary law is \eqn{N(-\alpha s^2, s^2)}.
 }
+
+With \code{xRange} the grid is instead centred on log-tempo itself (#146): the
+bin centres \eqn{x_k} are equally spaced on \code{xRange} whatever \eqn{s}, and
+\eqn{z_k} and the spacing \eqn{h} in \eqn{z} follow by the change of
+variable (\eqn{z = (x + s^2/2)/s} under \code{mean}, \eqn{z = x/s} under \code{bm};
+\eqn{h = \Delta x / s}), so that \code{\link[=TempoGenerator]{TempoGenerator()}} builds the same
+generator as on a \code{z} grid with those bins.
 }
 \examples{
 grid <- TempoGrid(51, c(-5, 5))

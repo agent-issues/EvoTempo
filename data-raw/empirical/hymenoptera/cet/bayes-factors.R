@@ -120,6 +120,7 @@ LogAugAt <- function(state, beta, gamma) {
 # state's alpha), without the tree term, as charLL in seg*_samples.csv
 CharLLAt <- function(state, gamma, characters) {
   model <- CetModel(0, gamma)
+  if (identical(model$grid, "x")) stop("bayes-factors.R does not yet evaluate x-grid chains (#146)")
   x <- TempoGrid(model$nBin, model$zRange, state$par$s)$x
   CetMk(state$tree, characters,
         get(".CharacterLengths", .ns)(state$tree, x, state$paths, state$par$rate, gamma),

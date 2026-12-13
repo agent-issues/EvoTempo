@@ -42,7 +42,7 @@ inline std::vector<double> UniformizedTransition(const std::vector<double>& Q, i
                                                  double t) {
   const std::size_t KK = static_cast<std::size_t>(K) * K;
   std::vector<double> P(KK, 0.0);
-  if (!(t > 0.0)) {
+  if (t == 0.0) {
     for (int a = 0; a < K; ++a) P[a * K + a] = 1.0;
     return P;
   }
@@ -128,6 +128,13 @@ class UniformizedModel {
   std::vector<double> Q_;  // row-major
 };
 
+// As .CheckLengths() in R/Characters.R; v zero-based
+void CheckLength(double len, int v) {
+  if (!(std::isfinite(len) && len >= 0.0)) {
+    stop("Branch length above node %d is not a finite number >= 0", v + 1);
+  }
+}
+
 struct EdgeList {
   std::vector<int> parent, child;
   std::vector<double> len;
@@ -135,6 +142,10 @@ struct EdgeList {
 
 // Edges below the root, 1-based, with their lengths
 EdgeList Edges(const EvoTempo::TreeView& tr, const NumericVector& lengths) {
+  if (lengths.size() < tr.nAll) stop("`lengths` needs one value per node");
+  for (int v = 0; v < tr.nAll; ++v) {
+    if (tr.parent[v] >= 0) CheckLength(lengths[v], v);
+  }
   EdgeList el;
   for (int v = 0; v < tr.nAll; ++v) {
     if (tr.parent[v] < 0) continue;
@@ -384,6 +395,10 @@ std::vector<int> TipStates(const IntegerMatrix& characters) {
 // One edge per non-root node
 void ReadTree(const IntegerVector& par, const NumericVector& lengths, MkTree& x) {
   if (lengths.size() < par.size()) stop("`lengths` needs one value per node");
+  // Before `x` is touched: it may be a cached handle's next tree
+  for (int v = 0; v < par.size(); ++v) {
+    if (par[v] != NA_INTEGER && par[v] >= 1) CheckLength(lengths[v], v);
+  }
   x.parent.clear();
   x.child.clear();
   x.len.clear();

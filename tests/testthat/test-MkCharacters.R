@@ -467,3 +467,69 @@ test_that("MkCharacters() keeps row names and checks them against the tree", {
   expect_null(MkCharacters(matrix(c(0, 1, 1, 0, 1), 5,
                                   dimnames = list(as.character(1:5), NULL)))$tipLabel)
 })
+
+test_that("Invalid branch lengths are one error in both engines (#113)", {
+  mk <- MkCharacters(mkCells, nState = 4, ordered = mkOrdered,
+                     coding = "variable", nRateCat = 4)
+  plain <- matrix(c(0, 1, 1, 0, 1), 5)
+  for (bad in c(NaN, NA, Inf, -0.1)) {
+    len <- replace(mkLengths, 2, bad)
+    for (engine in c("cpp", "R")) {
+      expect_error(MkLikelihood(mkTree, mk, len, alpha = 1, engine = engine),
+                   "Branch length above node 2 is not a finite number >= 0")
+      expect_error(MkLikelihood(mkTree, plain, len, engine = engine),
+                   "Branch length above node 2 is not a finite number >= 0")
+    }
+  }
+  # The root's length is ignored; a too-short vector is an error
+  rootNaN <- replace(mkLengths, mkTree$root, NaN)
+  for (engine in c("cpp", "R")) {
+    Lik <- function(len) {
+      MkLikelihood(mkTree, mk, len, alpha = 1, engine = engine)
+    }
+    expect_identical(Lik(rootNaN), Lik(mkLengths))
+    expect_error(Lik(mkLengths[-1]), "one value per node")
+  }
+  expect_error(.MkCharactersCpp(mkTree, mk$partitions, mkLengths[-1], 1, FALSE),
+               "one value per node")
+  # A refused call leaves the per-chain handle as it was
+  old <- .mkCharsCache[["env"]]
+  on.exit(.mkCharsCache[["env"]] <- old)
+  .mkCharsCache[["env"]] <- new.env()
+  other <- mkLengths * 1.5
+  first <- MkLikelihood(mkTree, mk, mkLengths, alpha = 1)
+  expect_error(MkLikelihood(mkTree, mk, replace(other, 4, NaN), alpha = 1),
+               "above node 4")
+  expect_identical(MkLikelihood(mkTree, mk, mkLengths, alpha = 1), first)
+  fresh <- .MkCharactersCpp(mkTree, mk$partitions, other, GammaRates(1), TRUE)
+  expect_equal(MkLikelihood(mkTree, mk, other, alpha = 1), fresh,
+               tolerance = 1e-12)
+})
+
+test_that("A number with a leading zero is not a cell (#113)", {
+  expect_error(MkCharacters(matrix(c("01", "1", "0"), 3)),
+               "Cannot read character cell \"01\": .*\"\\{01\\}\"")
+  expect_error(MkCharacters(matrix(c("0/01", "1", "0"), 3)), "\"0/01\"")
+  expect_error(MkCharacters(matrix(c("00", "1", "0"), 3)), "\"00\"")
+  ten <- MkCharacters(matrix(c("10", "0", "1/10"), 3), nState = 11)
+  tip <- array(ten$partitions[[1]]$tip, c(11, 1, 3))
+  expect_equal(which(tip[, 1, 1] == 1), 11)
+  expect_equal(which(tip[, 1, 3] == 1), c(2, 11))
+})
+
+test_that("Row names that are all whole numbers are not tip labels (#113)", {
+  states <- data.frame(c1 = c(1, 0, 1, 1, 0, 1), c2 = c(2, 0, 1, 1, 0, 0))
+  sub <- states[2:6, , drop = FALSE]
+  expect_identical(rownames(sub), as.character(2:6))
+  mk <- MkCharacters(sub)
+  expect_null(mk$tipLabel)
+  byPosition <- MkCharacters(unname(as.matrix(sub)))
+  expect_equal(MkLikelihood(mkTree, mk, mkLengths),
+               MkLikelihood(mkTree, byPosition, mkLengths))
+  numbers <- c("17", "3", "5", "9", "2")
+  shuffled <- matrix(c(0, 1, 1, 0, 1), 5, dimnames = list(numbers, NULL))
+  expect_null(MkCharacters(shuffled)$tipLabel)
+  # Labels that are not all numbers are kept
+  mixed <- c("17", "b", "f", "c", "d")
+  expect_identical(MkCharacters(`rownames<-`(shuffled, mixed))$tipLabel, mixed)
+})

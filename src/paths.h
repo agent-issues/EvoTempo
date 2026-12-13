@@ -24,6 +24,10 @@ Rcpp::List PathToR(const Path& p);
 Path PathFromR(SEXP x);
 // Stops unless k (one-based) is one of the K bins of the model
 void CheckBin(int k, int K);
+// Bins from R: integers, or doubles that must be whole (NaN gives NA)
+int WholeBin(double v);
+int BinFromR(SEXP x);
+Rcpp::IntegerVector BinsFromR(SEXP x);
 // Path from R, its bins checked against K
 Path PathFromR(SEXP x, int K);
 Pieces MakePieces(const TreeView& tr, const FrozenSet& set, int v);

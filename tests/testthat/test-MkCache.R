@@ -375,11 +375,11 @@ test_that("Malformed input is an error, and the self-check fires on a stale resu
   zeroRoot <- replace(tr, "parent", list(replace(tr$parent, tr$root, 0L)))
   expect_identical(MkLikelihood(zeroRoot, chars, len, 2L), MkLikelihood(tr, chars, len, 2L))
 
-  # NaN lengths give NaN, not a false alarm
+  # A NaN length is an error (#113), not a false alarm of the self-check
   nanTree <- list(nTip = 3L, parent = c(4L, 4L, 5L, 5L, NA))
-  WithCache(TRUE, expect_identical(
+  WithCache(TRUE, expect_error(
     .MkCpp(nanTree, matrix(c(0L, 1L, 0L), 3), c(NaN, 0.2, 0.3, 0.1, 0), 2L, FALSE, TRUE),
-    NaN
+    "Branch length above node 1 is not a finite number >= 0"
   ))
 
   .MkCache(clear = TRUE)

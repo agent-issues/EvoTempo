@@ -124,18 +124,19 @@ double TipLogQ(const TreeView& tr, const FrozenSet& fs, int v, const Path& p,
 }  // namespace
 
 // [[Rcpp::export(name = ".LogTransferCpp")]]
-NumericVector LogTransferCpp(List set, List pc, int k, bool row) {
+NumericVector LogTransferCpp(List set, List pc, SEXP k, bool row) {
   const FrozenSet fs(set);
-  const std::vector<double> r = LogTransfer(fs, PiecesFromR(pc, fs), k, row);
+  const std::vector<double> r = LogTransfer(fs, PiecesFromR(pc, fs), BinFromR(k), row);
   return NumericVector(r.begin(), r.end());
 }
 
 // .TransferRow(set, pc, k) (row = true) or .TransferCol(set, pc, k)
 // [[Rcpp::export(name = ".TransferCpp")]]
-NumericVector TransferCpp(List set, List pc, int k, bool row) {
+NumericVector TransferCpp(List set, List pc, SEXP k, bool row) {
   const FrozenSet fs(set);
   double logScale = 0.0;
-  const std::vector<double> r = Transfer(fs, PiecesFromR(pc, fs), k, row, logScale);
+  const std::vector<double> r = Transfer(fs, PiecesFromR(pc, fs), BinFromR(k), row,
+                                         logScale);
   return NumericVector(r.begin(), r.end());
 }
 
@@ -146,9 +147,9 @@ double LogPathExactCpp(List tree, List set, int v, List path) {
 }
 
 // [[Rcpp::export(name = ".TipLogWeightsCpp")]]
-NumericVector TipLogWeightsCpp(List tree, List set, int v, int kTop, List pc) {
+NumericVector TipLogWeightsCpp(List tree, List set, int v, SEXP kTop, List pc) {
   const FrozenSet fs(set);
-  const std::vector<double> lw = TipLogWeights(TreeView(tree), fs, v - 1, kTop,
+  const std::vector<double> lw = TipLogWeights(TreeView(tree), fs, v - 1, BinFromR(kTop),
                                                PiecesFromR(pc, fs));
   return NumericVector(lw.begin(), lw.end());
 }
@@ -156,11 +157,11 @@ NumericVector TipLogWeightsCpp(List tree, List set, int v, int kTop, List pc) {
 // .NodeLogWeights(); ends NA for a fossil tip whose bin is marginalized
 // [[Rcpp::export(name = ".NodeLogWeightsCpp")]]
 NumericVector NodeLogWeightsCpp(List tree, List set, int v, NumericVector factor,
-                                int kTop, IntegerVector kids, NumericVector ends) {
+                                SEXP kTop, IntegerVector kids, NumericVector ends) {
   const TreeView tr(tree);
   const FrozenSet fs(set);
   const int K = fs.K;
-  std::vector<double> lw = LogTransfer(fs, MakePieces(tr, fs, v - 1), kTop, true);
+  std::vector<double> lw = LogTransfer(fs, MakePieces(tr, fs, v - 1), BinFromR(kTop), true);
   for (int k = 0; k < K; ++k) lw[k] = std::log(factor[k]) + lw[k];
   std::vector<double> tipD(K);
   for (int i = 0; i < kids.size(); ++i) {
@@ -174,7 +175,7 @@ NumericVector NodeLogWeightsCpp(List tree, List set, int v, NumericVector factor
       const std::vector<double> sum = LogTransferVec(fs, pc, tipD);
       for (int l = 0; l < K; ++l) lw[l] += sum[l];
     } else {
-      const int end = static_cast<int>(ends[i]);
+      const int end = WholeBin(ends[i]);
       const std::vector<double> col = LogTransfer(fs, pc, end, false);
       for (int k = 0; k < K; ++k) lw[k] += col[k];
     }
@@ -185,11 +186,12 @@ NumericVector NodeLogWeightsCpp(List tree, List set, int v, NumericVector factor
 // Bridges on branches `nodes` between the fixed bins `bin`; returns the
 // updated paths and their log proposal density
 // [[Rcpp::export(name = ".DrawBridgesCpp")]]
-List DrawBridgesCpp(List tree, List set, IntegerVector nodes, IntegerVector bin,
+List DrawBridgesCpp(List tree, List set, IntegerVector nodes, SEXP bin,
                     List paths) {
   const TreeView tr(tree);
   const FrozenSet fs(set);
-  if (bin.size() < tr.nAll + tr.origin) Rcpp::stop("Need one bin per node");
+  const IntegerVector bins = BinsFromR(bin);
+  if (bins.size() < tr.nAll + tr.origin) Rcpp::stop("Need one bin per node");
   int len = paths.size();
   for (int u : nodes) len = std::max(len, u);
   List out(len);
@@ -200,8 +202,8 @@ List DrawBridgesCpp(List tree, List set, IntegerVector nodes, IntegerVector bin,
       const int u = u1 - 1;
       const Pieces pc = MakePieces(tr, fs, u);
       // SampleBranch() reads end <= 0 as "draw the end bin", which needs messages
-      CheckBin(bin[u], fs.K);
-      const Path p = SampleBranch(fs, pc, nullptr, bin[tr.TopIndex(u)], bin[u]);
+      CheckBin(bins[u], fs.K);
+      const Path p = SampleBranch(fs, pc, nullptr, bins[tr.TopIndex(u)], bins[u]);
       out[u] = PathToR(p);
       logQ = logQ + LogBridge(tr, fs, u, p, pc);
     }
@@ -225,17 +227,18 @@ double LogBridgesCpp(List tree, List set, IntegerVector nodes, List paths) {
 }
 
 // [[Rcpp::export(name = ".DrawTipCpp")]]
-List DrawTipCpp(List tree, List set, int v, int kTop) {
+List DrawTipCpp(List tree, List set, int v, SEXP kTop) {
   const TreeView tr(tree);
   const FrozenSet fs(set);
+  const int topBin = BinFromR(kTop);
   const Pieces pc = MakePieces(tr, fs, v - 1);
-  const std::vector<double> lw = TipLogWeights(tr, fs, v - 1, kTop, pc);
+  const std::vector<double> lw = TipLogWeights(tr, fs, v - 1, topBin, pc);
   const double top = RMax(lw);
   std::vector<double> w(lw.size());
   for (std::size_t k = 0; k < lw.size(); ++k) w[k] = std::exp(lw[k] - top);
   try {
     const int kTip = Sample1(w);
-    const Path p = SampleBranch(fs, pc, nullptr, kTop, kTip);
+    const Path p = SampleBranch(fs, pc, nullptr, topBin, kTip);
     return List::create(_["path"] = PathToR(p), _["bin"] = kTip,
                         _["logQ"] = TipLogQ(tr, fs, v - 1, p, pc, lw));
   } catch (const InfeasibleProposal& e) {

@@ -16,8 +16,9 @@ MkCharacters(
 \item{characters}{Matrix with one row per tip (in the order of the tree's
 tips) and one column per character: either integer states \code{0} to
 \eqn{K - 1}, with \code{NA} where unknown, or character cells holding a state
-(\code{"0"}, \code{"12"}), a set of states (such as \code{"{01}"}, \code{"(012)"} or \code{"0/12"}),
-or \code{"?"}, \code{"-"}, \code{""} or \code{NA} where unknown.}
+(\code{"0"}, \code{"12"}; a number with a leading zero, such as \code{"01"}, is an error),
+a set of states (such as \code{"{01}"}, \code{"(012)"} or \code{"0/12"}), or \code{"?"}, \code{"-"},
+\code{""} or \code{NA} where unknown.}
 
 \item{nState}{Integer giving the number of states \eqn{K} of each
 character: one value, or one per character.
@@ -87,9 +88,10 @@ multiplied by a rate \eqn{r_c}, and its likelihood is the mean over the
 The shape is the argument \code{alpha} of \code{\link[=MkLikelihood]{MkLikelihood()}}, and a parameter of
 \code{\link[=TempoMCMC]{TempoMCMC()}} (\code{start$alpha}, with prior \code{charPriors$alpha}).
 
-The row names of \code{characters}, if any (other than \verb{1, 2, ...}), are kept
-and must equal the tip labels of the tree that the characters are scored
-on.
+The row names of \code{characters}, if any, are kept and must equal the tip
+labels of the tree that the characters are scored on; row names that are
+all whole numbers, such as those left by subsetting a data frame, are not
+labels, so tips labelled only by numbers are matched by position.
 
 A character's likelihood is computed without rescaling in the C++ engine,
 so a single character with likelihood below about \eqn{10^{-308}} (log

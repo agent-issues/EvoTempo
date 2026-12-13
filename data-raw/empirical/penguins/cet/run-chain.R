@@ -135,7 +135,8 @@ LogResumedMoves <- function() {
   if (is.null(rm) || isTRUE(.cet$movesLogged)) return(invisible())
   .cet$movesLogged <- TRUE
   saved <- unname(rm$saved[names(rm$now)])
-  moved <- is.na(saved) | saved != rm$now
+  # A move the checkpoint predates counts only if it now runs
+  moved <- ifelse(is.na(saved), rm$now > 0, saved != rm$now)
   if (any(moved)) {
     Progress("%s resumed with move counts that differ from the checkpoint's: %s",
              format(Sys.time()),

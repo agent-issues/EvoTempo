@@ -14,7 +14,8 @@
 # 3. A checkpoint written before the requested schedule was saved: a saved 0
 #    of `tree` or `joint` stays 0, and a move switched on since runs.
 # 4. Without a drop, `tree` or `joint` switched on for the resumed segment runs.
-# Stops at the first failed check.
+# Stops at the first failed check.  It reproduces run-chain.R's resume call
+# and does not run run-chain.R itself, nor the trilobite adaptation segment.
 suppressMessages(library(EvoTempo))
 args <- commandArgs(trailingOnly = TRUE)
 pipeline <- if (length(args)) args[[1]] else "penguins"
@@ -74,6 +75,7 @@ for (nChain in c(1, if (coupled) 2)) {
   Check(paste(tag, "burn-in drops tree and joint"),
         !any(c("tree", "joint") %in% on(first)) &&
           all(first$ckp$moves[c("tree", "joint")] == 0) &&
+          !is.null(first$ckp$requested) &&
           all(first$ckp$requested[c("tree", "joint")] > 0))
   second <- Segment(base, nIter = 30, ckp = first$ckp, nChain = nChain)
   Check(paste(tag, "two segments equal the uninterrupted chain"),
@@ -84,6 +86,14 @@ for (nChain in c(1, if (coupled) 2)) {
     Check(paste(tag, "every level keeps its own drops"),
           identical(lapply(second$ckp$mc3$tune, `[[`, "moves"),
                     lapply(whole$ckp$mc3$tune, `[[`, "moves")))
+    # Levels that differ: the forced drop zeroes both moves at every level,
+    # so give the heated level its `tree` back in the checkpoint
+    mixed <- first$ckp
+    mixed$mc3$tune[[2]]$moves[["tree"]] <- 1
+    uneven <- lapply(Segment(base, nIter = 30, ckp = mixed, nChain = nChain)$ckp$mc3$tune,
+                     function(t) t$moves[c("tree", "joint")])
+    Check(paste(tag, "levels with different drops are aligned one by one"),
+          identical(unname(uneven[[1]]), c(0, 0)) && identical(unname(uneven[[2]]), c(1, 0)))
   }
   # 2. A move switched on at resume runs; drops survive a second resume
   withFnpr <- c(base, fnpr = 2)

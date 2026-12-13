@@ -36,7 +36,7 @@ posterior (see **Starting tree** and **Production runs**).
 | `run-chain.R` | One chain of one cell, in checkpointed segments |
 | `run-array.sh` | Slurm array for the production chains (16 tasks = 4 cells x 4 replicates) |
 | `smoke.sh`, `check-smoke.R` | Smoke run on the `test` partition and its checks (timing, acceptance, exact resume) |
-| `check-resume-moves.R` | Move counts of a resumed segment (`AlignMoves()`; #144), through the real hook on a five-tip tree, for this pipeline and the trilobite one: exact resume across a burn-in drop, with one chain and coupled chains; a move switched on at resume runs |
+| `check-resume-moves.R` | Move counts of a resumed segment (`AlignMoves()`; #144), through the real hook on a five-tip tree, for this pipeline and the trilobite one: exact resume across a burn-in drop, with one chain and coupled chains; a move switched on at resume runs.  A resumed segment runs the schedule of its own environment, so `CET_FNPR` and `CET_TREE_MOVES` must be the same at every resubmission unless a change is meant; `progress.txt` records a change |
 | `bayes-factors.R` | Cross-model evaluation of recorded states (`eval`) and bridge-sampling Bayes factors (`combine`) |
 | `check-labels.R` | Checks of chain labels (plain decimal notation, unparseable labels stop), of the Mkv-variant filter of `combine`'s stepping-stone (#75), and of `combine` on incomplete ladders and edges (#88), of the expected chain set (launch record, #101; #103 review), and of `combine` refusing a `cross.csv` that failed `eval`'s checks (#104); `smoke-results/check-labels.txt` |
 | `check-eval.sh` | `eval`'s side of #104 on a copy of a real chain: no `cross.csv` unless the checks pass; `smoke-results/check-eval.txt` |

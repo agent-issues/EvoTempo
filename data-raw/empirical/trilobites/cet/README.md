@@ -332,6 +332,10 @@ The Gamma shape alpha has the package's scale move, once per iteration in every 
 comparator: `mvScale`, weight 3).
 Per-sample trees, states and exact resume work as in the penguin pipeline (rebound `.TreeStats()`);
 the resume also restores alpha's adapted step (`alphaStep`).
+A resumed segment runs the move schedule of its own environment (so `CET_FNPR` or `CET_TREE_MOVES`
+changed since the checkpoint take effect, and `progress.txt` says so), except that `tree` and `joint`
+stay dropped where burn-in dropped them (`AlignMoves()`; checked by the penguin pipeline's
+`check-resume-moves.R trilobites`; #144).
 The checkpoint records the grid (`CET_NBIN`, `CET_ZMAX`), thinning, segment length, beta, gamma,
 power, Mkv variant, number of Gamma rate categories (so a checkpoint from before Gamma rates
 stops: `smoke-results/guard-gamma.txt`), the alpha prior (a tag and an md5 of the code of

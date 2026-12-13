@@ -96,7 +96,7 @@ test_that("Cache survives fnpr, saJump, originAge, SA tips, Gamma rates and upda
 })
 
 # After an accepted tree move st$set is that of the old node ages, so
-# .CacheCheck() also compares st$augLL with its value on a rebuilt set (#135).
+# .CacheCheck() also compares st$augLL with its value on a rebuilt set.
 # A set stale in a parameter is a regression of that kind which the same-set
 # comparison cannot see: lambda off by 1e-3 moves augLL by 3.8e-3 nats here.
 test_that(".CacheCheck() compares a stale set with one rebuilt for the tree", {

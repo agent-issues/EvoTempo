@@ -797,8 +797,9 @@ double LogAugmentedCpp(List tree, List set, List paths, IntegerVector bin) {
     CheckBin(bin[i], fs.K);
     tipTerms.push_back(std::log(fs.TipValue(tr.tipType[i], tr.age[i], bin[i] - 1)));
   }
-  const int rootBin = bin[tr.origin ? tr.nAll : tr.root] - 1;  // start bin
-  CheckBin(rootBin + 1, fs.K);
+  const int startBin = bin[tr.origin ? tr.nAll : tr.root];
+  CheckBin(startBin, fs.K);
+  const int rootBin = startBin - 1;
   double condition;
   if (fs.joint) {
     const double sv = fs.survive[rootBin];

@@ -1,5 +1,4 @@
 # Stored states are checked against the bins of the model they are scored on
-# (#140): a K = 51 state on a K = 26 model read past the model's arrays.
 brPhylo <- structure(
   list(
     edge = rbind(c(6, 7), c(7, 1), c(7, 8), c(8, 2), c(8, 3), c(6, 9),
@@ -56,6 +55,24 @@ test_that("A state from a finer grid stops cleanly in both engines", {
   }
   expect_error(.LogAugmentedCpp(brTree, set26, one, bin[-1]),
                "one bin per node")
+  # The origin bin, which no node carries
+  oTree <- .ForModel(brTree, DCETModel(nBin = 26, start = "origin"))
+  oSet <- BrSet(brTree, 26, "origin")
+  oOne <- c(one, list(NULL))
+  oOne[[oTree$root]] <- list(t = numeric(0), k = 1L)
+  for (engine in c("cpp", "R")) {
+    WithEngineB(engine, {
+      expect_true(is.finite(.LogAugmented(oTree, oSet, oOne, c(bin, 1L))))
+      expect_error(.LogAugmented(oTree, oSet, oOne, c(bin, 27L)), "Bin 27 ")
+      expect_error(.LogAugmented(oTree, oSet, oOne, c(bin, NA)), "out of range")
+      ragged <- oOne
+      ragged[[1]]$k <- c(1L, 1L)
+      expect_error(.LogAugmented(oTree, oSet, ragged, c(bin, 1L)),
+                   "one more bin than jump times")
+      expect_error(.CharacterLengths(oTree, oSet$grid$x, ragged, 1, 1),
+                   "one more bin than jump times")
+    })
+  }
 })
 
 test_that("The C++ kernels check the bins of stored paths", {

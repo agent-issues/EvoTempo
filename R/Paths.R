@@ -651,6 +651,9 @@
 
 # Intervals of a path: bins with old (hi) and young (lo) ends
 .Intervals <- function(path, top, bottom) {
+  if (length(path[["k"]]) != length(path[["t"]]) + 1L) {
+    stop("A path needs one more bin than jump times")
+  }
   list(bin = path[["k"]], hi = c(top, path[["t"]]), lo = c(path[["t"]], bottom))
 }
 

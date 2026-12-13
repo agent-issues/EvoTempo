@@ -349,7 +349,12 @@ set, must agree; an older checkpoint's bins come from its stored state, its
 `zMax` from `CET_ZMAX`, default 5, with a message), refuses a checkpoint with no
 recorded Mkv variant, and stops when the recomputed log posterior or charLL
 differs from the chain's by more than the tolerances (`CET_BF_TOL`,
-`CET_BF_TOL_CHAR`).
+`CET_BF_TOL_CHAR`).  A resume must now repeat the chain's `CET_THIN` and
+`CET_SEG` (the production chains: 100 and 10000); before, other values were
+accepted silently.  A power-1 chain of a production cell is refused when its
+cell is given by label, also for a checkpoint that records no cell origin.  An
+untagged `bayes-factors.csv` left by a `CET_MKV=allTips` combine before #92 is
+a variant-`allTips` result: delete it, or rerun the pattern combine.
 
 Chain labels and sample columns (#74).  A chain's directory is
 `<cell>[_mkv<variant>][_t<power>]_run<rep>`: the Mkv variant appears only when
@@ -369,7 +374,7 @@ skipped (#75).  When a cell's power ladder does not run from t = 0 to t = 1
 root), or a launched rung has no finished segment or is not complete,
 `combine` skips that cell's stepping-stone and says so, naming the cell and the
 missing rung (#88); it still writes the bridges, model probabilities and the
-other ladders, and then exits with status 1, so that an unfinished ladder
+other ladders, and then exits with status 3 (not 1, which is a stop), so that an unfinished ladder
 beside the production chains neither blocks the bridges nor hides a complete
 ladder (#96; `chains-used.csv` marks the skipped ladder's chains).  It leaves
 out a bridge edge that has no chains at one of its end points, saying which

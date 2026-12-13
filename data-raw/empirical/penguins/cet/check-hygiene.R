@@ -90,9 +90,9 @@ Refused("CET_SEED 1001 -> 5", c(CET_SEED = "5"), "seed 1001; this run has seed 5
 tree1 <- file.path(cetDir, "data", "start-trees", "start-tree-01.nwk")
 Refused("production chain named by label (CET_CELL=b0g0), same seed",
         c(CET_SEED = "1001", CET_START_TREE = tree1),
-        "started from cell index 1; this run gives its cell as a label", cell = "b0g0")
+        "is a production chain: run it by cell index", cell = "b0g0")
 Refused("production chain named by label (CET_CELL=b0g0), default seed", c(CET_START_TREE = tree1),
-        "started from cell index 1|seed 1001; this run has seed", cell = "b0g0")
+        "is a production chain: run it by cell index", cell = "b0g0")
 Check(length(Sys.glob(file.path(chain, "seg*_samples.csv"))) == 1L, "the refused resumes wrote nothing")
 r <- Run("run-chain.R", c("1", "1"), Next)
 Check(r$status == 0L && file.exists(file.path(chain, "seg0002_samples.csv")),
@@ -116,6 +116,18 @@ Check(r$status == 0L && any(grepl("not recorded in this checkpoint, so not check
                                   progress)),
       "legacy checkpoint: resumes, and logs what it could not check")
 Check(file.exists(file.path(legacy, "seg0002_samples.csv")), "legacy checkpoint: the resumed segment is written")
+ck <- readRDS(file.path(legacy, "checkpoint.rds"))
+Check(is.null(ck$seed) && is.null(ck$cell),
+      "legacy checkpoint: the resume does not stamp this job's seed or cell origin on it")
+# A label job on a checkpoint that records no cell origin must not extend the production chain
+r <- Run("run-chain.R", c("b0g0", "1"), c(Next, CET_START_TREE = file.path(cetDir, "data", "start-trees", "start-tree-01.nwk")),
+         out = legacyRoot)
+Check(r$status != 0L && Says(r, "is a production chain: run it by cell index") &&
+        length(Sys.glob(file.path(legacy, "seg*_samples.csv"))) == 2L,
+      "CET_CELL=b0g0 at power 1 is refused, on a legacy checkpoint too")
+r <- Run("run-chain.R", c("4", "3"))
+Check(r$status == 0L && readRDS(file.path(root, "b1g1_run3", "checkpoint.rds"))$seed == 4003,
+      "production cell 4, replicate 3 runs with seed 4003")
 
 # ---- 4. eval ------------------------------------------------------------------------
 r <- Run("bayes-factors.R", c("eval", chain), unset = "CET_NBIN")

@@ -142,13 +142,15 @@ headline <- vapply(names(out), function(n) {
   a <- out[[n]]
   cv <- a$conv
   ca <- cv[cv$parameter == "crownAge", ]
+  # all-NA diagnostics (a chain shorter than 4 draws per half) read as NA, not +-Inf
+  Finite <- function(x) if (is.finite(x)) x else NA_real_
   Which <- function(i) if (length(i)) cv$parameter[i] else "-"
   sprintf(paste("%s: %d chains, %d samples; crown %.2f [%.2f, %.2f] Ma; min bulk ESS %.0f (%s),",
                 "min tail ESS %.0f (%s); max R-hat %.3f (%s); ASDSF %.3f"),
           n, a$nChain, a$nSample, ca$mean, ca$q025, ca$q975,
-          suppressWarnings(min(cv$essBulk, na.rm = TRUE)), Which(which.min(cv$essBulk)),
-          suppressWarnings(min(cv$essTail, na.rm = TRUE)), Which(which.min(cv$essTail)),
-          suppressWarnings(max(cv$rhat, na.rm = TRUE)), Which(which.max(cv$rhat)), a$asdsf)
+          Finite(suppressWarnings(min(cv$essBulk, na.rm = TRUE))), Which(which.min(cv$essBulk)),
+          Finite(suppressWarnings(min(cv$essTail, na.rm = TRUE))), Which(which.min(cv$essTail)),
+          Finite(suppressWarnings(max(cv$rhat, na.rm = TRUE))), Which(which.max(cv$rhat)), a$asdsf)
 }, "")
 writeLines(headline, file.path(outDir, "headline.txt"))
 writeLines(headline)

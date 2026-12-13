@@ -356,7 +356,7 @@ CellKey <- function(x) paste(x$beta, x$gamma)
 Skip <- function(x, header) {
   if (is.null(x) || !nrow(x)) return(invisible())
   cat(header, "\n  ", paste(x$msg, collapse = "\n  "), "\n", sep = "")
-  skipped <<- rbind(skipped, x)
+  skipped <<- rbind(skipped, x[!CellKey(x) %in% CellKey(skipped), ])
 }
 chAll <- Chains(root)
 Skip(LadderProblems(chAll[chAll$mkv == .cet$mkv, ]),
@@ -586,7 +586,7 @@ for (i in seq_len(nrow(pw))) {
               sum(sel)))
 }
 if (nrow(skipped)) {
-  cat(sprintf("combine: %d ladder(s) skipped; exiting with status 1 (the bridges above are complete)\n",
-              nrow(skipped)))
-  quit(save = "no", status = 1L)
+  cat(sprintf("combine: %d ladder(s) skipped; exiting with status 3 (%s)\n", nrow(skipped),
+              if (is.null(edges)) "no bridge was written" else "the bridges above were written"))
+  quit(save = "no", status = 3L)
 }

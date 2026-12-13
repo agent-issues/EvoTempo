@@ -1,6 +1,6 @@
 # Convergence diagnostics and posterior summaries for the RevBayes baselines
-# (adapted from ../../penguins/revbayes/summarise.R; the same script, before its
-# rank-diagnostic additions, is ../../hymenoptera/revbayes/summarise.R).
+# (adapted from ../../penguins/revbayes/summarise.R; ../../hymenoptera/revbayes/summarise.R
+# is the same script with rank-normalised diagnostics added, which this copy lacks).
 #
 #   Rscript summarise.R <output dir> <prefix> <config> [burn-in fraction]
 #

@@ -107,15 +107,17 @@ Segments and stopping:
 ## 3. Summaries
 
 ```bash
-# copy of this directory with data/; one job per configuration (MCC needs memory)
+# copy of this directory with data/; one job per configuration (MCC needs memory),
+# each submitted as a wrapper sum_<config>.sh (sbatch -J evotempo-hyme-summary-v2-<config>,
+# --mem as below) that runs the line below under /usr/bin/time -v > summary-<config>.out
 cd $W/summary-v2-hymenoptera
 export RB=/nobackup/pjjg18/revbayes-dev-a2a8e2db/projects/cmake/build/rb
 CONFIGS=te-shared   bash summarise-hamilton.sh $W/runs-dev/hymenoptera 0.25   # sbatch --mem=96G
 CONFIGS=te-separate bash summarise-hamilton.sh $W/runs-dev/hymenoptera 0.25   # sbatch --mem=96G
 CONFIGS=morph       bash summarise-hamilton.sh $W/runs-dev/hymenoptera 0.25   # sbatch --mem=32G
 # jobs 19426790 (te-shared), 19426791 (te-separate), 19426792 (morph); peak memory
-# (/usr/bin/time -v) 14.0, 17.0 and 5.0 GB
-# fossil ages in every logged tree (8 cores)
+# (/usr/bin/time -v maximum RSS) 14 006 932, 17 003 584 and 4 968 636 KiB (14.3, 17.4, 5.1 GB)
+# fossil ages in every logged tree (8 cores; wrapper fossilcheck.sh, job 19426793)
 ls $W/runs-dev/hymenoptera/*_run*/output/hymenoptera_*_run?.trees | xargs -P 8 -I{} \
   sh -c 'Rscript check-fossil-ages.R data/taxa.tsv fossilcheck/$(basename {} .trees).csv {}'
 ```

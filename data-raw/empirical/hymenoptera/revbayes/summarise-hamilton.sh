@@ -6,7 +6,7 @@
 # <run root> holds one directory per chain, <config>_run<rep>/output/.  Run from
 # a copy of this directory (it needs data/, mcc.Rev, summarise.R and the
 # published*.csv files).  A te-* job peaked at
-# 17 GB (te-separate, job 19426791; see hamilton-runs.md).  Writes ./summary/: pooled post-burn-in tree files
+# 17.4 GB (te-separate, job 19426791; see hamilton-runs.md).  Writes ./summary/: pooled post-burn-in tree files
 # (large; not committed), MCC trees and the CSVs of summarise.R.
 #SBATCH -p shared
 #SBATCH -c 1

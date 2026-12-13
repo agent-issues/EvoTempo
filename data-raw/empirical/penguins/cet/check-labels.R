@@ -60,6 +60,13 @@
 # has a complete progress.txt and its cross.csv records what eval read
 # (evalSamples, evalSegMd5).  Check 9 also covers the stricter of CET_BF_TOL
 # and the evalTol eval records (R103-2).
+# 10. #92, #96: combine's outputs carry the Mkv variant as a suffix (none for the
+#    default), so a CET_MKV=allTips run neither overwrites nor deletes the
+#    pattern ones, and a stop leaves no stale output of its own; an incomplete
+#    or unfinished power ladder skips that cell's stepping-stone, with its
+#    message, while the bridges and model probabilities are still written and
+#    combine exits non-zero; with no bridgeable edge only "No bridge edge" is
+#    printed.
 # Stops with an error if a check fails.
 # The checks build short synthetic chains: a segment cap inherited from the
 # environment (CET_MAX_SEG, #107 review) would make them incomplete
@@ -542,6 +549,86 @@ utils::write.csv(x, g, row.names = FALSE)
 res <- CombineEnv(root9e)
 Check(res$status == 0L, "R103-2: the same check with evalTol 1e-4 passes")
 unlink(root9e, recursive = TRUE)
+
+# ---- 10. #92: outputs tagged by variant, none stale; #96: an incomplete ladder ----
+# ---- does not block the bridges --------------------------------------------------
+Outs <- function(root, sfx = "") {
+  f <- file.path(root, paste0(c("bayes-factors", "model-probabilities", "closure", "chains-used"),
+                              sfx, c(".csv", ".csv", ".txt", ".csv")))
+  stats::setNames(file.exists(f), basename(f))
+}
+Md5 <- function(f) unname(tools::md5sum(f))
+root10 <- tempfile("variants")
+for (lab in cells4) for (rep in 1:2) {
+  MakeChain(root10, lab, rep, cross = TRUE)
+  MakeChain(root10, paste0(lab, "_mkvallTips"), rep, cross = TRUE)
+}
+Launch(root10, rep(cells4, 2), 2, 1, rep(c("pattern", "allTips"), each = 4))
+resP <- Combine(root10, "pattern")
+pat <- Md5(file.path(root10, "bayes-factors.csv"))
+resA <- Combine(root10, "allTips")
+Check(resP$status == 0L && resA$status == 0L && all(Outs(root10)) && all(Outs(root10, "_mkvallTips")),
+      "#92: CET_MKV=allTips writes its own outputs (*_mkvallTips.*) beside the pattern ones")
+Check(identical(Md5(file.path(root10, "bayes-factors.csv")), pat),
+      "#92: CET_MKV=allTips leaves the pattern bayes-factors.csv unchanged (before: overwritten)")
+# A stop of the allTips run leaves no allTips output, and the pattern ones stay
+file.remove(file.path(root10, "b1g1_mkvallTips_run1", "cross.csv"))
+resA <- Combine(root10, "allTips")
+Check(resA$status != 0L && !any(Outs(root10, "_mkvallTips")) && all(Outs(root10)),
+      "#92: a stopped allTips run deletes its own earlier outputs, not the pattern ones")
+file.remove(file.path(root10, "b1g1_run1", "cross.csv"))
+resP <- Combine(root10, "pattern")
+Check(resP$status != 0L && !any(Outs(root10)),
+      "#92: after a full square, removing b1g1's cross.csv leaves no stale pattern output")
+unlink(root10, recursive = TRUE)
+
+# One cell's ladder is incomplete (b1g1: a rung at t = 0.3 only), another is
+# complete (b0g0: t = 0, 0.3 and the production chains as t = 1)
+Ladder <- function(root, cell, powers) for (t in powers) for (rep in 1:2) {
+  MakeChain(root, paste0(cell, "_t", FormatValue(t)), rep, charLL = -1700 - 30 * (1 - t))
+}
+root11 <- tempfile("ladderBridges")
+for (lab in cells4) for (rep in 1:2) MakeChain(root11, lab, rep, cross = TRUE)
+Ladder(root11, "b1g1", 0.3)
+Ladder(root11, "b0g0", c(0, 0.3))
+Launch(root11, c(cells4, "b1g1", "b0g0", "b0g0"), 2, c(1, 1, 1, 1, 0.3, 0, 0.3))
+res <- Combine(root11)
+e <- EdgeRows(root11)
+Say("#96 (b1g1 ladder has one rung, b0g0 ladder complete), exit %d: %s", res$status,
+    paste(grep("skipped|log p|ladder", res$out, value = TRUE), collapse = " / "))
+Check(!is.null(e) && nrow(e) == 4L && all(Outs(root11)),
+      "#96: the bridges and model probabilities are written although a ladder is incomplete")
+Check(res$status != 0L, "#96: combine exits non-zero after skipping an incomplete ladder")
+Check(any(grepl("cell b1g1 \\(mkv pattern\\): .*ladder|cell b1g1 \\(mkv pattern\\): ladder chain", res$out)),
+      "#96: the skipped ladder is named")
+Check(sum(grepl("b0g0 \\(mkv pattern\\): log p\\(characters", res$out)) == 1L,
+      "#96: the complete ladder (b0g0) is still reported (before: one incomplete ladder hid it)")
+Check(!any(grepl("b1g1 \\(mkv pattern\\): log p\\(characters", res$out)),
+      "#96: no marginal for the skipped ladder")
+used <- utils::read.csv(file.path(root11, "chains-used.csv"))
+Check(all(used$role[used$beta == 1 & used$gamma == 1 & used$power != 1] == "ladder skipped (incomplete)"),
+      "#96: chains-used.csv marks the skipped ladder's chains")
+unlink(root11, recursive = TRUE)
+
+# A launched rung that has not written a segment yet skips its cell's ladder too
+root12 <- tempfile("ladderAbsent")
+for (lab in cells4) for (rep in 1:2) MakeChain(root12, lab, rep, cross = TRUE)
+Ladder(root12, "b0g0", c(0, 0.3))
+Launch(root12, c(cells4, "b0g0", "b0g0"), 2, c(1, 1, 1, 1, 0, 0.3))
+unlink(file.path(root12, c("b0g0_t0.3_run2")), recursive = TRUE)
+res <- Combine(root12)
+Check(res$status != 0L && nrow(EdgeRows(root12)) == 4L && any(grepl("cell b0g0 \\(mkv pattern\\): ladder chain\\(s\\) b0g0_t0.3_run2 absent", res$out)),
+      "#96: a ladder rung with no finished segment skips the ladder, not the bridges")
+unlink(root12, recursive = TRUE)
+
+# Cosmetic (PR88d-2): no "edge left out" lines before "No bridge edge"
+root13 <- tempfile("noEdge")
+for (rep in 1:2) MakeChain(root13, "b0g0", rep, cross = TRUE)
+Launch(root13, "b0g0")
+res <- Combine(root13)
+Check(res$status == 0L && any(grepl("^No bridge edge", res$out)) && !any(grepl("edge left out", res$out)),
+      "PR88d-2: when no edge can be bridged, only 'No bridge edge' is printed")
+unlink(root13, recursive = TRUE)
 
 if (!is.null(outFile)) writeLines(lines, outFile)
 if (length(fail)) stop("check-labels.R FAILED: ", paste(fail, collapse = "; "))

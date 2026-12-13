@@ -6,9 +6,15 @@
 # CET chains: <root>/<label>_run<k>/ (run-chain.R); RevBayes chains:
 # <rb root>/<clock>_run<k>/output/penguins_morph_<clock>_run<k>.{log,trees}.
 # Drops the first CET_BF_BURN (default 0.25) of every chain.  Writes
-# convergence.csv (mean, 95% interval, ESS per chain, total ESS, PSRF),
-# clades.csv (clade frequencies, sd over chains), sampled-ancestors.csv and
-# headline.txt (crown age, worst ESS and PSRF, ASDSF over clades >= 0.1).
+# convergence.csv (mean, 95% interval, rank-normalised split R-hat, bulk and
+# tail ESS over the chains), clades.csv (clade frequencies, sd over chains),
+# sampled-ancestors.csv and headline.txt (crown age, worst ESS and R-hat,
+# ASDSF over clades >= 0.1).  Convergence is MkPrime's internal
+# MkPrime:::.Rhat, .EssBulk and .EssTail (as stage1-results.R; #94) on
+# matrices of iterations x chains, chains of unequal length tail-equalised.
+# The fit statistic is charLL, the character log-likelihood: logPost is
+# dominated by the tempo-path density, so its diagnostics only repeat theta's
+# and the sample with the highest logPost is the one with the highest theta.
 suppressMessages(library(EvoTempo))
 source("data-raw/empirical/penguins/cet/common.R")
 args <- commandArgs(trailingOnly = TRUE)
@@ -35,13 +41,25 @@ SA <- function(tr) {
   len[tr$edge[e, 2]] <- tr$edge.length[e]
   len[fossils] < 1e-9
 }
+Rhat <- MkPrime:::.Rhat
+EssBulk <- MkPrime:::.EssBulk
+EssTail <- MkPrime:::.EssTail
+# A diagnostic of the chain matrix; NA for a series MkPrime cannot score
+# (constant, or fewer than 4 draws per half)
+Diagnostic <- function(f, m) {
+  if (is.null(m)) return(NA_real_)
+  tryCatch(suppressWarnings(f(m)), error = function(e) NA_real_)
+}
 Row <- function(name, p, x) {
-  ess <- vapply(x, Ess, 0)
+  x <- lapply(x, function(v) v[is.finite(v)])
+  n <- min(lengths(x))
+  m <- if (n >= 4L) do.call(cbind, lapply(x, utils::tail, n))
   u <- unlist(x)
   data.frame(analysis = name, parameter = p, mean = mean(u, na.rm = TRUE),
              q025 = unname(stats::quantile(u, 0.025, na.rm = TRUE)),
              q975 = unname(stats::quantile(u, 0.975, na.rm = TRUE)),
-             minEss = min(ess), totalEss = sum(ess), psrf = Psrf(x))
+             rhat = Diagnostic(Rhat, m), essBulk = Diagnostic(EssBulk, m),
+             essTail = Diagnostic(EssTail, m))
 }
 # chains: list of list(params = data.frame, trees = multiPhylo)
 Analysis <- function(name, chains) {
@@ -89,7 +107,7 @@ for (l in unique(sub("_run[0-9]+$", "", basename(dirs)))) {
     smp <- do.call(rbind, lapply(f, utils::read.csv))
     tr <- unlist(lapply(sort(Sys.glob(file.path(dd, "seg*_trees.nwk"))), readLines))
     keep <- Keep(nrow(smp))
-    cols <- intersect(c("lambda", "mu", "psi", "theta", "s", "rate", "logPost", "charLL",
+    cols <- intersect(c("lambda", "mu", "psi", "theta", "s", "rate", "charLL",
                         "rootBin", "meanX", "nAncestor", "treeLength", "clock"), names(smp))
     list(params = smp[keep, cols], trees = read.tree(text = tr[keep]))
   })
@@ -125,10 +143,12 @@ headline <- vapply(names(out), function(n) {
   cv <- a$conv
   ca <- cv[cv$parameter == "crownAge", ]
   Which <- function(i) if (length(i)) cv$parameter[i] else "-"
-  sprintf("%s: %d chains, %d samples; crown %.2f [%.2f, %.2f] Ma; min ESS %.0f (%s); max PSRF %.3f (%s); ASDSF %.3f",
+  sprintf(paste("%s: %d chains, %d samples; crown %.2f [%.2f, %.2f] Ma; min bulk ESS %.0f (%s),",
+                "min tail ESS %.0f (%s); max R-hat %.3f (%s); ASDSF %.3f"),
           n, a$nChain, a$nSample, ca$mean, ca$q025, ca$q975,
-          suppressWarnings(min(cv$minEss, na.rm = TRUE)), Which(which.min(cv$minEss)),
-          suppressWarnings(max(cv$psrf, na.rm = TRUE)), Which(which.max(cv$psrf)), a$asdsf)
+          suppressWarnings(min(cv$essBulk, na.rm = TRUE)), Which(which.min(cv$essBulk)),
+          suppressWarnings(min(cv$essTail, na.rm = TRUE)), Which(which.min(cv$essTail)),
+          suppressWarnings(max(cv$rhat, na.rm = TRUE)), Which(which.max(cv$rhat)), a$asdsf)
 }, "")
 writeLines(headline, file.path(outDir, "headline.txt"))
 writeLines(headline)

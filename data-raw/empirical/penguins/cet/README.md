@@ -40,7 +40,8 @@ posterior (see **Starting tree** and **Production runs**).
 | `bayes-factors.R` | Cross-model evaluation of recorded states (`eval`) and bridge-sampling Bayes factors (`combine`) |
 | `check-labels.R` | Checks of chain labels (plain decimal notation, unparseable labels stop), of the Mkv-variant filter of `combine`'s stepping-stone (#75), and of `combine` on incomplete ladders and edges (#88), of the expected chain set (launch record, #101; #103 review), and of `combine` refusing a `cross.csv` that failed `eval`'s checks (#104); `smoke-results/check-labels.txt` |
 | `check-eval.sh` | `eval`'s side of #104 on a copy of a real chain: no `cross.csv` unless the checks pass; `smoke-results/check-eval.txt` |
-| `summarise.R` | Convergence (ESS, PSRF, ASDSF), clade and sampled-ancestor frequencies, crown/root/origin ages, CET and RevBayes side by side |
+| `summarise.R` | Convergence (rank-normalised split R-hat, bulk and tail ESS from MkPrime's `.Rhat`, `.EssBulk`, `.EssTail`; ASDSF), clade and sampled-ancestor frequencies, crown/root/origin ages, CET and RevBayes side by side; charLL, not logPost, is the fit statistic (#94) |
+| `check-hygiene.R`, `check-summarise.R` | Seeds and the resume and eval guards on tiny real chains (#93, #76, #140), and `summarise.R`'s diagnostics on synthetic chains (#94) |
 | `revbayes/penguins_morph_fbd.Rev`, `revbayes/run-hamilton.sh`, `revbayes/data/` | Morphology-only RevBayes comparator (UCLN, and strict as a pipeline check) on the project's RevBayes development build a2a8e2db (#66); `ML=true ML_MODE=stone` runs its stepping-stone one stone per Slurm task |
 | `revbayes/prior-check/` | Data-free check of the comparator's tree moves on a2a8e2db: sampled-ancestor count against BEAST2 and v1.4.1 (#66) |
 | `ml-ladder.sh`, `ml-root.sh`, `ml-summary.R`, `ml-helpers.R` | CET character-power ladders, their run root, and the common-footing marginal likelihoods against the RevBayes comparator ("Common-footing marginal likelihoods"); `ml-helpers.R` holds the summary's tested helpers (`tests/testthat/test-PenguinMlHelpers.R`) |
@@ -324,6 +325,32 @@ runs the route of one call per matrix and stops unless the two values are
 identical, which covers the handle's index maps; `check-mkset.R` shows both
 checks firing.
 
+Outputs of `combine` carry the Mkv variant as a suffix, none for the default:
+`bayes-factors.csv`, `model-probabilities.csv`, `closure.txt`, `chains-used.csv`,
+`bf-steps.csv` and `small-squares.csv` for `pattern`; `bayes-factors_mkvallTips.csv`
+and so on for `CET_MKV=allTips`.  A run deletes only its own variant's outputs
+before it starts, so a run for another variant neither overwrites nor deletes
+them (#92).
+
+Resume guards and seeds (#93, #76).  The checkpoint records the tempo grid
+(`nBin`, `zMax`), `thin`, `seg`, the seed, and whether the cell was given by
+index or by label; `run-chain.R` stops on a resume that differs in any of them,
+naming it, and so refuses a `CET_CELL=b0g0` job that would continue or extend
+the production chain `b0g0_run<rep>` (a power-1 chain of a production cell *is*
+the production chain: run it by index).  A checkpoint written before these
+fields still resumes: `progress.txt` says which it could not check; the number
+of bins is read from the stored state and checked.  The default seed is
+`1000 * cell + rep` for the production cells (cell 1-4, power 1, default Mkv
+variant), as before, and for every other chain a hash of its full label
+(`DefaultSeed()`), so that the stones of a power ladder, or two rungs of one
+replicate, no longer share a seed; `CET_SEED` overrides it.  `bayes-factors.R
+eval` scores a chain on the grid in its checkpoint (`CET_NBIN` / `CET_ZMAX`, if
+set, must agree; an older checkpoint's bins come from its stored state, its
+`zMax` from `CET_ZMAX`, default 5, with a message), refuses a checkpoint with no
+recorded Mkv variant, and stops when the recomputed log posterior or charLL
+differs from the chain's by more than the tolerances (`CET_BF_TOL`,
+`CET_BF_TOL_CHAR`).
+
 Chain labels and sample columns (#74).  A chain's directory is
 `<cell>[_mkv<variant>][_t<power>]_run<rep>`: the Mkv variant appears only when
 it is not the default (`CET_MKV=allTips` or `none`), and the power only when
@@ -337,10 +364,16 @@ Numbers in labels are written in plain decimal notation, with the fewest
 digits that read back exactly (`FormatValue()` in `common.R`; e.g. `_t0.0001`,
 not `_t1e-04`), and a directory holding chain output whose label
 `ParseLabel()` cannot read stops `eval` and `combine` instead of being
-skipped (#75).  `combine` also stops, naming the missing rung, when a cell's
-power ladder does not run from t = 0 to t = 1 (the t = 1 rung is the cell's
-power-1 chains, which must be under the same root), and leaves out a bridge
-edge that has no chains at one of its end points, saying which (#88).
+skipped (#75).  When a cell's power ladder does not run from t = 0 to t = 1
+(the t = 1 rung is the cell's power-1 chains, which must be under the same
+root), or a launched rung has no finished segment or is not complete,
+`combine` skips that cell's stepping-stone and says so, naming the cell and the
+missing rung (#88); it still writes the bridges, model probabilities and the
+other ladders, and then exits with status 1, so that an unfinished ladder
+beside the production chains neither blocks the bridges nor hides a complete
+ladder (#96; `chains-used.csv` marks the skipped ladder's chains).  It leaves
+out a bridge edge that has no chains at one of its end points, saying which
+(#88), and prints only "No bridge edge" when no edge can be bridged.
 `combine` checks the chains it finds against the expected set (#101): the
 launch record `<run root>/launch.csv` (one row per launched group of chains:
 `cell`, `reps`, optional `power` and `mkv`; `ExpectedChains()` in `common.R`),
@@ -354,7 +387,7 @@ without a message.  The only opt-out is explicit and per chain:
 Since the #103 review, `combine` also deletes its outputs (`bayes-factors.csv`,
 `model-probabilities.csv`, `closure.txt`, `chains-used.csv`) before anything
 else, so a stop leaves none from an earlier run (R103-3); leaves a chain out of
-the stepping-stone too, stopping if a ladder then lacks t = 1 (R103-4);
+the stepping-stone too, skipping a ladder that then lacks t = 1 (R103-4);
 requires every chain it uses to be complete (last `progress.txt` line;
 `CET_BF_ALLOW_INCOMPLETE=<labels>` names exceptions) and refuses a `cross.csv`
 whose chain has changed since eval read it, or that does not record what eval

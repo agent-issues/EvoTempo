@@ -148,10 +148,34 @@ if (args[[1]] == "eval") {
   }
   ckpFile <- file.path(dir, "checkpoint.rds")
   ckp <- if (file.exists(ckpFile)) readRDS(ckpFile)
-  if (!is.null(ckp$mkv) && ckp$mkv != me$mkv) {
+  if (is.null(ckp)) stop("no checkpoint in ", dir, ": cannot verify the chain's tempo location")
+  # A checkpoint with no variant (before #74) would be scored as the label's
+  # variant, "pattern" for a plain label, although the chain may have run
+  # another target (#76, PR43d-3)
+  if (is.null(ckp$mkv)) {
+    stop(sprintf("%s records no Mkv variant (written before #74): its target cannot be verified", ckpFile))
+  }
+  if (ckp$mkv != me$mkv) {
     stop(sprintf("%s records mkv %s, but its label says %s", ckpFile, ckp$mkv, me$mkv))
   }
-  if (is.null(ckp)) stop("no checkpoint in ", dir, ": cannot verify the chain's tempo location")
+  for (f in c("beta", "gamma", "power")) {
+    if (!is.null(ckp[[f]]) && !isTRUE(all.equal(ckp[[f]], me[[f]]))) {
+      stop(sprintf("%s records %s %s, but its label says %s", ckpFile, f, format(ckp[[f]]),
+                   format(me[[f]])))
+    }
+  }
+  # Score the states on the grid they were drawn on: the chain's own, not this
+  # job's CET_NBIN / CET_ZMAX (a K = 51 chain scored on the default K = 26
+  # crashed the package, #140)
+  grid <- EvalGrid(ckp, ckpFile)
+  .cet$nBin <- grid$nBin
+  .cet$zMax <- grid$zMax
+  if (length(grid$unverified)) {
+    cat(sprintf("%s: checkpoint predates the grid record: %s\n", basename(dir),
+                paste(c(if ("nBin" %in% grid$unverified) sprintf("%d bins read from its stored state", grid$nBin),
+                        if ("zMax" %in% grid$unverified) sprintf("z +-%g from CET_ZMAX (default 5), unverified", grid$zMax)),
+                      collapse = "; ")))
+  }
   # States of a chain run under another tempo location cannot be scored
   # under this one (#116)
   ckpLoc <- if (is.null(ckp$location)) "bm (unrecorded, before #116)" else ckp$location
@@ -297,53 +321,74 @@ SteppingStone <- function(ladder, logL) {
 
 root <- args[[2]]
 stopifnot("combine: <run root> does not exist" = dir.exists(root))
-# No output of an earlier run survives a stop, or a run with fewer edges
-# (#103 review, R103-3)
-outputs <- file.path(root, c("bayes-factors.csv", "model-probabilities.csv", "closure.txt",
-                             "chains-used.csv", "bf-steps.csv", "small-squares.csv"))
+# The outputs are tagged with the Mkv variant (a suffix, none for the default
+# "pattern", as chain labels), so that a run for another variant neither
+# overwrites nor deletes them (#92).  No output of an earlier run of this
+# variant survives a stop, or a run with fewer edges (#103 review, R103-3)
+Out <- function(name, ext = ".csv") file.path(root, paste0(name, MkvSuffix(), ext))
+outputs <- c(Out("bayes-factors"), Out("model-probabilities"), Out("closure", ".txt"),
+             Out("chains-used"), Out("bf-steps"), Out("small-squares"))
 unlink(outputs)
-# Every cell with character-power chains of this variant must have a complete
-# ladder, t = 0 to t = 1, before anything is combined.  The t = 1 rung is the
-# cell's ordinary chains: without them under this root, the stepping-stone
-# would estimate log Z(t_max) / Z(0) and report it as the marginal (#88)
+# Every cell with character-power chains of this variant needs a complete
+# ladder, t = 0 to t = 1.  The t = 1 rung is the cell's ordinary chains: without
+# them under this root, the stepping-stone would estimate log Z(t_max) / Z(0)
+# and report it as the marginal (#88).  A cell whose ladder is incomplete is
+# skipped, with its message, and combine exits non-zero after writing the
+# bridges, which do not use ladder chains: one unfinished ladder must not block
+# the bridges nor hide a complete ladder (#96).
 LadderProblems <- function(ch) {
   pw <- unique(ch[ch$power != 1, c("beta", "gamma")])
-  unlist(lapply(seq_len(nrow(pw)), function(i) {
+  do.call(rbind, lapply(seq_len(nrow(pw)), function(i) {
     sel <- ch$beta == pw$beta[i] & ch$gamma == pw$gamma[i]
     ladder <- sort(unique(ch$power[sel]))
     missing <- c(if (ladder[1] != 0) "t = 0", if (ladder[length(ladder)] != 1) "t = 1")
     few <- length(ladder) < 3L
     if (!length(missing) && !few) return(NULL)
-    sprintf("cell %s (mkv %s): power ladder %s %s", CellLabel(pw$beta[i], pw$gamma[i]), .cet$mkv,
-            paste(vapply(ladder, FormatValue, ""), collapse = ", "),
-            paste(c(if (length(missing)) paste("lacks", paste(missing, collapse = " and ")),
-                    if (few) "has fewer than 3 rungs"), collapse = " and "))
+    data.frame(beta = pw$beta[i], gamma = pw$gamma[i], msg = sprintf(
+      "cell %s (mkv %s): power ladder %s %s", CellLabel(pw$beta[i], pw$gamma[i]), .cet$mkv,
+      paste(vapply(ladder, FormatValue, ""), collapse = ", "),
+      paste(c(if (length(missing)) paste("lacks", paste(missing, collapse = " and ")),
+              if (few) "has fewer than 3 rungs"), collapse = " and ")))
   }))
 }
-chAll <- Chains(root)
-problems <- LadderProblems(chAll[chAll$mkv == .cet$mkv, ])
-if (length(problems)) {
-  stop("combine: incomplete character-power ladder(s); no marginal is reported.\n  ",
-       paste(problems, collapse = "\n  "),
-       "\n  The t = 1 rung is the cell's chains at power 1 (production chains) under the same root.",
-       call. = FALSE)
+skipped <- data.frame(beta = numeric(), gamma = numeric(), msg = character())
+CellKey <- function(x) paste(x$beta, x$gamma)
+Skip <- function(x, header) {
+  if (is.null(x) || !nrow(x)) return(invisible())
+  cat(header, "\n  ", paste(x$msg, collapse = "\n  "), "\n", sep = "")
+  skipped <<- rbind(skipped, x)
 }
+chAll <- Chains(root)
+Skip(LadderProblems(chAll[chAll$mkv == .cet$mkv, ]),
+     paste0("combine: incomplete character-power ladder(s) skipped; no marginal is reported for them.\n",
+            "  The t = 1 rung is the cell's chains at power 1 (production chains) under the same root."))
 # Every expected chain (launch record <run root>/launch.csv, or the production
 # default of 4 cells x 4 replicates; common.R, ExpectedChains()) must be present,
 # and every expected power-1 chain must have a cross.csv, unless named in
 # CET_BF_ALLOW_MISSING; a chain not in the record also stops combine.  Before,
 # a chain without cross.csv was dropped from the bridges without a message (#101)
 # Every chain used must also be complete (CET_BF_ALLOW_INCOMPLETE names
-# exceptions; #103 review, R103-2)
-leftOut <- CheckChainSet(root, chAll)
+# exceptions; #103 review, R103-2).  A ladder chain that is absent or not
+# complete skips its cell's ladder instead (#96).
+leftOut <- CheckChainSet(root, chAll, ladderSoft = TRUE)
+blocked <- attr(leftOut, "ladderBlocked")
+if (length(blocked)) {
+  b <- do.call(rbind, lapply(blocked, ParseLabel))
+  cellOf <- CellKey(b)
+  Skip(data.frame(beta = b$beta[!duplicated(cellOf)], gamma = b$gamma[!duplicated(cellOf)],
+                  msg = vapply(unique(cellOf), function(k) {
+                    sprintf("cell %s (mkv %s): ladder chain(s) %s absent or not complete",
+                            CellLabel(b$beta[cellOf == k][1], b$gamma[cellOf == k][1]), .cet$mkv,
+                            paste(b$label[cellOf == k], collapse = ", "))
+                  }, "")),
+       "combine: character-power ladder(s) skipped, a chain has no complete segment or is not complete.")
+}
 # A chain left out is left out everywhere: the ladders must still be complete
 # without it (#103 review, R103-4)
-problems <- LadderProblems(chAll[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut, ])
-if (length(problems)) {
-  stop("combine: incomplete character-power ladder(s) once ", paste(leftOut, collapse = ", "),
-       " (CET_BF_ALLOW_MISSING) are left out; no marginal is reported.\n  ",
-       paste(problems, collapse = "\n  "), call. = FALSE)
-}
+after <- LadderProblems(chAll[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut, ])
+if (!is.null(after)) after <- after[!CellKey(after) %in% CellKey(skipped), ]
+Skip(after, paste0("combine: character-power ladder(s) skipped once ", paste(leftOut, collapse = ", "),
+                   " (CET_BF_ALLOW_MISSING) are left out; no marginal is reported for them."))
 # Bridge only chains of one Mkv variant: CET_MKV, default "pattern" (#74)
 ch <- chAll[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut &
               file.exists(file.path(chAll$dir, "cross.csv")), ]
@@ -359,7 +404,9 @@ if (length(problems)) {
   stop("combine: cross.csv refused; no Bayes factor is reported.\n  ",
        paste(problems, collapse = "\n  "), call. = FALSE)
 }
-utils::write.csv(ChainsUsed(chAll, leftOut, cross), file.path(root, "chains-used.csv"), row.names = FALSE)
+used <- ChainsUsed(chAll, leftOut, cross)
+used$role[used$power != 1 & CellKey(used) %in% CellKey(skipped)] <- "ladder skipped (incomplete)"
+utils::write.csv(used, Out("chains-used"), row.names = FALSE)
 LogQ <- function(x, beta, gamma) {
   a <- paste0("aug_b", FormatValue(beta))
   g <- paste0("chr_g", FormatValue(gamma))
@@ -407,11 +454,12 @@ Edge <- function(a, b) {
   if (a[along] > b[along]) v <- rev(v)
   # The path must run from a to b: both end points need chains (#88)
   if (length(v) < 2L || v[1] != a[along] || v[length(v)] != b[along]) {
-    cat(sprintf("Edge %s -> %s: no chains with cross.csv at %s; edge left out\n",
-                CellLabel(a[1], a[2]), CellLabel(b[1], b[2]),
-                paste(c(if (!length(v) || v[1] != a[along]) CellLabel(a[1], a[2]),
-                        if (!length(v) || v[length(v)] != b[along]) CellLabel(b[1], b[2])),
-                      collapse = " and ")))
+    edgeNotes[[length(edgeNotes) + 1L]] <<- sprintf(
+      "Edge %s -> %s: no chains with cross.csv at %s; edge left out\n",
+      CellLabel(a[1], a[2]), CellLabel(b[1], b[2]),
+      paste(c(if (!length(v) || v[1] != a[along]) CellLabel(a[1], a[2]),
+              if (!length(v) || v[length(v)] != b[along]) CellLabel(b[1], b[2])),
+            collapse = " and "))
     return(NULL)
   }
   P <- function(val) if (along == 1) c(val, a[2]) else c(a[1], val)
@@ -452,13 +500,14 @@ Edge <- function(a, b) {
              perReplicate = paste(format(perRep, digits = 5), collapse = " "))
 }
 stepRows <- list()
+edgeNotes <- list()
 edges <- rbind(Edge(c(0, 0), c(1, 0)), Edge(c(0, 1), c(1, 1)),
                Edge(c(0, 0), c(0, 1)), Edge(c(1, 0), c(1, 1)))
 if (length(stepRows)) {
   steps <- do.call(rbind, stepRows)
   cat("Bridge steps (Kish ESS of the one-sided importance weights; isFwd/isRev the one-sided estimates):\n")
   print(steps, row.names = FALSE, digits = 4)
-  utils::write.csv(steps, file.path(root, "bf-steps.csv"), row.names = FALSE)
+  utils::write.csv(steps, Out("bf-steps"), row.names = FALSE)
 }
 # Small squares (#107 review, R107-3/4): at consecutive gamma values present at
 # both beta = 0 and 1, beta edge + gamma step at beta 1 - gamma step at beta 0 -
@@ -480,14 +529,15 @@ if (length(gs) > 2L) {
   if (!is.null(sq)) {
     cat("Small-square closures (gamma steps at beta 0 and 1, beta edges at each gamma):\n")
     print(sq, row.names = FALSE, digits = 4)
-    utils::write.csv(sq, file.path(root, "small-squares.csv"), row.names = FALSE)
+    utils::write.csv(sq, Out("small-squares"), row.names = FALSE)
   }
 }
 if (is.null(edges)) {
   cat("No bridge edge has chains with cross.csv at both ends\n")
 } else {
+  cat(unlist(edgeNotes), sep = "")
   print(edges, row.names = FALSE)
-  utils::write.csv(edges, file.path(root, "bayes-factors.csv"), row.names = FALSE)
+  utils::write.csv(edges, Out("bayes-factors"), row.names = FALSE)
 }
 if (!is.null(edges) && nrow(edges) == 4) {
   e <- setNames(edges$logBF, paste(edges$from, edges$to))
@@ -503,8 +553,8 @@ if (!is.null(edges) && nrow(edges) == 4) {
   prob <- exp(logZ - LogSumExp(logZ))
   res <- data.frame(cell = names(logZ), logZ = logZ, posteriorProbability = prob)
   print(res, row.names = FALSE)
-  utils::write.csv(res, file.path(root, "model-probabilities.csv"), row.names = FALSE)
-  writeLines(sprintf("closure %.4f se %.4f", closure, sqrt(sum(se^2))), file.path(root, "closure.txt"))
+  utils::write.csv(res, Out("model-probabilities"), row.names = FALSE)
+  writeLines(sprintf("closure %.4f se %.4f", closure, sqrt(sum(se^2))), Out("closure", ".txt"))
 }
 # Character-power stepping-stone per cell, if power chains exist.  Only chains
 # of the Mkv variant CET_MKV (default "pattern"), as for the bridges above:
@@ -512,6 +562,7 @@ if (!is.null(edges) && nrow(edges) == 4) {
 # Ladders were checked to run from t = 0 to t = 1 at the start of combine.
 ch <- chAll[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut, ]
 pw <- unique(ch[ch$power != 1, c("beta", "gamma")])
+pw <- pw[!CellKey(pw) %in% CellKey(skipped), ]
 for (i in seq_len(nrow(pw))) {
   sel <- ch$beta == pw$beta[i] & ch$gamma == pw$gamma[i]
   ladder <- sort(unique(ch$power[sel]))
@@ -533,4 +584,9 @@ for (i in seq_len(nrow(pw))) {
   cat(sprintf("%s (mkv %s): log p(characters | tip ages) = %.3f (SE %.3f), %d rungs, %d chains\n",
               CellLabel(pw$beta[i], pw$gamma[i]), .cet$mkv, ss$logR, ss$se, length(ladder),
               sum(sel)))
+}
+if (nrow(skipped)) {
+  cat(sprintf("combine: %d ladder(s) skipped; exiting with status 1 (the bridges above are complete)\n",
+              nrow(skipped)))
+  quit(save = "no", status = 1L)
 }

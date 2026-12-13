@@ -24,7 +24,14 @@
 #                    part of the label (<cell>_mkv<variant>[_t<power>]), and
 #                    every variant is stored in the checkpoint and checked on
 #                    resume (#74)
-#   CET_SEED         RNG seed (default 1000 * cell + rep)
+#   CET_SEED         RNG seed.  Default: 1000 * cell + rep for the production cells
+#                    (cell 1-4, power 1, default Mkv variant); for any other
+#                    chain a seed derived from its full label (DefaultSeed()),
+#                    so that the stones of a ladder do not share one (#93).  The
+#                    checkpoint records the seed and whether the cell was given
+#                    by index or by label, and a resume stops if either differs:
+#                    CET_CELL=b1g1 at power 1 names the production chain's
+#                    directory, and must not continue or extend it
 #   CET_START_INDEX  index of the start parameters, CetStart(index) (default:
 #                    the production chain k, or rep for other labels)
 #   CET_NSLICE       frozen-model time slices (default 20)
@@ -36,7 +43,9 @@
 #                    written; swaps.csv holds the swap rates per segment
 #   CET_FNPR         fnpr moves (#110) per iteration as a multiple of 0.15 of the
 #                    bifurcations (default 0: none, as in the stage-1 chains)
-#   CET_NBIN, CET_ZMAX   tempo grid (default 26 bins, z in [-5, 5])
+#   CET_NBIN, CET_ZMAX   tempo grid (default 26 bins, z in [-5, 5]); recorded in the
+#                    checkpoint with CET_THIN and CET_SEG, and a resume stops if
+#                    any differs (#76)
 #   CET_STATES       "true" (default) to save per-sample states for
 #                    bayes-factors.R
 # Outputs per segment k: seg<k>_samples.csv (TempoMCMC() samples plus charLL,
@@ -98,6 +107,12 @@ if (nChain > 1 && (burnin %% swapInterval != 0 || seg %% swapInterval != 0)) {
 }
 stopifnot(seg %% thin == 0, nIter %% seg == 0)
 .cet$power <- power
+chainLabel <- sprintf("%s_run%d", label, rep)
+seed <- if (nzchar(Sys.getenv("CET_SEED"))) {
+  EnvNum("CET_SEED", NA)
+} else {
+  DefaultSeed(cell, rep, chainLabel, production = cell > 0L && power == 1 && mkv == "pattern")
+}
 
 # Start tree (#89 review, R89-5).  Production chain k = 4 (rep - 1) + cell
 # (cells 1-4) starts from its own draw from the round-4 posterior,
@@ -180,9 +195,35 @@ if (file.exists(ckpFile)) {
   if (!identical(ckp$captured$st$tree$tipLabel, rownames(dat$characters))) {
     stop("the checkpoint's tip order differs from the character rows of ", startTree)
   }
-  Progress("%s resuming after segment %d", format(Sys.time()), ckp$segment)
+  # Seed and cell origin (#93): a job that names the production chain's
+  # directory by label must not continue it, nor a production job a ladder's
+  if (!is.null(ckp$cell) && !identical(as.integer(ckp$cell), cell)) {
+    stop(sprintf(paste("%s holds a chain started from %s; this run gives its cell as %s.",
+                       "A power-1 chain of a production cell is the production chain:",
+                       "run it by index, not with CET_CELL"),
+                 ckpFile, if (ckp$cell > 0L) sprintf("cell index %d", ckp$cell) else "a cell label",
+                 if (cell > 0L) sprintf("index %d", cell) else "a label"))
+  }
+  if (!is.null(ckp$seed) && !identical(as.numeric(ckp$seed), as.numeric(seed))) {
+    stop(sprintf("%s holds a chain with seed %s; this run has seed %s (CET_SEED)",
+                 ckpFile, format(ckp$seed, digits = 12), format(seed, digits = 12)))
+  }
+  # The target's grid and the run's shape (#76).  A checkpoint written before
+  # they were recorded is checked as far as it can be, and says what it cannot
+  now <- list(nBin = model$nBin, zMax = max(model$zRange), thin = thin, seg = seg)
+  td <- TargetDiff(ckp, now)
+  if (length(td$differs)) {
+    stop(sprintf("%s holds a chain with another target; it differs in: %s", ckpFile,
+                 paste(td$differs, collapse = "; ")))
+  }
+  unrecorded <- c(td$unchecked, if (is.null(ckp$seed)) "seed", if (is.null(ckp$cell)) "cell origin")
+  Progress("%s resuming after segment %d%s", format(Sys.time()), ckp$segment,
+           if (length(unrecorded)) {
+             sprintf("; not recorded in this checkpoint, so not checked: %s",
+                     paste(unrecorded, collapse = ", "))
+           } else "")
 } else {
-  set.seed(EnvNum("CET_SEED", 1000 * cell + rep))
+  set.seed(seed)
   ckp <- NULL
   # Dispersed starting parameters, seeded by chain (production chain k) or by
   # replicate (other labels); redrawn while the start log posterior is not
@@ -193,8 +234,9 @@ if (file.exists(ckpFile)) {
   startPar <- CetStart(startIndex, dat$tree, model, dat$characters, priors, nSlice)
   startInfo <- attributes(startPar)[c("attempts", "logPost")]
   startPar <- as.list(stats::setNames(unlist(startPar), names(startPar)))
-  Progress("%s start %s rep %d (beta %g, gamma %g, power %g, mkv %s): nIter %d, burnin %d, thin %d, seg %d; moves %s",
-           format(Sys.time()), label, rep, beta, gamma, power, mkv, nIter, burnin, thin, seg,
+  Progress("%s start %s rep %d (beta %g, gamma %g, power %g, mkv %s, seed %s, %d bins): nIter %d, burnin %d, thin %d, seg %d; moves %s",
+           format(Sys.time()), label, rep, beta, gamma, power, mkv, format(seed, digits = 12),
+           model$nBin, nIter, burnin, thin, seg,
            paste(names(moves), moves, sep = "=", collapse = " "))
   Progress("%s start tree %s (md5 %s); start parameters (CetStart(%d), %d draw(s), start logPost %.2f): %s",
            format(Sys.time()), startTree, startTreeMd5, startIndex, startInfo$attempts,
@@ -254,6 +296,7 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
   }
   ckp <- list(segment = k, captured = .cet$captured, label = label, beta = beta, gamma = gamma,
               power = power, mkv = mkv, rep = rep, thin = thin, seg = seg,
+              nBin = model$nBin, zMax = max(model$zRange), seed = seed, cell = cell,
               location = model$location, scheme = model$scheme,
               swapInterval = swapInterval,
               startTree = startTree, startTreeMd5 = startTreeMd5,

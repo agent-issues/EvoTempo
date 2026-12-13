@@ -127,6 +127,23 @@ moves <- CetMoves(dat$tree, dat$characters, model)
 Progress <- function(...) {
   cat(sprintf(...), "\n", file = file.path(outDir, "progress.txt"), append = TRUE)
 }
+# A resumed segment whose move counts differ from the checkpoint's (a move
+# switched on or rescaled since; common.R AlignMoves()) says so, once
+LogResumedMoves <- function() {
+  rm <- .cet$resumedMoves
+  .cet$resumedMoves <- NULL
+  if (is.null(rm) || isTRUE(.cet$movesLogged)) return(invisible())
+  .cet$movesLogged <- TRUE
+  saved <- unname(rm$saved[names(rm$now)])
+  # A move the checkpoint predates counts only if it now runs
+  moved <- ifelse(is.na(saved), rm$now > 0, saved != rm$now)
+  if (any(moved)) {
+    Progress("%s resumed with move counts that differ from the checkpoint's: %s",
+             format(Sys.time()),
+             paste0(names(rm$now)[moved], " ", ifelse(is.na(saved), "absent", saved)[moved],
+                    "->", rm$now[moved], collapse = ", "))
+  }
+}
 ckpFile <- file.path(outDir, "checkpoint.rds")
 if (file.exists(ckpFile)) {
   ckp <- readRDS(ckpFile)
@@ -199,10 +216,11 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
     .cet$resume <- ckp$captured
     run <- TempoMCMC(ckp$captured$st$tree, model, ckp$captured$st$par, priors,
                      nIter = seg, burnin = 0, thin = thin, nSlice = nSlice,
-                     moves = ckp$captured$moves, characters = dat$characters,
+                     moves = moves, characters = dat$characters,
                      agePriors = CetAgePriors(), nChain = nChain, deltaHeat = deltaHeat,
                      swapInterval = swapInterval)
     stopifnot(.cet$injected)
+    LogResumedMoves()
   }
   secs <- proc.time()[["elapsed"]] - tSeg
   rec <- .cet$records

@@ -242,27 +242,46 @@ ConstantPatternLogLik <- function(tree, pat, lengths) {
   log((L0[, root] + (k - 1) * L1[, root]) / k) + logScale
 }
 
-# Saved move counts on the move names of the running TempoMCMC()
-AlignMoves <- function(saved, current) {
+# Move counts of a resumed segment, on the move names of the running
+# TempoMCMC().  The schedule of this run (`current`) applies, so that a move
+# switched on or rescaled since the checkpoint takes effect (#144), except that
+# a move dropped at burn-in stays dropped: `tree` or `joint` (the only moves
+# .DropMoves() zeroes) with a saved count of 0 whose request was positive.  A
+# checkpoint written before the request was saved (`requested` NULL) cannot
+# tell "dropped" from "not requested", and a saved 0 of `tree` or `joint`
+# then stays 0 (#145 review, F3).
+AlignMoves <- function(saved, current, requested = NULL) {
   unknown <- setdiff(names(saved), names(current))
   if (length(unknown)) {
     stop("checkpoint has moves this EvoTempo does not know: ", toString(unknown))
   }
-  replace(setNames(numeric(length(current)), names(current)), names(saved), saved)
+  droppable <- intersect(c("tree", "joint"), names(saved))
+  wasOn <- if (is.null(requested)) {
+    rep(TRUE, length(droppable))
+  } else {
+    droppable %in% names(requested)[requested > 0]
+  }
+  replace(current, droppable[saved[droppable] == 0 & wasOn], 0)
 }
 
 RecordingStats <- function(tree, lengths = NULL, inverse = NULL) {
   pf <- parent.frame()
   if (is.null(lengths)) {
+    # First call of a segment: `moves` is the schedule this run asked for, on
+    # TempoMCMC()'s move names; it goes into the checkpoint, so that a resume
+    # can tell a move dropped at burn-in from one that was not scheduled
+    .cet$requested <- get("moves", envir = pf)
     r <- .cet$resume
     if (!is.null(r)) {
       # First call of a resumed segment: continue the captured chain
       for (v in c("st", "step", "jointStep", "ageStep")) {
         assign(v, r[[v]], envir = pf)
       }
-      # TempoMCMC() selects moves by position in its move names: align the
-      # saved counts by name, as a checkpoint may predate a move (#118)
-      assign("moves", AlignMoves(r[["moves"]], get("moves", envir = pf)), envir = pf)
+      # TempoMCMC() has expanded this run's schedule over its move names;
+      # moves dropped at burn-in stay dropped (AlignMoves())
+      assign("moves", AlignMoves(r[["moves"]], .cet$requested, r[["requested"]]),
+             envir = pf)
+      .cet$resumedMoves <- list(saved = r[["moves"]], now = get("moves", envir = pf))
       if (!is.null(r[["mc3"]])) {
         # Coupled chains (CET_NCHAIN > 1): the state at every slot and the
         # tuning of every level; acceptance and swap counters restart
@@ -272,7 +291,7 @@ RecordingStats <- function(tree, lengths = NULL, inverse = NULL) {
         for (level in seq_along(m[["tune"]])) {
           m[["tune"]][[level]][keep] <- r[["mc3"]][["tune"]][[level]][keep]
           m[["tune"]][[level]][["moves"]] <- AlignMoves(
-            r[["mc3"]][["tune"]][[level]][["moves"]], m[["tune"]][[level]][["moves"]]
+            r[["mc3"]][["tune"]][[level]][["moves"]], .cet$requested, r[["requested"]]
           )
         }
         assign("mc3", m, envir = pf)
@@ -299,7 +318,7 @@ RecordingStats <- function(tree, lengths = NULL, inverse = NULL) {
       state = st[c("tree", "par", "paths", "bin")])
     .cet$captured <- list(st = st, step = get("step", pf), jointStep = get("jointStep", pf),
                           ageStep = get("ageStep", pf), moves = get("moves", pf),
-                          mc3 = get("mc3", pf),
+                          requested = .cet$requested, mc3 = get("mc3", pf),
                           seed = get(".Random.seed", globalenv()))
   }
   .statsOriginal(tree, lengths, inverse)

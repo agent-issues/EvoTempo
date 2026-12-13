@@ -132,6 +132,23 @@ target <- list(mkv = mkv, power = power, beta = beta, gamma = gamma, nBin = grid
                charactersMd5 = DataMd5("characters.csv"), partitionsMd5 = DataMd5("partitions.csv"),
                evotempoVersion = build$version, evotempoSha = build$sha, evotempoMd5 = build$md5,
                location = model$location, scheme = model$scheme)
+# A resumed segment whose move counts differ from the checkpoint's (a move
+# switched on or rescaled since; common.R AlignMoves()) says so, once
+LogResumedMoves <- function() {
+  rm <- .cet$resumedMoves
+  .cet$resumedMoves <- NULL
+  if (is.null(rm) || isTRUE(.cet$movesLogged)) return(invisible())
+  .cet$movesLogged <- TRUE
+  saved <- unname(rm$saved[names(rm$now)])
+  # A move the checkpoint predates counts only if it now runs
+  moved <- ifelse(is.na(saved), rm$now > 0, saved != rm$now)
+  if (any(moved)) {
+    Progress("%s resumed with move counts that differ from the checkpoint's: %s",
+             format(Sys.time()),
+             paste0(names(rm$now)[moved], " ", ifelse(is.na(saved), "absent", saved)[moved],
+                    "->", rm$now[moved], collapse = ", "))
+  }
+}
 ckpFile <- file.path(outDir, "checkpoint.rds")
 if (file.exists(ckpFile)) {
   ckp <- readRDS(ckpFile)
@@ -255,12 +272,13 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
         suppressed <- suppressWarnings(TempoMCMC(
           ckp$captured$st$tree, model, ckp$captured$st$par, priors,
           nIter = adaptIter, burnin = adaptIter, thin = adaptIter,
-          nSlice = nSlice, moves = ckp$captured$moves,
+          nSlice = nSlice, moves = moves,
           characters = dat$characters, agePriors = CetAgePriors(),
           charPriors = CetCharPriors()))
         stopifnot(.cet$injected)
         # Overwrite the captured state with the adapted one (par, augLL,
-        # bins, paths, seed); keep the saved move counts.
+        # bins, paths, seed); keep the saved move counts and the schedule
+        # they were requested under.
         ckp$captured$st <- .cet$captured$st
         ckp$captured$seed <- .cet$captured$seed
         ckp$captured$blockStep <- .cet$blockStep
@@ -282,6 +300,7 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
                      moves = moves, characters = dat$characters,
                      agePriors = CetAgePriors(), charPriors = CetCharPriors())
     stopifnot(.cet$injected)
+    LogResumedMoves()
   }
   secs <- proc.time()[["elapsed"]] - tSeg
   lastSecs <- secs

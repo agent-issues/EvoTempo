@@ -461,11 +461,11 @@ test_that("MkCharacters() keeps row names and checks them against the tree", {
   expect_equal(mk$tipLabel, mkTree$tipLabel)
   expect_equal(MkLikelihood(mkTree, mk, mkLengths),
                MkLikelihood(mkTree, unname(x), mkLengths))
-  shuffled <- MkCharacters(x[c(2, 1, 3:5), , drop = FALSE])
-  expect_error(MkLikelihood(mkTree, shuffled, mkLengths), "row names")
-  # Default row names 1..n are not labels
-  expect_null(MkCharacters(matrix(c(0, 1, 1, 0, 1), 5,
-                                  dimnames = list(as.character(1:5), NULL)))$tipLabel)
+  # Default row names 1..n are kept, and scored by position (not tip labels)
+  numbered <- MkCharacters(`rownames<-`(unname(x), as.character(1:5)))
+  expect_identical(numbered$tipLabel, as.character(1:5))
+  expect_identical(MkLikelihood(mkTree, numbered, mkLengths),
+                   MkLikelihood(mkTree, mk, mkLengths))
 })
 
 test_that("Invalid branch lengths are one error in both engines (#113)", {
@@ -504,6 +504,14 @@ test_that("Invalid branch lengths are one error in both engines (#113)", {
   fresh <- .MkCharactersCpp(mkTree, mk$partitions, other, GammaRates(1), TRUE)
   expect_equal(MkLikelihood(mkTree, mk, other, alpha = 1), fresh,
                tolerance = 1e-12)
+  # ... its rates and coding included: a refused call with other rates, then
+  # the earlier call again, recomputes nothing
+  MkLikelihood(mkTree, mk, other, alpha = 1)
+  before <- .MkCache()$recomputed
+  expect_error(MkLikelihood(mkTree, mk, replace(other, 4, -1), alpha = 5),
+               "above node 4")
+  expect_identical(MkLikelihood(mkTree, mk, other, alpha = 1), fresh)
+  expect_identical(.MkCache()$recomputed, before)
 })
 
 test_that("A number with a leading zero is not a cell (#113)", {
@@ -517,19 +525,56 @@ test_that("A number with a leading zero is not a cell (#113)", {
   expect_equal(which(tip[, 1, 3] == 1), c(2, 11))
 })
 
-test_that("Row names that are all whole numbers are not tip labels (#113)", {
-  states <- data.frame(c1 = c(1, 0, 1, 1, 0, 1), c2 = c(2, 0, 1, 1, 0, 0))
-  sub <- states[2:6, , drop = FALSE]
-  expect_identical(rownames(sub), as.character(2:6))
-  mk <- MkCharacters(sub)
-  expect_null(mk$tipLabel)
-  byPosition <- MkCharacters(unname(as.matrix(sub)))
-  expect_equal(MkLikelihood(mkTree, mk, mkLengths),
-               MkLikelihood(mkTree, byPosition, mkLengths))
-  numbers <- c("17", "3", "5", "9", "2")
-  shuffled <- matrix(c(0, 1, 1, 0, 1), 5, dimnames = list(numbers, NULL))
-  expect_null(MkCharacters(shuffled)$tipLabel)
-  # Labels that are not all numbers are kept
-  mixed <- c("17", "b", "f", "c", "d")
-  expect_identical(MkCharacters(`rownames<-`(shuffled, mixed))$tipLabel, mixed)
+test_that("Row names are matched to the tree's tips when scored (#113)", {
+  numPhylo <- mkPhylo
+  numPhylo$tip.label <- as.character(1:5)
+  numTree <- TempoTree(numPhylo)
+  x <- matrix(c(0, 1, 1, 0, 1, 2, 0, 1, 1, 0), 5,
+              dimnames = list(as.character(1:5), NULL))
+  Mk <- function(m) {
+    MkCharacters(m, nState = 3, ordered = c(FALSE, TRUE), coding = "variable",
+                 nRateCat = 4)
+  }
+  mk <- Mk(x)
+  perm <- c(3, 1, 2, 5, 4)
+  permuted <- Mk(x[perm, , drop = FALSE])  # rows "3", "1", "2", "5", "4"
+  expect_identical(rownames(x)[perm], c("3", "1", "2", "5", "4"))
+  # Left by subsetting a data frame: whole numbers, not the tip labels
+  subset <- Mk(`rownames<-`(x, c("17", "3", "5", "9", "2")))
+  repeated <- Mk(`rownames<-`(x, c("1", "2", "3", "4", "4")))
+  letters5 <- Mk(`rownames<-`(x, c("a", "b", "c", "d", "e")))
+  twice <- Mk(`rownames<-`(x, c("a", "b", "f", "c", "c")))
+  # Tip labels that are not numbers, in another order
+  byName <- Mk(`rownames<-`(x, mkTree$tipLabel))
+  byNameShuffled <- Mk(`rownames<-`(x, mkTree$tipLabel)[perm, , drop = FALSE])
+  old <- .mkCharsCache[["env"]]
+  on.exit(.mkCharsCache[["env"]] <- old)
+  for (cache in c(FALSE, TRUE)) {
+    for (engine in c("cpp", "R")) {
+      Lik <- function(tree, m) {
+        # A handle serves one MkCharacters object: a fresh one per call
+        .mkCharsCache[["env"]] <- if (cache) new.env()
+        MkLikelihood(tree, m, mkLengths, alpha = 0.7, engine = engine)
+      }
+      ref <- Lik(numTree, mk)
+      what <- paste(engine, cache)
+      expect_equal(Lik(numTree, permuted), ref, tolerance = 1e-14, info = what)
+      expect_equal(Lik(numTree, subset), ref, tolerance = 1e-14, info = what)
+      expect_equal(Lik(numTree, repeated), ref, tolerance = 1e-14, info = what)
+      expect_error(Lik(numTree, letters5), "do not match the tree's tip labels",
+                   info = what)
+      expect_error(Lik(mkTree, twice), "do not match", info = what)
+      expect_equal(Lik(mkTree, byNameShuffled), Lik(mkTree, byName),
+                   tolerance = 1e-14, info = what)
+      expect_equal(Lik(mkTree, byName), ref, tolerance = 1e-14, info = what)
+    }
+  }
+  # Scrambling the rows of a matrix without names changes the likelihood, so
+  # the matches above are not vacuous
+  .mkCharsCache[["env"]] <- old
+  expect_false(isTRUE(all.equal(
+    MkLikelihood(numTree, Mk(unname(x)[perm, , drop = FALSE]), mkLengths,
+                 alpha = 0.7),
+    MkLikelihood(numTree, mk, mkLengths, alpha = 0.7)
+  )))
 })

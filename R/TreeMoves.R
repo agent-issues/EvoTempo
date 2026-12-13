@@ -32,6 +32,7 @@
 # bin k), as a chain of slice kernels, scaled to a maximum of 1 after each
 # piece; `logScale` is the sum of the logs of the scales
 .Transfer <- function(set, pc, k, row) {
+  .CheckBin1(k)
   .CheckBins(k, nrow(set[["Q"]]))
   slice <- pc[["slice"]]
   edges <- pc[["edges"]]

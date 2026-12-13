@@ -199,10 +199,39 @@ test_that("Both engines check bins with the same messages (#151)", {
       WithEngineB(engine, expect_error(eval(case[[1]]), case[[2]], info = what))
     }
   }
-  # C++ only: a bin argument is one value; a double beyond the integer range
-  expect_error(.BridgeCpp(set, 1L, 0.1, 1:2, 1L), "single value")
-  expect_error(.BridgeCpp(set, 1L, 0.1, 3e9, 1L), "out of range for a model")
-  expect_error(.BridgeCpp(set, 1L, 0.1, -3e9, 1L), "out of range for a model")
+  # Bins that are not finite whole numbers in integer range, or not one value
+  single <- "^A bin must be a single value$"
+  numbers <- "^Bins must be numbers$"
+  edge <- list(
+    list(quote(.Bridge(set, 1L, 0.1, Inf, 1L)), "^Bin Inf out of range$"),
+    list(quote(.Bridge(set, 1L, 0.1, 1L, -Inf)), "^Bin -Inf out of range$"),
+    list(quote(.Bridge(set, 1L, 0.1, 1e10, 1L)), "^Bin 10000000000 out of"),
+    list(quote(.Bridge(set, 1L, 0.1, -3e9, 1L)), "^Bin -3000000000 out of"),
+    list(quote(.Bridge(set, 1L, 0.1, TRUE, 1L)), numbers),
+    list(quote(.Bridge(set, 1L, 0.1, "3", 1L)), numbers),
+    list(quote(.Bridge(set, 1L, 0.1, NULL, 1L)), single),
+    list(quote(.Bridge(set, 1L, 0.1, 1:2, 1L)), single),
+    list(quote(.SampleBranch(set, pc, NULL, TRUE)), numbers),
+    list(quote(.SampleBranch(set, pc, NULL, 1L, 1:2)), single),
+    list(quote(.LogTransferRow(set, pc, NULL)), single),
+    list(quote(.SampleClade(tr, set, msg, p, b, NA_integer_, 1L)),
+         "^Node NA out of range$"),
+    list(quote(.SampleClade(tr, set, msg, p, as.character(b), 7L, 1L)),
+         numbers),
+    list(quote(.LogAugmented(tr, set, p, replace(as.double(b), 2, Inf))),
+         "^Bin Inf out of range$"),
+    list(quote(.LogAugmented(tr, set, p, as.character(b))), numbers),
+    list(quote(.LogAugmented(tr, set, p, NULL)), perNode),
+    list(quote(.LogAugmented(tr, set, p, c(2.5, 1e10, b[-(1:2)]))), Frac(2.5)),
+    list(quote(.LogAugmented(tr, set, p, c(1e10, 2.5, b[-(1:2)]))),
+         "^Bin 10000000000 out of range$")
+  )
+  for (case in edge) {
+    for (engine in c("cpp", "R")) {
+      what <- paste(engine, deparse(case[[1]]))
+      WithEngineB(engine, expect_error(eval(case[[1]]), case[[2]], info = what))
+    }
+  }
   # Whole numbers stored as doubles are bins
   dbl <- lapply(p, function(x) {
     if (!is.null(x)) list(t = x$t, k = as.double(x$k))

@@ -63,22 +63,31 @@ List PathToR(const Path& p) {
                       _["k"] = IntegerVector(p.k.begin(), p.k.end()));
 }
 
-// Rcpp would truncate a fractional bin to an integer silently
+// Rcpp would truncate a fractional bin to an integer silently.  Messages and
+// their order are those of .CheckWhole() in R/Paths.R.
 int WholeBin(double v) {
   if (ISNAN(v)) return NA_INTEGER;
+  if (std::isinf(v)) Rcpp::stop("Bin %s out of range", v > 0 ? "Inf" : "-Inf");
   if (v != std::floor(v)) Rcpp::stop("Bin %.15g is not a whole number", v);
-  if (std::fabs(v) > INT_MAX) return v > 0 ? INT_MAX : -INT_MAX;
+  if (std::fabs(v) > INT_MAX) Rcpp::stop("Bin %.15g out of range", v);
   return static_cast<int>(v);
+}
+
+void CheckBinType(SEXP x) {
+  if (TYPEOF(x) != INTSXP && TYPEOF(x) != REALSXP) Rcpp::stop("Bins must be numbers");
 }
 
 int BinFromR(SEXP x) {
   if (Rf_length(x) != 1) Rcpp::stop("A bin must be a single value");
+  CheckBinType(x);
   if (TYPEOF(x) == REALSXP) return WholeBin(REAL(x)[0]);
-  return as<int>(x);
+  return INTEGER(x)[0];
 }
 
 IntegerVector BinsFromR(SEXP x) {
-  if (TYPEOF(x) != REALSXP) return as<IntegerVector>(x);
+  if (Rf_isNull(x)) return IntegerVector(0);
+  CheckBinType(x);
+  if (TYPEOF(x) == INTSXP) return IntegerVector(x);
   const R_xlen_t n = XLENGTH(x);
   IntegerVector out(n);
   for (R_xlen_t i = 0; i < n; ++i) out[i] = WholeBin(REAL(x)[i]);
@@ -752,6 +761,7 @@ List SampleCladeCpp(List tree, List set, List msg, List paths, SEXP bin,
                     int v, SEXP kTop) {
   const TreeView tr(tree);
   const FrozenSet fs(set);
+  if (v == NA_INTEGER) Rcpp::stop("Node NA out of range");
   if (v < 1 || v > tr.nAll) Rcpp::stop("Node %d out of range", v);
   const IntegerVector bins = BinsFromR(bin);
   const int topBin = BinFromR(kTop);

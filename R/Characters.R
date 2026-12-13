@@ -138,10 +138,12 @@ MkLikelihood <- function(tree, characters, lengths, nState = 2L,
 #' The shape is the argument `alpha` of [MkLikelihood()], and a parameter of
 #' [TempoMCMC()] (`start$alpha`, with prior `charPriors$alpha`).
 #'
-#' The row names of `characters`, if any, are kept and must equal the tip
-#' labels of the tree that the characters are scored on; row names that are
-#' all whole numbers, such as those left by subsetting a data frame, are not
-#' labels, so tips labelled only by numbers are matched by position.
+#' The row names of `characters`, if any, are kept as tip labels.
+#' When the characters are scored on a tree, rows whose names are the tree's
+#' tip labels, in any order, are matched to the tips by name.
+#' Rows whose names are all whole numbers but are not the tree's tip labels,
+#' such as those left by subsetting a data frame, are taken in the order of
+#' the tree's tips; any other mismatch is an error.
 #'
 #' A character's likelihood is computed without rescaling in the C++ engine,
 #' so a single character with likelihood below about \eqn{10^{-308}} (log
@@ -197,9 +199,6 @@ MkCharacters <- function(characters, nState = NULL, ordered = FALSE,
     stop("`characters` needs at least two rows (tips) and one column")
   }
   tipLabel <- rownames(characters)
-  if (all(grepl("^[0-9]+$", tipLabel))) {
-    tipLabel <- NULL  # e.g. left by subsetting a data frame
-  }
   maxState <- apply(sets, 2, function(col) {
     states <- unlist(col)
     if (length(states)) max(states) else 0L
@@ -418,6 +417,33 @@ GammaRates <- function(alpha, nCat = 4L) {
   P
 }
 
+# MkCharacters whose rows follow the tree's tips: row names that are the tip
+# labels in another order are put in the tree's order; row names that are all
+# whole numbers and are not the tip labels (as left by subsetting a data frame)
+# are ignored, and the rows taken in the tree's order; any other mismatch stops
+.MatchTips <- function(characters, tipLabel) {
+  labels <- characters[["tipLabel"]]
+  if (is.null(labels) || is.null(tipLabel) || identical(labels, tipLabel)) {
+    return(characters)
+  }
+  order <- match(tipLabel, labels)
+  if (!anyNA(order) && !anyDuplicated(labels)) {
+    nTip <- characters[["nTip"]]
+    Reorder <- function(g) {
+      tip <- array(g[["tip"]], c(g[["nState"]], g[["nCol"]], nTip))
+      g[["tip"]] <- as.vector(tip[, , order, drop = FALSE])
+      g
+    }
+    characters[["partitions"]] <- lapply(characters[["partitions"]], Reorder)
+    characters[["tipLabel"]] <- tipLabel
+    return(characters)
+  }
+  if (all(grepl("^[0-9]+$", labels))) {
+    return(characters)
+  }
+  stop("The row names of `characters` do not match the tree's tip labels")
+}
+
 # Lengths of the branches below the root, as the C++ engine checks them
 .CheckLengths <- function(tree, lengths) {
   if (length(lengths) < tree[["nTip"]] + tree[["nNode"]]) {
@@ -444,12 +470,7 @@ GammaRates <- function(alpha, nCat = 4L) {
   if (characters[["nTip"]] != tree[["nTip"]]) {
     stop("`characters` needs one row per tip")
   }
-  labels <- characters[["tipLabel"]]
-  if (!is.null(labels) && !is.null(tree[["tipLabel"]]) &&
-      !identical(labels, tree[["tipLabel"]])) {
-    stop("The row names of `characters` do not match the tree's tip labels ",
-         "(in the tree's order)")
-  }
+  characters <- .MatchTips(characters, tree[["tipLabel"]])
   if (is.null(rates)) {
     rates <- if (characters[["nRateCat"]] > 1L) {
       if (is.null(alpha)) {

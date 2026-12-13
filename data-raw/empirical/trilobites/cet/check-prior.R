@@ -71,6 +71,12 @@ Derived <- function(lambda, mu, psi) {
              logLambda = log(lambda))
 }
 TriFbdUPrior <- function(u) FbdUPriorTri(u)
+# TreeLikelihood() reports a failed stiff solve as a plain error: only that
+# one is a zero likelihood; any other error stops
+SolverFailed <- function(e) {
+  if (!identical(conditionMessage(e), "ODE solver failed")) stop(e)
+  -Inf
+}
 
 Oracle <- function(beta, seed) {
   set.seed(seed)
@@ -79,7 +85,7 @@ Oracle <- function(beta, seed) {
     prior <- TriFbdUPrior(u)
     if (!is.finite(prior)) return(-Inf)
     par <- c(FromU(u), fixed)
-    ll <- tryCatch(TreeLikelihood(tt, par, m), error = function(e) -Inf)
+    ll <- tryCatch(TreeLikelihood(tt, par, m), error = SolverFailed)
     prior + ll
   }
   u <- c(log(0.05), 0, 0)

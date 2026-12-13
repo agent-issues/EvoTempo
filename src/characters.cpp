@@ -830,11 +830,12 @@ SEXP MkSetLogLikCpp(SEXP handle, IntegerVector parent, NumericVector lengths,
     return R_NilValue;
   }
   MkSet& s = *static_cast<MkSet*>(R_ExternalPtrAddr(handle));
+  // First, so that a refused tree leaves the handle as it was
+  ReadTree(parent, lengths, s.next);
   if (s.generation != generation) {
     s.Reset();
     s.generation = generation;
   }
-  ReadTree(parent, lengths, s.next);
   try {
     Evaluate(s, s.next);
     if (CheckRequested()) {
@@ -913,6 +914,8 @@ SEXP MkCharsSetLogLikCpp(SEXP handle, IntegerVector parent, NumericVector length
     return R_NilValue;
   }
   MkCharsSet& s = *static_cast<MkCharsSet*>(R_ExternalPtrAddr(handle));
+  // First, so that a refused tree leaves the handle as it was
+  ReadTree(parent, lengths, s.next);
   if (s.generation != charsGeneration) {
     CharsReset(s);
     s.generation = charsGeneration;
@@ -935,7 +938,6 @@ SEXP MkCharsSetLogLikCpp(SEXP handle, IntegerVector parent, NumericVector length
     CharsSetRates(s, r);
   }
   s.variable = variable;
-  ReadTree(parent, lengths, s.next);
   try {
     CharsEvaluate(s, s.next);
   } catch (const std::exception& e) {

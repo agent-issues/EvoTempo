@@ -1073,6 +1073,9 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
     return(list(state = st, accepted = FALSE))
   }
   newTree <- prop[["tree"]]
+  # Outside the handler: a proposal's character lengths are finite and >= 0
+  # (rate x exp(gamma x) x non-negative dwell times), so MkLikelihood()'s
+  # branch-length error would signal a defect, not an infeasible proposal
   newChar <- CharLL(newTree, prop[["paths"]], st[["par"]], set)
   nBif <- function(tr) sum(!tr[["sampled"]])
   newAug <- .LogAugmented(newTree, set, prop[["paths"]], prop[["bin"]])
@@ -1145,6 +1148,7 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   }
   set <- prop[["set"]]
   newPaths <- prop[["fwd"]][["paths"]]
+  # Outside the handler for the reason given in .TreeMove()
   newChar <- CharLL(newTree, newPaths, par, set)
   # Reuse cached oldAugLL when oldSet is identical to st$set (the SameSet case;
   # otherwise oldSet was rebuilt afresh at the same par/tree and matches

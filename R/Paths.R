@@ -271,6 +271,7 @@
   if (.UseCpp()) {
     return(.SliceRowCpp(set, s, span, i))
   }
+  .CheckBin1(i)
   .CheckBins(i, nrow(set[["Q"]]))
   sl <- .Slice(set, s)
   hp <- set[["halfPi"]]
@@ -283,6 +284,7 @@
   if (.UseCpp()) {
     return(.SliceColCpp(set, s, span, j))
   }
+  .CheckBin1(j)
   .CheckBins(j, nrow(set[["Q"]]))
   sl <- .Slice(set, s)
   hp <- set[["halfPi"]]
@@ -501,6 +503,7 @@
   if (.UseCpp()) {
     return(.CheckInfeasible(.BridgeCpp(set, s, span, i, j)))
   }
+  .CheckBin1(i, j)
   .CheckBins(c(i, j), nrow(set[["Q"]]))
   sl <- set[["slices"]][[s]]
   if (is.null(sl)) {
@@ -566,6 +569,10 @@
   if (.UseCpp()) {
     return(.CheckInfeasible(.SampleBranchCpp(set, pc, beta, kTop, end)))
   }
+  if (!is.null(end)) {
+    .CheckBin1(end)
+  }
+  .CheckBin1(kTop)
   .CheckBins(c(end, kTop), nrow(set[["Q"]]))
   slice <- pc[["slice"]]
   edges <- pc[["edges"]]
@@ -609,7 +616,7 @@
     return(.CheckInfeasible(.SampleCladeCpp(tree, set, msg, paths, bin, v, kTop)))
   }
   nTip <- tree[["nTip"]]
-  if (v < 1L || v > nTip + tree[["nNode"]]) {
+  if (is.na(v) || v < 1L || v > nTip + tree[["nNode"]]) {
     stop("Node ", v, " out of range")
   }
   .CheckWhole(bin)
@@ -709,13 +716,34 @@
   }
 }
 
-# R indexing would truncate a fractional bin silently
+# R indexing would truncate a fractional bin silently.  Messages and their
+# order are those of WholeBin() and BinsFromR() in src/paths.cpp.
 .CheckWhole <- function(bins) {
+  if (is.null(bins)) {
+    return(invisible())
+  }
+  if (!is.numeric(bins)) {
+    stop("Bins must be numbers")
+  }
   if (is.double(bins)) {
-    frac <- bins[!is.na(bins) & bins != trunc(bins)]
-    if (length(frac)) {
-      stop("Bin ", format(frac[[1]], digits = 15), " is not a whole number")
+    bad <- which(!is.na(bins) &
+                   (bins != trunc(bins) | abs(bins) > .Machine$integer.max))
+    if (length(bad)) {
+      b <- bins[[bad[[1]]]]
+      what <- if (is.finite(b) && b != trunc(b)) " is not a whole number" else
+        " out of range"
+      stop("Bin ", sprintf("%.15g", b), what)
     }
+  }
+}
+
+# Bin arguments: one number each, read in turn as the C++ engine reads them
+.CheckBin1 <- function(...) {
+  for (k in list(...)) {
+    if (length(k) != 1L) {
+      stop("A bin must be a single value")
+    }
+    .CheckWhole(k)
   }
 }
 

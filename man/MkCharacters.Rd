@@ -91,9 +91,9 @@ The shape is the argument \code{alpha} of \code{\link[=MkLikelihood]{MkLikelihoo
 The row names of \code{characters}, if any, are kept as tip labels.
 When the characters are scored on a tree, rows whose names are the tree's
 tip labels, in any order, are matched to the tips by name.
-Rows whose names are all whole numbers but are not the tree's tip labels,
-such as those left by subsetting a data frame, are taken in the order of
-the tree's tips; any other mismatch is an error.
+On a tree whose tip labels are not all whole numbers, rows whose names are
+all whole numbers, such as those left by subsetting a data frame, are taken
+in the order of the tree's tips; any other mismatch is an error.
 
 A character's likelihood is computed without rescaling in the C++ engine,
 so a single character with likelihood below about \eqn{10^{-308}} (log

@@ -482,6 +482,11 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   ageStep <- c(rootAge = 1, originAge = 1)
   ageHits <- 0 * ageStep
   par <- as.list(start)
+  # Rows matched to the tips once, rather than on every likelihood call (#113);
+  # tree moves keep each tip's label
+  if (inherits(characters, "MkCharacters")) {
+    characters <- .MatchTips(characters, tree[["tipLabel"]])
+  }
   # Gamma rates among characters (#97): shape `alpha` in `par`, outside the
   # parameter sweep, the joint and shift moves and the frozen model
   gammaRates <- inherits(characters, "MkCharacters") &&

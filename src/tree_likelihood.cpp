@@ -13,6 +13,9 @@
 #include <vector>
 
 using namespace Rcpp;
+
+// Matched by .SolverInfeasible() through .kSolverFailed (R/Integrate.R)
+const char kSolverFailed[] = "ODE solver failed";
 using EvoTempo::EDProblem;
 using EvoTempo::EGProblem;
 using EvoTempo::EProblem;
@@ -36,7 +39,7 @@ void ExtinctionAt(const BandGenerator& Q, const std::vector<double>& lambda,
   for (int i = 0; i < nTime; ++i) {
     if (times[i] > now) {
       if (!solver.Integrate(prob, e.data(), times[i] - now)) {
-        Rcpp::stop("ODE solver failed");  // # nocov
+        Rcpp::stop(kSolverFailed);  // # nocov
       }
       now = times[i];
     }
@@ -122,7 +125,7 @@ List EGridCpp(NumericVector ages, NumericMatrix Q, NumericVector lambda,
       Record(i, yi.data());
     }
   });
-  if (!ok) Rcpp::stop("ODE solver failed");  // # nocov
+  if (!ok) Rcpp::stop(kSolverFailed);  // # nocov
   for (; i < nAge; ++i) Record(i, y.data());
   return List::create(_["E"] = E, _["G"] = G, _["dE"] = dE);
 }
@@ -192,7 +195,7 @@ double PruneTreeCpp(List tree, NumericMatrix Q, NumericVector lambda,
       y[K + k] = d0[k] / scale;
     }
     if (!solver.Integrate(prob, y.data(), span)) {
-      Rcpp::stop("ODE solver failed");  // # nocov
+      Rcpp::stop(kSolverFailed);  // # nocov
     }
     for (int k = 0; k < K; ++k) out[k] = std::max(y[K + k], 0.0) * scale;
   };

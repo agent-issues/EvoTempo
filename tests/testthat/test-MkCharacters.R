@@ -542,6 +542,10 @@ test_that("Row names are matched to the tree's tips when scored (#113)", {
   # Left by subsetting a data frame: whole numbers, not the tip labels
   subset <- Mk(`rownames<-`(x, c("17", "3", "5", "9", "2")))
   repeated <- Mk(`rownames<-`(x, c("1", "2", "3", "4", "4")))
+  # On a tree labelled with whole numbers, near misses are errors (D1)
+  typo <- Mk(`rownames<-`(x, c("3", "1", "2", "5", "6")))
+  dup <- Mk(`rownames<-`(x, c("3", "1", "2", "5", "5")))
+  padded <- Mk(`rownames<-`(x, c("03", "01", "02", "05", "04")))
   letters5 <- Mk(`rownames<-`(x, c("a", "b", "c", "d", "e")))
   twice <- Mk(`rownames<-`(x, c("a", "b", "f", "c", "c")))
   # Tip labels that are not numbers, in another order
@@ -559,15 +563,31 @@ test_that("Row names are matched to the tree's tips when scored (#113)", {
       ref <- Lik(numTree, mk)
       what <- paste(engine, cache)
       expect_equal(Lik(numTree, permuted), ref, tolerance = 1e-14, info = what)
-      expect_equal(Lik(numTree, subset), ref, tolerance = 1e-14, info = what)
-      expect_equal(Lik(numTree, repeated), ref, tolerance = 1e-14, info = what)
-      expect_error(Lik(numTree, letters5), "do not match the tree's tip labels",
-                   info = what)
+      expect_equal(Lik(mkTree, subset), ref, tolerance = 1e-14, info = what)
+      expect_equal(Lik(mkTree, repeated), ref, tolerance = 1e-14, info = what)
+      for (m in list(subset, repeated, typo, dup, padded, letters5)) {
+        expect_error(Lik(numTree, m), "do not match the tree's tip labels",
+                     info = what)
+      }
       expect_error(Lik(mkTree, twice), "do not match", info = what)
       expect_equal(Lik(mkTree, byNameShuffled), Lik(mkTree, byName),
                    tolerance = 1e-14, info = what)
       expect_equal(Lik(mkTree, byName), ref, tolerance = 1e-14, info = what)
     }
+  }
+  # One handle, two trees of one shape whose tip labels are permuted: the
+  # handle is rebuilt for the second order (D3)
+  relabelled <- mkTree
+  relabelled$tipLabel <- mkTree$tipLabel[perm]
+  for (m in list(byName, byNameShuffled)) {
+    .mkCharsCache[["env"]] <- NULL
+    want <- vapply(list(mkTree, relabelled, mkTree), MkLikelihood, 0,
+                   characters = m, lengths = mkLengths, alpha = 0.7)
+    .mkCharsCache[["env"]] <- new.env()
+    got <- vapply(list(mkTree, relabelled, mkTree), MkLikelihood, 0,
+                  characters = m, lengths = mkLengths, alpha = 0.7)
+    expect_equal(got, want, tolerance = 1e-14)
+    expect_false(isTRUE(all.equal(want[[1]], want[[2]])))
   }
   # Scrambling the rows of a matrix without names changes the likelihood, so
   # the matches above are not vacuous
@@ -577,4 +597,29 @@ test_that("Row names are matched to the tree's tips when scored (#113)", {
                  alpha = 0.7),
     MkLikelihood(numTree, mk, mkLengths, alpha = 0.7)
   )))
+})
+
+test_that("TempoMCMC() matches rows to tips once, at the start (#113)", {
+  named <- `rownames<-`(mkCells, mkTree$tipLabel)
+  priors <- c(TempoPriors()["theta"],
+              rate = function(x) stats::dlnorm(x, log(0.3), 0.5, log = TRUE))
+  Run <- function(cells) {
+    set.seed(6)
+    TempoMCMC(mkTree, mkModel, mkPar, priors, nIter = 4, nSlice = 4,
+              characters = MkCharacters(cells, ordered = mkOrdered),
+              moves = c(node = 1, tip = 1, branch = 1, shift = 1, nodeAge = 1),
+              minAcceptance = 0)
+  }
+  ordered <- Run(named)
+  inOrder <- logical(0)
+  original <- .MatchTips
+  local_mocked_bindings(.MatchTips = function(characters, tipLabel) {
+    inOrder <<- c(inOrder, identical(characters[["tipLabel"]], tipLabel))
+    original(characters, tipLabel)
+  })
+  shuffled <- Run(named[c(3, 1, 2, 5, 4), , drop = FALSE])
+  expect_equal(shuffled$samples, ordered$samples, tolerance = 1e-12)
+  # Reordered once, at entry; every likelihood call then finds the rows in order
+  expect_equal(sum(!inOrder), 1)
+  expect_gt(length(inOrder), 10)
 })

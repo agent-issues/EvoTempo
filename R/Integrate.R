@@ -1,3 +1,8 @@
+# Message of a failed stiff solve, in both engines (kSolverFailed in
+# src/tree_likelihood.cpp); .SolverInfeasible() and the check-prior.R oracles
+# match on it
+.kSolverFailed <- "ODE solver failed"
+
 # Stiff integration from t = 0; rows of the result correspond to `times`.
 #' @importFrom deSolve lsode
 .Integrate <- function(y0, times, Func, Jac, rtol, atol) {
@@ -12,7 +17,7 @@
                  jacfunc = function(t, y, p) Jac(t, y), jactype = "fullusr",
                  rtol = rtol, atol = atol, maxsteps = 1e6)
     if (attr(sol, "istate")[[1]] < 0) {
-      stop("ODE solver failed")  # nocov
+      stop(.kSolverFailed)  # nocov
     }
     unname(unclass(sol)[, -1L, drop = FALSE])
   }

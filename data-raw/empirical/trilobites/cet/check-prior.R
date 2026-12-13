@@ -74,7 +74,7 @@ TriFbdUPrior <- function(u) FbdUPriorTri(u)
 # TreeLikelihood() reports a failed stiff solve as a plain error: only that
 # one is a zero likelihood; any other error stops
 SolverFailed <- function(e) {
-  if (!identical(conditionMessage(e), "ODE solver failed")) stop(e)
+  if (!identical(conditionMessage(e), EvoTempo:::.kSolverFailed)) stop(e)
   -Inf
 }
 

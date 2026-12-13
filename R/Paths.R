@@ -459,7 +459,7 @@
 # A failed stiff solve as an infeasible proposal; other errors pass unchanged
 .SolverInfeasible <- function(expr) {
   tryCatch(expr, error = function(e) {
-    if (identical(conditionMessage(e), "ODE solver failed")) {
+    if (identical(conditionMessage(e), .kSolverFailed)) {
       .Infeasible(conditionMessage(e))
     }
     stop(e)

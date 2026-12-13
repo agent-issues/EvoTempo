@@ -1,7 +1,6 @@
 # Convergence diagnostics and posterior summaries for the RevBayes baselines
-# (adapted from the penguin baseline's summarise.R, not yet merged; the same
-# script, before its rank-diagnostic additions, is hymenoptera/revbayes/summarise.R
-# in PR #79).
+# (adapted from ../../penguins/revbayes/summarise.R; the same script, before its
+# rank-diagnostic additions, is ../../hymenoptera/revbayes/summarise.R).
 #
 #   Rscript summarise.R <output dir> <prefix> <config> [burn-in fraction]
 #
@@ -18,7 +17,9 @@
 # estimator (spectral density at zero from an AR fit chosen by AIC); PSRF is
 # coda::gelman.diag()'s point estimate; HPD is the shortest interval holding
 # 95 % of the samples, as coda::HPDinterval().  check-diagnostics.R checks all
-# three against coda.
+# three against coda.  PSRF needs chains of equal length, so it uses the first
+# n post-burn-in samples of each chain, n = the shortest chain's count; the ESS,
+# the estimates and the HPDs use every post-burn-in sample.
 
 args <- commandArgs(trailingOnly = TRUE)
 outDir <- args[1]

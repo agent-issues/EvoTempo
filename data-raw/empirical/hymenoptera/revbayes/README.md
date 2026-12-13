@@ -243,14 +243,21 @@ the criteria below held. All files are in `summary/`:
   al.'s Table S1 values;
 - `clades_<config>.csv`;
 - `mcc_<config>.nex`, the maximum-clade-credibility trees. Node ages are in Ma, because the extant
-  tips are at 0. The `te-*` MCC trees need about 17 GB of memory: the first summary job was
-  killed, and the trees were made by a later job.
+  tips are at 0. Each is built from every post-burn-in tree of every chain: 33 775 (`te-shared`),
+  35 088 (`te-separate`) and 11 934 (`morph`) trees, as printed by `mcc.Rev` and equal to the
+  per-chain counts of the logged trees after 25 % burn-in. The first summary job was killed for
+  lack of memory; the committed trees come from the later jobs 19426790-19426792
+  (`hamilton-runs.md`, section 3), whose peak memory was 14.0 GB (`te-shared`), 17.0 GB
+  (`te-separate`) and 5.0 GB (`morph`).
 - `fossil-age-check.csv`.
 
 ### Convergence
 
-The criteria set at the start were all met: ASDSF < 0.05, PSRF < 1.05 and pooled AR ESS ≥ 200
-for every logged parameter.
+The criteria set before the runs (ASDSF < 0.05, PSRF < 1.05 and pooled AR ESS ≥ 200 for every
+logged parameter) hold in all three configurations. The stricter rank-normalised criteria of
+Vehtari et al. (rank R̂ < 1.01, bulk and tail ESS > 400) hold for `morph` only: in `te-shared` and
+`te-separate` the node ages and the clock rate fail them (second table below), so these two
+configurations do not meet that standard.
 
 | Config | ASDSF (max SDSF) | Lowest pooled ESS | Highest PSRF | Highest rank R̂ | Lowest bulk / tail ESS |
 |---|---|---|---|---|---|
@@ -270,8 +277,8 @@ for every logged parameter.
   post-burn-in samples of each chain. The AR ESS, the estimates and the HPDs use every
   post-burn-in sample.
 
-`morph` meets the stricter criteria as well as ours. The `te-*` configurations meet ours but not
-the stricter ones:
+The `te-*` quantities with the lowest rank-normalised diagnostics (all from
+`summary/convergence_<config>.csv`):
 
 | Config | Parameter | Pooled AR ESS | Min ESS per chain | PSRF | Rank R̂ | Bulk ESS | Tail ESS | MCSE of median / 2.5 % / 97.5 % (Myr) |
 |---|---|---|---|---|---|---|---|---|
@@ -291,9 +298,10 @@ In the `te-*` runs, the node ages and the clock rate mix slowly along the clock-
 and the chains use no tree-scaling move (see **RevBayes up-down move**). Each chain gives an
 ESS of only 20–60 for these quantities. Their estimates therefore rest on agreement among the 8
 chains, not on long single chains. The median ages carry a Monte Carlo error of about 2–3 Myr,
-and the HPD bounds 1.3–5.9 Myr. Read the age differences below with that in mind. The prior and
+and the 2.5 % and 97.5 % quantiles (close to the HPD bounds; `summarise.R` gives no MCSE for the
+HPD bounds themselves) 1.3–5.9 Myr. Read the age differences below with that in mind. The prior and
 posterior densities track the ages, with bulk ESS 274–517. All other parameters mix better: λ and
-μ have bulk ESS > 500, and the rest > 1800. Whether errors of 2–3 Myr are small enough for the CET comparator, or the `te-shared`
+μ have bulk ESS > 500, the `te-separate` morphology clock rate 446, and the rest > 1800. Whether errors of 2–3 Myr are small enough for the CET comparator, or the `te-shared`
 chains should be extended, is a maintainer decision (#81). In `morph`, the age medians have
 MCSE ≤ 1.0 Myr.
 
@@ -346,7 +354,8 @@ Zhang et al. 2016, Table 5 (MrBayes, IGR clock, total evidence), median (95 % HP
 - the HPD bounds differ by 3–12 Myr.
 
 These differences are of the size expected from the Monte Carlo error of our estimates (about
-2.4–2.9 Myr for the medians and up to 4 Myr for the HPD bounds, above) plus the difference in
+2.4–2.9 Myr for the medians and up to 4.0 Myr for the 2.5 % and 97.5 % quantiles of the root and
+crown ages, above) plus the difference in
 Mkv convention. Under MrBayes's convention, the ages would move about 3–4 Myr towards Zhang et
 al.'s (Difference 7). This agreement does not show that our UCLN clock gives the same answer as
 their IGR clock: the clock models were not compared directly.

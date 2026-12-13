@@ -72,6 +72,23 @@ Path PathFromR(SEXP x) {
   return p;
 }
 
+// A state from a grid with more bins than the model it is scored on would
+// read past the model's arrays
+void CheckBin(int k, int K) {
+  if (k < 1 || k > K) {
+    Rcpp::stop("Bin %d out of range for a model with K = %d bins", k, K);
+  }
+}
+
+Path PathFromR(SEXP x, int K) {
+  Path p = PathFromR(x);
+  if (p.k.size() != p.t.size() + 1) {
+    Rcpp::stop("A path needs one more bin than jump times");
+  }
+  for (int k : p.k) CheckBin(k, K);
+  return p;
+}
+
 // Jump time of a bridge: the root of F(tau) = sum_k cf_k J_k(tau) - target on
 // (0, remain), where J_k(tau) integrates exp(gaa u + lam_k (remain - u)) over
 // [0, tau], rd_k = gaa - lam_k, eLam_k = exp(lam_k remain), and
@@ -348,7 +365,7 @@ Path Forward(const FrozenSet& set, const Pieces& pc, const std::vector<double>& 
   if (static_cast<int>(beta.size()) != m + 1) {
     Rcpp::stop("Messages do not match the pieces of the branch");
   }
-  if (kTop < 1 || kTop > K) Rcpp::stop("Bin %d out of range", kTop);
+  CheckBin(kTop, K);
   std::vector<int> b(m + 1);
   b[0] = kTop;
   std::vector<double> w(K), row(K);
@@ -375,7 +392,7 @@ Path SampleBranch(const FrozenSet& set, const Pieces& pc, const Beta* betaIn,
   const int K = set.K, m = pc.Count();
   const std::vector<double> ex = PieceExp(set, pc);
   if (end <= 0) return Forward(set, pc, ex, *betaIn, kTop);
-  if (end > K) Rcpp::stop("Bin %d out of range", end);
+  CheckBin(end, K);
   Beta local(m + 1, std::vector<double>(K, 0.0));
   local[m][end - 1] = 1.0;
   Backward(set, pc, ex, local, end, nullptr);
@@ -412,6 +429,9 @@ Msg MsgFromR(List msg, int nAll, const FrozenSet& set) {
   out.logScale = as<double>(msg["logScale"]);
   if (msg.containsElementNamed("top")) {
     const NumericVector top = msg["top"];
+    if (top.size() != set.K) {
+      Rcpp::stop("Messages do not match the tree and the model");
+    }
     out.top.assign(top.begin(), top.end());
   }
   return out;
@@ -610,6 +630,8 @@ int Sample1Cpp(Rcpp::NumericVector w) {
 // [[Rcpp::export(name = ".BridgeCpp")]]
 List BridgeCpp(List set, int s, double span, int i, int j) {
   const FrozenSet fs(set);
+  CheckBin(i, fs.K);
+  CheckBin(j, fs.K);
   try {
     return PathToR(Bridge(fs, s - 1, span, i, j));
   } catch (const InfeasibleProposal& e) {
@@ -623,7 +645,11 @@ List SampleBranchCpp(List set, List pc, SEXP beta, int kTop, SEXP end) {
   const Pieces pieces = PiecesFromR(pc, fs);
   const int e = Rf_isNull(end) ? 0 : as<int>(end);
   Beta b;
-  if (!e) b = BetaFromR(beta, fs.K);
+  if (Rf_isNull(end)) {
+    b = BetaFromR(beta, fs.K);
+  } else {
+    CheckBin(e, fs.K);
+  }
   try {
     return PathToR(SampleBranch(fs, pieces, &b, kTop, e));
   } catch (const InfeasibleProposal& ex) {
@@ -710,7 +736,7 @@ List SampleCladeCpp(List tree, List set, List msg, List paths, IntegerVector bin
 // [[Rcpp::export(name = ".PathWeightCpp")]]
 double PathWeightCpp(List set, List pc, List path) {
   const FrozenSet fs(set);
-  return PathWeight(fs, PiecesFromR(pc), PathFromR(path));
+  return PathWeight(fs, PiecesFromR(pc), PathFromR(path, fs.K));
 }
 
 // [[Rcpp::export(name = ".LogWeightCpp")]]
@@ -721,7 +747,7 @@ double LogWeightCpp(List tree, List set, List paths, IntegerVector nodes) {
   for (int i = 0; i < nodes.size(); ++i) {
     const int v = nodes[i] - 1;
     if (v < 0 || v >= tr.nAll) Rcpp::stop("Node %d out of range", v + 1);
-    terms[i] = PathWeight(fs, MakePieces(tr, fs, v), PathFromR(paths[v]));
+    terms[i] = PathWeight(fs, MakePieces(tr, fs, v), PathFromR(paths[v], fs.K));
   }
   return LongSum(terms);
 }
@@ -735,11 +761,12 @@ double LogAugmentedCpp(List tree, List set, List paths, IntegerVector bin) {
     return -std::numeric_limits<double>::infinity();
   }
   const int nTip = tr.nTip;
+  if (bin.size() < tr.nAll + tr.origin) Rcpp::stop("Need one bin per node");
   std::vector<double> part;
   long double jumpSum = 0.0;
   bool anyJump = false;
   for (int v : tr.PathNodes()) {
-    const Path p = PathFromR(paths[v]);
+    const Path p = PathFromR(paths[v], fs.K);
     const int n = p.k.size();
     for (int i = 0; i < n; ++i) {
       const double hi = i == 0 ? tr.TopAge(v) : p.t[i - 1];
@@ -757,6 +784,7 @@ double LogAugmentedCpp(List tree, List set, List paths, IntegerVector bin) {
   const double pathPart = LongSum(part) + (anyJump ? static_cast<double>(jumpSum) : 0.0);
   std::vector<double> lamTerms, psiTerms, tipTerms;
   for (int v : tr.postorder) {
+    CheckBin(bin[v], fs.K);
     const int b = bin[v] - 1;
     if (tr.sampled[v - nTip]) {
       psiTerms.push_back(std::log(fs.psi[b] * (1 - fs.removal)));
@@ -766,9 +794,12 @@ double LogAugmentedCpp(List tree, List set, List paths, IntegerVector bin) {
   }
   for (int i = 0; i < nTip; ++i) {
     if (tr.tipType[i] == EvoTempo::kAncestor) continue;
+    CheckBin(bin[i], fs.K);
     tipTerms.push_back(std::log(fs.TipValue(tr.tipType[i], tr.age[i], bin[i] - 1)));
   }
-  const int rootBin = bin[tr.origin ? tr.nAll : tr.root] - 1;  // start bin
+  const int startBin = bin[tr.origin ? tr.nAll : tr.root];
+  CheckBin(startBin, fs.K);
+  const int rootBin = startBin - 1;
   double condition;
   if (fs.joint) {
     const double sv = fs.survive[rootBin];
@@ -793,7 +824,7 @@ NumericVector CharacterLengthsCpp(List tree, NumericVector x, List paths,
   NumericVector out(tr.nAll);
   std::vector<double> terms;
   for (int v : tr.PathNodes()) {
-    const Path p = PathFromR(paths[v]);
+    const Path p = PathFromR(paths[v], x.size());
     const int n = p.k.size();
     terms.assign(n, 0.0);
     for (int i = 0; i < n; ++i) {

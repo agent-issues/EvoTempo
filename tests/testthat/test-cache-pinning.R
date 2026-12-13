@@ -94,3 +94,33 @@ test_that("Cache survives fnpr, saJump, originAge, SA tips, Gamma rates and upda
     moves = c(node = 1, tip = 1, branch = 1, shift = 1, nodeAge = 2),
     updateParameters = FALSE, minAcceptance = 0)$samples))
 })
+
+# After an accepted tree move st$set is that of the old node ages, so
+# .CacheCheck() also compares st$augLL with its value on a rebuilt set.
+# A set stale in a parameter is a regression of that kind which the same-set
+# comparison cannot see: lambda off by 1e-3 moves augLL by 3.8e-3 nats here.
+test_that(".CacheCheck() compares a stale set with one rebuilt for the tree", {
+  withr::local_envvar(EVOTEMPO_CACHE_CHECK = "1")
+  phy <- structure(list(edge = rbind(c(4, 5), c(5, 1), c(5, 2), c(4, 3)),
+                        edge.length = c(1, 2, 2, 3),
+                        tip.label = c("a", "b", "c"), Nnode = 2),
+                   class = "phylo")
+  model <- DCETModel(nBin = 11, zRange = c(-2, 2), beta = 1, gamma = 1)
+  par <- list(lambda = 0.5, mu = 0.2, psi = 0.1, theta = 0.1, s = 1, rate = 0.5)
+  tree <- .ForModel(TempoTree(phy), model)
+  paths <- lapply(1:5, function(v) if (v != 4) list(t = numeric(0), k = 6L))
+  St <- function(tr, p) {
+    set <- .AddSlices(tr, .Precompute(tr, p, model), 5)
+    list(tree = tree, par = par, set = set, paths = paths, bin = rep(6L, 5),
+         augLL = .LogAugmented(tree, set, paths, rep(6L, 5)))
+  }
+  moved <- tree
+  moved$age[[5]] <- moved$age[[5]] - 0.5
+  expect_false(.SameSet(St(moved, par)$set, tree, par))
+  expect_null(.CacheCheck(St(moved, par), model, NULL, 2L, FALSE))
+  near <- replace(par, "lambda", par$lambda * (1 + 1e-4))
+  expect_null(.CacheCheck(St(tree, near), model, NULL, 2L, FALSE))
+  off <- replace(par, "lambda", par$lambda * (1 + 1e-3))
+  expect_error(.CacheCheck(St(tree, off), model, NULL, 2L, FALSE),
+               "rebuilt set")
+})

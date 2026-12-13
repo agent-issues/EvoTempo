@@ -70,12 +70,22 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
   step * exp(rate - target)
 }
 
-# Round-3 item 0c: cache pinning. When EVOTEMPO_CACHE_CHECK=1, assert before
-# every move and at the end of every iteration that st$augLL and st$charLL
-# agree with a fresh recomputation to machine precision, that the upward pass
-# kept in st$msg, if any, is that of the current tree and frozen model, and
-# that the frozen model has all its slices.  Fast no-op when disabled.
+# Cache pinning. When EVOTEMPO_CACHE_CHECK=1, assert before every move and at
+# the end of every iteration that st$augLL and st$charLL agree with a fresh
+# recomputation to machine precision, that the upward pass kept in st$msg, if
+# any, is that of the current tree and frozen model, and that the frozen model
+# has all its slices.  After an accepted tree move st$set is that of the old
+# node ages (see .TreeMove()), so st$augLL is also compared with its value on a
+# set rebuilt for the current tree, to .kStaleSetTolerance.  Fast no-op when
+# disabled.
 .CacheCheckOn <- function() identical(Sys.getenv("EVOTEMPO_CACHE_CHECK"), "1")
+# Largest |st$augLL - augLL on a rebuilt set| that .CacheCheck() accepts:
+# absolute (nats) plus relative to |augLL|.  The stale-set error is the
+# interpolation error of E and G at ages off the set's grid: at most 1.5e-5
+# over 32538 accepted tree moves of K = 51 production chains, and about 1e-10
+# of |augLL| on large trees with paths in the fastest bins.  An error that
+# could change acceptance decisions is far larger.
+.kStaleSetTolerance <- c(absolute = 1e-3, relative = 1e-8)
 # `heat`: the power on the character likelihood of the level that `st` is
 # at (MC3); st$charLL holds the powered value
 .CacheCheck <- function(st, model, characters, nState, gammaRates, heat = 1) {
@@ -85,6 +95,18 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
   if (!isTRUE(all.equal(freshAug, st[["augLL"]], tolerance = 1e-12))) {
     stop(sprintf(".CacheCheck: st$augLL=%.17g fresh=%.17g (diff=%.3g)",
                  st[["augLL"]], freshAug, freshAug - st[["augLL"]]))
+  }
+  if (!.SameSet(st[["set"]], st[["tree"]], st[["par"]])) {
+    rebuilt <- .Precompute(st[["tree"]], st[["par"]], model)
+    rebuiltAug <- .LogAugmented(st[["tree"]], rebuilt, st[["paths"]],
+                                st[["bin"]])
+    tol <- sum(.kStaleSetTolerance * c(1, abs(st[["augLL"]])))
+    if (!isTRUE(abs(rebuiltAug - st[["augLL"]]) <= tol)) {
+      stop(sprintf(
+        ".CacheCheck: st$augLL=%.17g, rebuilt set=%.17g (diff=%.3g)",
+        st[["augLL"]], rebuiltAug, rebuiltAug - st[["augLL"]]
+      ))
+    }
   }
   if (!is.null(characters)) {
     lengths <- .CharacterLengths(st[["tree"]], st[["set"]][["grid"]][["x"]],
@@ -1035,7 +1057,13 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   list(state = st, accepted = accepted)
 }
 
-# One tree move, accepted on the exact target
+# One tree move, accepted on the exact target.  Both sides of the ratio are
+# evaluated on st$set, and an accepted move keeps it: the E grid of that set
+# has the ages at which it was built among its points, so E and G at the new
+# ages are interpolated, and the stored augLL differs from its value on a
+# rebuilt set by that error (see .kStaleSetTolerance) until a later move
+# rebuilds the set.  .AgeMove() must rebuild, as the start age bounds the
+# slices.
 .TreeMove <- function(move, st, CharLL) {
   tree <- st[["tree"]]
   set <- st[["set"]]

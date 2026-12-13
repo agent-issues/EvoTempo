@@ -1,5 +1,7 @@
 # EvoTempo 0.0.0.9000
 
+- The C++ kernels that take a stored state (`.LogAugmented()`, `.CharacterLengths()`, the path weights, bridge densities and bridge draws) and the R `.LogAugmented()` and `.CharacterLengths()` stop with "Bin k out of range for a model with K = n bins" when a bin of the state lies outside the model's grid (and on a path whose bins do not match its jump times), instead of reading past its arrays (a K = 51 state scored on a K = 26 model segfaulted, [#140](https://github.com/agent-issues/EvoTempo/issues/140)).
+- The cache self-check (`EVOTEMPO_CACHE_CHECK=1`) also compares the stored augmented density with its value on a frozen model rebuilt for the current tree, to 1e-3 nats plus 1e-8 of its size; after an accepted tree move the stored value rests on the model of the old node ages, which differs by the interpolation error of E (at most 1.5e-5 nats measured, [#135](https://github.com/agent-issues/EvoTempo/issues/135)).
 - Metropolis-coupled chains keep the cached augmented density current: heated levels drawn at the start recompute it for their new paths, and the cache self-check (`EVOTEMPO_CACHE_CHECK=1`) compares each level's character likelihood at that level's heat.
 - `TempoMCMC()` runs Metropolis-coupled chains with `nChain > 1`: heated
   levels power the character likelihood, adjacent levels swap every

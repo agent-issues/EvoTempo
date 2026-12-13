@@ -22,6 +22,10 @@ double LongSum(const std::vector<double>& x);
 double RMax(const std::vector<double>& x);
 Rcpp::List PathToR(const Path& p);
 Path PathFromR(SEXP x);
+// Stops unless k (one-based) is one of the K bins of the model
+void CheckBin(int k, int K);
+// Path from R, its bins checked against K
+Path PathFromR(SEXP x, int K);
 Pieces MakePieces(const TreeView& tr, const FrozenSet& set, int v);
 Pieces PiecesFromR(SEXP x);
 // Pieces from R, checked against the slices of `set`

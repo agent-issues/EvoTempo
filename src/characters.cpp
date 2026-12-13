@@ -933,8 +933,12 @@ SEXP MkCharsSetLogLikCpp(SEXP handle, IntegerVector parent, NumericVector length
     const bool bothNegInf = (ll == R_NegInf && fresh == R_NegInf);
     if (!bothNegInf && ll != fresh) {
       // # nocov start
-      // Tripwire for a cache defect; the cached and fresh paths agree in the
-      // EVOTEMPO_MK_CACHE_CHECK tests, so this is not reached.
+      // Tripwire for a defect in the incremental update: the cached value must
+      // equal, bit for bit, a one-shot evaluation of the same tree, lengths
+      // and rates (s.last, s.lastRates).  It cannot see an error that both
+      // share: in what s.last holds, in the partitions or in the kernels.  Only
+      // a defect reaches it; .MkCacheCpp(corrupt = TRUE) alters the matrix
+      // cache, not these handles, so no test does.
       ++nCheckFailures;
       stop("cached MkCharacters likelihood differs from a fresh evaluation: "
            "cached=%.17g fresh=%.17g", ll, fresh);

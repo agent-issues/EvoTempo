@@ -620,6 +620,7 @@ GammaRates <- function(alpha, nCat = 4L) {
   out <- numeric(tree[["nTip"]] + tree[["nNode"]])
   for (v in .PathNodes(tree)) {
     int <- .Intervals(paths[[v]], .TopAge(tree, v), age[[v]])
+    .CheckBins(int[["bin"]], length(x))
     out[v] <- rate * sum(exp(gamma * x[int[["bin"]]]) * (int[["hi"]] - int[["lo"]]))
   }
   out

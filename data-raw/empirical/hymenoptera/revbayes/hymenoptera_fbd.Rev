@@ -229,7 +229,8 @@ for (i in 1:n_morph) {
   if (morph_ordered[i]) {
     # adjacent-state changes only, equal rates, rescaled to mean rate 1.  NB:
     # despite its name, fnOrderedRateMatrix's maxState is the NUMBER of states
-    # (RevBayes 1.4.1 builds RateMatrix_FreeK(maxState)).
+    # (both v1.4.1 and a2a8e2db build RateMatrix_FreeK(maxState);
+    # OrderedRateMatrixFunction.cpp, line 21).
     q_morph[i] <- fnOrderedRateMatrix(maxState = k)
   } else {
     q_morph[i] <- fnJC(k)

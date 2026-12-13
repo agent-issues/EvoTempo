@@ -243,14 +243,24 @@ the criteria below held. All files are in `summary/`:
   al.'s Table S1 values;
 - `clades_<config>.csv`;
 - `mcc_<config>.nex`, the maximum-clade-credibility trees. Node ages are in Ma, because the extant
-  tips are at 0. The `te-*` MCC trees need about 17 GB of memory: the first summary job was
-  killed, and the trees were made by a later job.
+  tips are at 0. Each is built from every post-burn-in tree of every chain: 33 775 (`te-shared`),
+  35 088 (`te-separate`) and 11 934 (`morph`) trees, as printed by `mcc.Rev`. Each count is the
+  sum over that configuration's chains of the logged trees left after 25 % burn-in. The first summary job was killed for
+  lack of memory; the committed trees come from the later jobs 19426790-19426792
+  (`hamilton-runs.md`, section 3), whose peak resident memory (`/usr/bin/time -v`) was
+  14 006 932, 17 003 584 and 4 968 636 KiB: 14.3 GB (`te-shared`), 17.4 GB (`te-separate`) and
+  5.1 GB (`morph`).
 - `fossil-age-check.csv`.
 
 ### Convergence
 
-The criteria set at the start were all met: ASDSF < 0.05, PSRF < 1.05 and pooled AR ESS ≥ 200
-for every logged parameter.
+The criteria set at the start (ASDSF < 0.05, PSRF < 1.05 and pooled AR ESS ≥ 200 for every
+logged parameter) hold in all three configurations. The stricter rank-normalised criteria of
+Vehtari et al. (rank R̂ < 1.01, bulk and tail ESS > 400) hold for `morph` only. In `te-shared` and
+`te-separate` they fail for the node ages, the clock rates, the prior and posterior densities, and
+λ and μ: rank R̂ 1.010–1.038, bulk ESS down to 182 and, in `te-separate`, tail ESS down to 384
+(the DNA clock rate and crown age; `summary/convergence_<config>.csv`, all listed in the second
+table below). These two configurations do not meet that standard.
 
 | Config | ASDSF (max SDSF) | Lowest pooled ESS | Highest PSRF | Highest rank R̂ | Lowest bulk / tail ESS |
 |---|---|---|---|---|---|
@@ -270,8 +280,8 @@ for every logged parameter.
   post-burn-in samples of each chain. The AR ESS, the estimates and the HPDs use every
   post-burn-in sample.
 
-`morph` meets the stricter criteria as well as ours. The `te-*` configurations meet ours but not
-the stricter ones:
+Every `te-*` quantity that fails the rank-normalised criteria (from
+`summary/convergence_<config>.csv`; `root_time` duplicates root age):
 
 | Config | Parameter | Pooled AR ESS | Min ESS per chain | PSRF | Rank R̂ | Bulk ESS | Tail ESS | MCSE of median / 2.5 % / 97.5 % (Myr) |
 |---|---|---|---|---|---|---|---|---|
@@ -280,21 +290,31 @@ the stricter ones:
 | `te-shared` | crown Hymenoptera age | 250 | 20 | 1.030 | 1.036 | 191 | 501 | 2.4 / 1.6 / 4.0 |
 | `te-shared` | Hymenoptera total-group age | 277 | 23 | 1.030 | 1.035 | 193 | 516 | 2.4 / 1.5 / 4.1 |
 | `te-shared` | clock rate | 359 | 28 | 1.019 | 1.026 | 240 | 686 | – |
+| `te-shared` | Prior | 362 | 27 | 1.018 | 1.023 | 274 | 854 | – |
+| `te-shared` | Posterior | 665 | 58 | 1.010 | 1.014 | 413 | 1516 | – |
+| `te-shared` | λ | 1033 | 66 | 1.009 | 1.013 | 538 | 1869 | – |
+| `te-shared` | μ | 1034 | 66 | 1.009 | 1.013 | 539 | 1869 | – |
 | `te-separate` | root age | 392 | 33 | 1.012 | 1.029 | 241 | 563 | 2.3 / 1.4 / 5.6 |
 | `te-separate` | Holometabola age | 378 | 32 | 1.013 | 1.031 | 212 | 471 | 2.1 / 1.3 / 5.9 |
 | `te-separate` | crown Hymenoptera age | 289 | 21 | 1.017 | 1.038 | 182 | 385 | 1.8 / 1.3 / 5.6 |
 | `te-separate` | Hymenoptera total-group age | 308 | 24 | 1.016 | 1.036 | 188 | 408 | 1.8 / 1.3 / 5.3 |
 | `te-separate` | DNA clock rate | 457 | 38 | 1.011 | 1.027 | 250 | 384 | – |
 | `te-separate` | morphology clock rate | 842 | 59 | 1.007 | 1.016 | 446 | 938 | – |
+| `te-separate` | Prior | 590 | 37 | 1.008 | 1.017 | 354 | 751 | – |
+| `te-separate` | Posterior | 990 | 71 | 1.003 | 1.011 | 517 | 1370 | – |
+| `te-separate` | λ | 1355 | 128 | 1.004 | 1.010 | 662 | 1593 | – |
+| `te-separate` | μ | 1357 | 128 | 1.004 | 1.010 | 663 | 1593 | – |
 
-In the `te-*` runs, the node ages and the clock rate mix slowly along the clock-rate–age ridge,
+In the `te-*` runs, the node ages and the clock rates mix slowly along the clock-rate–age ridge,
 and the chains use no tree-scaling move (see **RevBayes up-down move**). Each chain gives an
 ESS of only 20–60 for these quantities. Their estimates therefore rest on agreement among the 8
-chains, not on long single chains. The median ages carry a Monte Carlo error of about 2–3 Myr,
-and the HPD bounds 1.3–5.9 Myr. Read the age differences below with that in mind. The prior and
-posterior densities track the ages, with bulk ESS 274–517. All other parameters mix better: λ and
-μ have bulk ESS > 500, and the rest > 1800. Whether errors of 2–3 Myr are small enough for the CET comparator, or the `te-shared`
-chains should be extended, is a maintainer decision (#81). In `morph`, the age medians have
+chains, not on long single chains. The median ages carry a Monte Carlo error of 2.4–2.9 Myr in
+`te-shared` and 1.8–2.3 Myr in `te-separate`, and the 2.5 % and 97.5 % quantiles 1.3–5.9 Myr
+(`summarise.R` gives no MCSE for the HPD bounds). Read the age differences below with that in
+mind. The prior and posterior densities track the ages (bulk ESS 274–517), and λ and μ also fail
+the rank criteria (bulk ESS 538–663, rank R̂ 1.010–1.013). Every other parameter passes, with
+bulk ESS > 1800. Whether errors of 2–3 Myr are small enough for the CET comparator, or the
+`te-shared` chains should be extended, is a maintainer decision (#81). In `morph`, the age medians have
 MCSE ≤ 1.0 Myr.
 
 ### Estimates
@@ -346,7 +366,8 @@ Zhang et al. 2016, Table 5 (MrBayes, IGR clock, total evidence), median (95 % HP
 - the HPD bounds differ by 3–12 Myr.
 
 These differences are of the size expected from the Monte Carlo error of our estimates (about
-2.4–2.9 Myr for the medians and up to 4 Myr for the HPD bounds, above) plus the difference in
+2.4–2.9 Myr for the medians and up to 4.0 Myr for the 2.5 % and 97.5 % quantiles of the root and
+crown ages, above) plus the difference in
 Mkv convention. Under MrBayes's convention, the ages would move about 3–4 Myr towards Zhang et
 al.'s (Difference 7). This agreement does not show that our UCLN clock gives the same answer as
 their IGR clock: the clock models were not compared directly.

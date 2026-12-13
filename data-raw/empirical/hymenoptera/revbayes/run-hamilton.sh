@@ -11,6 +11,7 @@
 #   RESUME=true  continue this chain from output/hymenoptera_<CONFIG>_run<REP>.ckp,
 #                appending to its output files
 #   CKP_EVERY    iterations between checkpoints (default 500)
+# Writes the build's `rb --version` to out/rb_version_<config>_<rep>[_resume<t>].txt.
 # Run from a copy of this directory under /nobackup.  RB defaults to the
 # pinned RevBayes development build a2a8e2db (gcc/14.2 + boost/1.88.0; see
 # README for why not v1.4.1); the cluster's revbayes/1.2.5 module is not used.
@@ -63,5 +64,6 @@ source("hymenoptera_fbd.Rev")
 q()
 EOF
 suffix=""; [ "$RESUME" = true ] && suffix="_resume$(date +%s)"
+"$RB" --version > out/rb_version_${CONFIG}_${REP}${suffix}.txt 2>&1
 /usr/bin/time -v "$RB" "$driver" > out/screen_${CONFIG}_${REP}${suffix}.txt 2> out/time_${CONFIG}_${REP}${suffix}.txt
 echo "rb exit status $?"

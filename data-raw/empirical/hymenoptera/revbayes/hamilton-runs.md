@@ -5,8 +5,12 @@ This file records the commands that produced the chains reported in `README.md`.
 an exported `RB`, a per-chain `START_FROM` and manual cancellation. An exact rerun is not
 possible:
 - the `START_FROM` directories (the v1.4.1 chains) have been deleted;
-- each resume reseeds the random number generator with the same `seed(rep * 7919 + 211)`,
-  because RevBayes checkpoints do not store its state;
+- each resume reseeds the random number generator with the same `seed(rep * 7919 + 211)`
+  (`hymenoptera_fbd.Rev`, line 36), because RevBayes checkpoints do not store its state: at
+  `a2a8e2db`, the checkpoint code in `src/core/analysis/mcmc/MonteCarloSampler.cpp` and
+  `Mcmc.cpp` never refers to the random number generator. No log has a
+  repeated iteration or a repeated row (all 22 `.log` files checked on Hamilton, 13 December
+  2026);
 - the segment boundaries were set by Slurm time limits.
 
 `W=/nobackup/pjjg18/evotempo-baselines-rb141`; `H=$W/src-hym/data-raw/empirical/hymenoptera/revbayes`
@@ -103,13 +107,17 @@ Segments and stopping:
 ## 3. Summaries
 
 ```bash
-# copy of this directory with data/; one job per configuration (MCC needs memory)
+# copy of this directory with data/; one job per configuration (MCC needs memory),
+# each submitted as a wrapper sum_<config>.sh (sbatch -J evotempo-hyme-summary-v2-<config>,
+# --mem as below) that runs the line below under /usr/bin/time -v > summary-<config>.out
 cd $W/summary-v2-hymenoptera
 export RB=/nobackup/pjjg18/revbayes-dev-a2a8e2db/projects/cmake/build/rb
 CONFIGS=te-shared   bash summarise-hamilton.sh $W/runs-dev/hymenoptera 0.25   # sbatch --mem=96G
 CONFIGS=te-separate bash summarise-hamilton.sh $W/runs-dev/hymenoptera 0.25   # sbatch --mem=96G
 CONFIGS=morph       bash summarise-hamilton.sh $W/runs-dev/hymenoptera 0.25   # sbatch --mem=32G
-# fossil ages in every logged tree (8 cores)
+# jobs 19426790 (te-shared), 19426791 (te-separate), 19426792 (morph); peak memory
+# (/usr/bin/time -v maximum RSS) 14 006 932, 17 003 584 and 4 968 636 KiB (14.3, 17.4, 5.1 GB)
+# fossil ages in every logged tree (8 cores; wrapper fossilcheck.sh, job 19426793)
 ls $W/runs-dev/hymenoptera/*_run*/output/hymenoptera_*_run?.trees | xargs -P 8 -I{} \
   sh -c 'Rscript check-fossil-ages.R data/taxa.tsv fossilcheck/$(basename {} .trees).csv {}'
 ```

@@ -16,8 +16,8 @@
 #
 # Run from this directory: Rscript prepare-data.R
 
-# Shared NEXUS helpers (identical copies in hymenoptera/revbayes/prepare-data.R,
-# PR #79, and here)
+# Shared NEXUS helpers (ReadMatrix, ReadCharsets, WriteNexus and ColumnStates
+# are identical copies of those in ../../hymenoptera/revbayes/prepare-data.R)
 ReadMatrix <- function(file) {
   lines <- readLines(file, warn = FALSE)
   start <- grep("^\\s*MATRIX\\s*$", lines, ignore.case = TRUE)[1]

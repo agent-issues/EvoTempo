@@ -78,8 +78,9 @@ and is an ordinary ψ-sample.
    character: 107 in all. Ours hold 79, 13, 5, 2, 1, 1, 2 and 1, plus the same two ordered
    characters: 106. Character 17 accounts for the 2-state difference. Character 11 ("Shape of
    laterally confined S2") accounts for the other: its observed states are 0–2, so it has K = 3
-   here, but it sits in BEAST 1.8's 4-state partition. It is the only match for that partition's
-   third column (state patterns agree on all 68 taxa scored in both).
+   here, but it sits in BEAST 1.8's 4-state partition: it is identical, in all 107 cells, to the third
+   character column of `discrete_4state_unordered_alignment` (`UCLN…xml`, line 1476), and it is
+   the only character in the matrix that is.
 
    Polymorphisms are scored differently. The matrix has 84 polymorphic cells. BEAST scores them as
    missing (`useAmbiguities="false"`); RevBayes treats them as ambiguous among the listed states.
@@ -93,9 +94,8 @@ and is an ordinary ψ-sample.
      development build);
    - `mvTreeScale` was tested only on a tree without sampled ancestors.
 
-   The checks are in the Hymenoptera baseline, PR #79
-   (https://github.com/agent-issues/EvoTempo/pull/79): `data-raw/empirical/hymenoptera/revbayes/README.md`,
-   section **RevBayes up-down move**, and `sa-scale-check.Rev`. That PR is to be merged first.
+   The checks are in the Hymenoptera baseline: `../../hymenoptera/revbayes/README.md`, section
+   **RevBayes up-down move**, and `../../hymenoptera/revbayes/sa-scale-check.Rev`.
    Here, node ages move by `mvNodeTimeSlideUniform` and `mvRootTimeSlideUniform`; topology by
    `mvFNPR`, `mvNarrow` and `mvCollapseExpandFossilBranch`. There is no Metropolis coupling.
 5. **UCLN CV prior.** Our Exponential(mean 1/3) prior is on the CV of the lognormal branch-rate
@@ -174,6 +174,9 @@ chain keeps 2919 samples. All files are in
 ### Convergence
 
 The criteria were met: ASDSF < 0.05, PSRF < 1.05 and pooled ESS ≥ 200 for every logged parameter.
+PSRF needs chains of equal length, so it uses the first 2919 post-burn-in samples of each chain
+(the shortest chain's count); the ESS, the estimates and the HPDs use every post-burn-in sample.
+The rank-normalised diagnostics of the Hymenoptera baseline were not computed here.
 
 | Quantity | min ESS per chain | pooled ESS | PSRF |
 |---|---|---|---|
@@ -211,9 +214,10 @@ xingrenensis* (0.23).
 
 **Root age.** `root_age` is the age of the root node. In an origin-conditioned tree,
 `mvCollapseExpandFossilBranch` can make a fossil whose parent is the root into a sampled ancestor
-at the root. The root's age then equals that fossil's age and is not a split. This cannot have
-happened in these chains: the 95 % HPD of `root_age` starts at 524.5 Ma, older than the oldest
-tip (519.0 Ma).
+at the root. The root's age then equals that fossil's age and is not a split. This did not
+happen in these chains: the 95 % HPD of `root_age` starts at 524.5 Ma, and the youngest
+`root_age` in any logged sample of the six chains, burn-in included, is 522.24 Ma (`morph_run5`;
+read from the logs on Hamilton), both older than the oldest tip (519.0 Ma).
 
 **The birth–death rates are set by the prior.** The posterior turnover (median 0.992) equals its
 data-free value: 0.9917 in the oracle's development-build run at this window offset. The posterior

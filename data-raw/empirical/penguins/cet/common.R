@@ -668,9 +668,13 @@ CrossProblems <- function(ch, cross, tol = NULL, tolChar = tol) {
 # stepping-stone; CET_BF_ALLOW_INCOMPLETE lets it use a chain that is not
 # complete.  Each named chain must be expected.  Returns the labels left out,
 # with attribute "incomplete" (the incomplete chains used on request).
+# With `ladderSoft`, an absent or incomplete chain at a power other than 1 does
+# not stop the check: the bridges do not use it, so its cell's ladder is left
+# for the caller to skip.  Those labels are the attribute "ladderBlocked" (#96).
 CheckChainSet <- function(root, found, mkv = .cet$mkv,
                           allow = strsplit(Sys.getenv("CET_BF_ALLOW_MISSING"), ",")[[1]],
-                          allowIncomplete = strsplit(Sys.getenv("CET_BF_ALLOW_INCOMPLETE"), ",")[[1]]) {
+                          allowIncomplete = strsplit(Sys.getenv("CET_BF_ALLOW_INCOMPLETE"), ",")[[1]],
+                          ladderSoft = FALSE) {
   allow <- trimws(allow[nzchar(trimws(allow))])
   allowIncomplete <- trimws(allowIncomplete[nzchar(trimws(allowIncomplete))])
   expected <- ExpectedChains(root, mkv)
@@ -692,6 +696,14 @@ CheckChainSet <- function(root, found, mkv = .cet$mkv,
   # Completeness matters for every chain that will be used (not for one left out)
   incomplete <- setdiff(found$label[fKey %in% eKey & !vapply(found$dir, ChainComplete, TRUE)], leftOut)
   badAllow <- setdiff(c(allow, allowIncomplete), expected$label)
+  ladderBlocked <- character()
+  if (ladderSoft) {
+    isLadder <- function(labels) expected$power[match(labels, expected$label)] != 1
+    ladderBlocked <- c(setdiff(absent[isLadder(absent)], allow),
+                       setdiff(incomplete[isLadder(incomplete)], allowIncomplete))
+    absent <- absent[!absent %in% ladderBlocked]
+    incomplete <- setdiff(incomplete, ladderBlocked)
+  }
   cat(sprintf(paste("Expected chains (mkv %s): %d (%s); found %d; missing %d; not complete %d;",
                     "not in the launch record %d\n"),
               mkv, nrow(expected), attr(expected, "source"), nrow(found), length(missing),
@@ -719,7 +731,7 @@ CheckChainSet <- function(root, found, mkv = .cet$mkv,
     cat(sprintf("Used although not complete (CET_BF_ALLOW_INCOMPLETE): %s\n",
                 paste(usedIncomplete, collapse = ", ")))
   }
-  structure(leftOut, incomplete = usedIncomplete)
+  structure(leftOut, incomplete = usedIncomplete, ladderBlocked = ladderBlocked)
 }
 # chains-used.csv (R103-12): every chain of the CET_MKV variant combine found
 # or expected, with its role in the outputs beside it
@@ -741,9 +753,12 @@ ChainsUsed <- function(chAll, leftOut, cross, mkv = .cet$mkv) {
   x
 }
 
+# The tempo grid of the target.  run-chain.R reads it from the environment;
+# eval sets .cet$nBin and .cet$zMax from the chain's checkpoint (EvalGrid()),
+# so that it scores states on the grid they were drawn on (#76, #140)
 CetModel <- function(beta, gamma,
-                     nBin = as.integer(Sys.getenv("CET_NBIN", "26")),
-                     zMax = as.numeric(Sys.getenv("CET_ZMAX", "5"))) {
+                     nBin = if (is.null(.cet$nBin)) as.integer(Sys.getenv("CET_NBIN", "26")) else .cet$nBin,
+                     zMax = if (is.null(.cet$zMax)) as.numeric(Sys.getenv("CET_ZMAX", "5")) else .cet$zMax) {
   DCETModel(nBin = nBin, zRange = c(-zMax, zMax), beta = beta, gamma = gamma,
             rho = 1, condition = "extant", start = "origin")
 }
@@ -848,6 +863,112 @@ CetMoves <- function(tt, characters, model,
     originAge = 1,
     # fnpr (#110): only when CET_FNPR > 0, 0.15 of the bifurcations per unit
     if (fnpr > 0) c(fnpr = ceiling(fnpr * 0.15 * nBif)))
+}
+
+# Default RNG seed of a chain (run-chain.R; CET_SEED overrides).  The four
+# production cells at power 1 and the default Mkv variant keep 1000 * cell + rep,
+# so that their chains stay reproducible.  Every other chain, which used to
+# share a seed with other chains of the same replicate (every stone of a power
+# ladder, every rung), gets a seed derived from its full label (cell, Mkv
+# variant, power, replicate), at least 1e6 so that it cannot meet a production
+# seed (#93).
+DefaultSeed <- function(cell, rep, label, production) {
+  if (production) return(1000 * cell + rep)
+  h <- 0
+  for (code in utf8ToInt(label)) h <- (h * 31 + code) %% 2000000011
+  1e6 + h
+}
+
+# Number of tempo bins and half-range of the grid that a checkpoint's chain ran
+# on: the fields run-chain.R records, and for an older checkpoint the number of
+# bins of the stored state's grid (its zMax is then unknown, NA).  NA, NA for a
+# checkpoint with neither.
+CheckpointGrid <- function(ckp) {
+  nBin <- ckp[["nBin"]]
+  if (is.null(nBin)) nBin <- length(ckp[["captured"]][["st"]][["set"]][["grid"]][["x"]])
+  if (!length(nBin) || nBin == 0L) nBin <- NA_integer_
+  list(nBin = as.integer(nBin), zMax = if (is.null(ckp[["zMax"]])) NA_real_ else ckp[["zMax"]],
+       recorded = !is.null(ckp[["nBin"]]))
+}
+# Grids of the chains in `ch` (rows of Chains()), for combine (#76, review F1):
+# what eval recorded in the chain's cross.csv (evalNBin, evalZMax), or, for a
+# cross.csv written before that record, what the chain's checkpoint gives
+# (CheckpointGrid(); zMax is NA when the checkpoint predates its record).  One
+# grid is required across the chains: the bridge compares log densities, which
+# are not comparable between tempo grids.  Returns problem lines (naming the
+# chains) and `notes` on grids taken from checkpoints.
+GridProblems <- function(ch, cross) {
+  grid <- lapply(seq_along(cross), function(i) {
+    x <- cross[[i]]
+    if (all(c("evalNBin", "evalZMax") %in% names(x))) {
+      return(list(nBin = as.integer(x$evalNBin[1]), zMax = as.numeric(x$evalZMax[1]), from = "cross.csv"))
+    }
+    f <- file.path(ch$dir[ch$label == names(cross)[i]], "checkpoint.rds")
+    g <- if (file.exists(f)) CheckpointGrid(readRDS(f)) else list(nBin = NA_integer_, zMax = NA_real_)
+    c(g[c("nBin", "zMax")], from = "checkpoint")
+  })
+  names(grid) <- names(cross)
+  nBin <- vapply(grid, function(g) g$nBin, 0L)
+  zMax <- vapply(grid, function(g) g$zMax, 0)
+  problems <- character()
+  if (anyNA(nBin)) {
+    problems <- c(problems, sprintf("no tempo grid can be established for %s (cross.csv records none and the checkpoint is missing or holds no state)",
+                                    paste(names(grid)[is.na(nBin)], collapse = ", ")))
+  }
+  ByValue <- function(v) paste(vapply(split(names(v), v), paste, "", collapse = ", "),
+                               "at", names(split(names(v), v)), collapse = "; ")
+  if (length(unique(nBin[!is.na(nBin)])) > 1L) {
+    problems <- c(problems, paste("the chains do not share one tempo grid: bins",
+                                  ByValue(stats::setNames(nBin, names(grid))[!is.na(nBin)])))
+  }
+  if (length(unique(zMax[!is.na(zMax)])) > 1L) {
+    problems <- c(problems, paste("the chains do not share one tempo grid: zMax",
+                                  ByValue(stats::setNames(zMax, names(grid))[!is.na(zMax)])))
+  }
+  fromCkp <- names(grid)[vapply(grid, function(g) g$from == "checkpoint", TRUE)]
+  list(problems = problems,
+       notes = if (length(fromCkp)) sprintf("grid taken from the checkpoint (cross.csv predates its record): %s",
+                                            paste(fromCkp, collapse = ", ")))
+}
+# Grid for eval: the chain's own.  CET_NBIN / CET_ZMAX, if set, must agree with
+# the checkpoint (a conflict stops); the number of bins is required, and the
+# half-range is the environment's (default 5) when the checkpoint predates
+# its record (`unverified` says so; #76, #140).
+EvalGrid <- function(ckp, ckpFile) {
+  g <- CheckpointGrid(ckp)
+  if (is.na(g$nBin)) {
+    stop(sprintf("%s records no tempo grid and holds no state to read it from", ckpFile),
+         call. = FALSE)
+  }
+  envBins <- Sys.getenv("CET_NBIN")
+  if (nzchar(envBins) && as.integer(envBins) != g$nBin) {
+    stop(sprintf("CET_NBIN is %s, but %s has %d bins", envBins, ckpFile, g$nBin), call. = FALSE)
+  }
+  envZ <- Sys.getenv("CET_ZMAX")
+  if (!is.na(g$zMax) && nzchar(envZ) && as.numeric(envZ) != g$zMax) {
+    stop(sprintf("CET_ZMAX is %s, but %s has z +-%g", envZ, ckpFile, g$zMax), call. = FALSE)
+  }
+  list(nBin = g$nBin, zMax = if (is.na(g$zMax)) as.numeric(Sys.getenv("CET_ZMAX", "5")) else g$zMax,
+       unverified = c(if (is.na(g$zMax)) "zMax", if (!g$recorded) "nBin"))
+}
+# Settings of this run against those a checkpoint recorded (run-chain.R).
+# Returns the fields that differ and those that the checkpoint does not record
+# and that cannot be recovered from it.  For a checkpoint without nBin the
+# number of bins comes from its stored state.
+TargetDiff <- function(ckp, now) {
+  g <- CheckpointGrid(ckp)
+  was <- list(nBin = g$nBin, zMax = g$zMax, thin = ckp[["thin"]], seg = ckp[["seg"]])
+  differs <- character()
+  unchecked <- character()
+  for (n in names(now)) {
+    w <- was[[n]]
+    if (is.null(w) || is.na(w)) {
+      unchecked <- c(unchecked, n)
+    } else if (!isTRUE(all.equal(as.numeric(w), as.numeric(now[[n]])))) {
+      differs <- c(differs, sprintf("%s: checkpoint %s, this run %s", n, format(w), format(now[[n]])))
+    }
+  }
+  list(differs = differs, unchecked = unchecked)
 }
 
 # ---- Utilities -------------------------------------------------------------------

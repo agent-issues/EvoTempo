@@ -8,9 +8,9 @@ possible:
 - each resume reseeds the random number generator with the same `seed(rep * 7919 + 211)`
   (`hymenoptera_fbd.Rev`, line 36), because RevBayes checkpoints do not store its state: at
   `a2a8e2db`, the checkpoint code in `src/core/analysis/mcmc/MonteCarloSampler.cpp` and
-  `Mcmc.cpp` never refers to the random number generator. Each chain resumed from a
-  different checkpoint, so no stretch of iterations was drawn twice from the same state, and
-  no log has a repeated iteration (all 22 `.log` files checked on Hamilton, 13 December 2026);
+  `Mcmc.cpp` never refers to the random number generator. No log has a
+  repeated iteration or a repeated row (all 22 `.log` files checked on Hamilton, 13 December
+  2026);
 - the segment boundaries were set by Slurm time limits.
 
 `W=/nobackup/pjjg18/evotempo-baselines-rb141`; `H=$W/src-hym/data-raw/empirical/hymenoptera/revbayes`

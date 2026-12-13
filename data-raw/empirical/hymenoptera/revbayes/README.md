@@ -253,11 +253,12 @@ the criteria below held. All files are in `summary/`:
 
 ### Convergence
 
-The criteria set before the runs (ASDSF < 0.05, PSRF < 1.05 and pooled AR ESS ≥ 200 for every
+The criteria set at the start (ASDSF < 0.05, PSRF < 1.05 and pooled AR ESS ≥ 200 for every
 logged parameter) hold in all three configurations. The stricter rank-normalised criteria of
-Vehtari et al. (rank R̂ < 1.01, bulk and tail ESS > 400) hold for `morph` only: in `te-shared` and
-`te-separate` the node ages and the clock rate fail them (second table below), so these two
-configurations do not meet that standard.
+Vehtari et al. (rank R̂ < 1.01, bulk and tail ESS > 400) hold for `morph` only. In `te-shared` and
+`te-separate` they fail for the node ages, the clock rates, the prior and posterior densities, and
+λ and μ: rank R̂ 1.010–1.038 and bulk ESS down to 182 (`summary/convergence_<config>.csv`; the
+worst cases are in the second table below). These two configurations do not meet that standard.
 
 | Config | ASDSF (max SDSF) | Lowest pooled ESS | Highest PSRF | Highest rank R̂ | Lowest bulk / tail ESS |
 |---|---|---|---|---|---|
@@ -298,8 +299,7 @@ In the `te-*` runs, the node ages and the clock rate mix slowly along the clock-
 and the chains use no tree-scaling move (see **RevBayes up-down move**). Each chain gives an
 ESS of only 20–60 for these quantities. Their estimates therefore rest on agreement among the 8
 chains, not on long single chains. The median ages carry a Monte Carlo error of about 2–3 Myr,
-and the 2.5 % and 97.5 % quantiles (close to the HPD bounds; `summarise.R` gives no MCSE for the
-HPD bounds themselves) 1.3–5.9 Myr. Read the age differences below with that in mind. The prior and
+and the 2.5 % and 97.5 % quantiles 1.3–5.9 Myr (`summarise.R` gives no MCSE for the HPD bounds). Read the age differences below with that in mind. The prior and
 posterior densities track the ages, with bulk ESS 274–517. All other parameters mix better: λ and
 μ have bulk ESS > 500, the `te-separate` morphology clock rate 446, and the rest > 1800. Whether errors of 2–3 Myr are small enough for the CET comparator, or the `te-shared`
 chains should be extended, is a maintainer decision (#81). In `morph`, the age medians have

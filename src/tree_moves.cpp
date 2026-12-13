@@ -31,7 +31,7 @@ double LogSumExp(const std::vector<double>& x) {
 std::vector<double> Transfer(const FrozenSet& fs, const Pieces& pc, int k, bool row,
                              double& logScale) {
   const int K = fs.K;
-  if (k < 1 || k > K) Rcpp::stop("Bin %d out of range", k);
+  CheckBin(k, K);
   const int m = pc.Count();
   std::vector<double> r(K, 0.0), x(K), ex(K), scratch(2 * static_cast<std::size_t>(K));
   r[k - 1] = 1.0;
@@ -141,7 +141,8 @@ NumericVector TransferCpp(List set, List pc, int k, bool row) {
 
 // [[Rcpp::export(name = ".LogPathExactCpp")]]
 double LogPathExactCpp(List tree, List set, int v, List path) {
-  return LogPathExact(TreeView(tree), FrozenSet(set, false), v - 1, PathFromR(path));
+  const FrozenSet fs(set, false);
+  return LogPathExact(TreeView(tree), fs, v - 1, PathFromR(path, fs.K));
 }
 
 // [[Rcpp::export(name = ".TipLogWeightsCpp")]]
@@ -188,6 +189,7 @@ List DrawBridgesCpp(List tree, List set, IntegerVector nodes, IntegerVector bin,
                     List paths) {
   const TreeView tr(tree);
   const FrozenSet fs(set);
+  if (bin.size() < tr.nAll + tr.origin) Rcpp::stop("Need one bin per node");
   int len = paths.size();
   for (int u : nodes) len = std::max(len, u);
   List out(len);
@@ -197,6 +199,8 @@ List DrawBridgesCpp(List tree, List set, IntegerVector nodes, IntegerVector bin,
     for (int u1 : nodes) {
       const int u = u1 - 1;
       const Pieces pc = MakePieces(tr, fs, u);
+      // SampleBranch() reads end <= 0 as "draw the end bin", which needs messages
+      CheckBin(bin[u], fs.K);
       const Path p = SampleBranch(fs, pc, nullptr, bin[tr.TopIndex(u)], bin[u]);
       out[u] = PathToR(p);
       logQ = logQ + LogBridge(tr, fs, u, p, pc);
@@ -215,7 +219,7 @@ double LogBridgesCpp(List tree, List set, IntegerVector nodes, List paths) {
   std::vector<double> terms(nodes.size());
   for (int i = 0; i < nodes.size(); ++i) {
     const int u = nodes[i] - 1;
-    terms[i] = LogBridge(tr, fs, u, PathFromR(paths[u]), MakePieces(tr, fs, u));
+    terms[i] = LogBridge(tr, fs, u, PathFromR(paths[u], fs.K), MakePieces(tr, fs, u));
   }
   return LongSum(terms);
 }
@@ -243,7 +247,7 @@ List DrawTipCpp(List tree, List set, int v, int kTop) {
 double LogTipQCpp(List tree, List set, int v, List path) {
   const TreeView tr(tree);
   const FrozenSet fs(set);
-  const Path p = PathFromR(path);
+  const Path p = PathFromR(path, fs.K);
   const Pieces pc = MakePieces(tr, fs, v - 1);
   return TipLogQ(tr, fs, v - 1, p, pc, TipLogWeights(tr, fs, v - 1, p.k.front(), pc));
 }

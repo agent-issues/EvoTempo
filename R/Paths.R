@@ -682,6 +682,15 @@
   sum(vapply(nodes, function(v) .PathWeight(set, .Pieces(tree, set, v), paths[[v]]), 0))
 }
 
+# Stops unless every bin of a stored state is one of the nBin bins of the
+# model: a state from a finer grid would index past the model's arrays
+.CheckBins <- function(bins, nBin) {
+  bad <- bins[is.na(bins) | bins < 1L | bins > nBin]
+  if (length(bad)) {
+    stop("Bin ", bad[[1]], " out of range for a model with K = ", nBin, " bins")
+  }
+}
+
 # Exact log augmented density (spec equation 3.4), start at the root or, with
 # an origin, at the top of the stem
 .LogAugmented <- function(tree, set, paths, bin) {
@@ -703,6 +712,11 @@
   hi <- unlist(lapply(ints, `[[`, "hi"))
   lo <- unlist(lapply(ints, `[[`, "lo"))
   Q <- set[["Q"]]
+  internal <- tree[["postorder"]]
+  tips <- seq_len(nTip)
+  start <- bin[if (origin) nTip + tree[["nNode"]] + 1L else tree[["root"]]]
+  scored <- c(internal, tips[tree[["tipType"]] != "ancestor"])
+  .CheckBins(c(k, bin[scored], start), nrow(Q))
   jumps <- do.call(rbind, lapply(nodes, function(v) {
     kk <- paths[[v]][["k"]]
     if (length(kk) > 1L) cbind(kk[-length(kk)], kk[-1]) else NULL
@@ -712,13 +726,10 @@
                     2 * lambda[k] * (.Hermite(set[["eg"]], hi, k) -
                                        .Hermite(set[["eg"]], lo, k))) +
     (if (is.null(jumps)) 0 else sum(log(Q[jumps])))
-  internal <- tree[["postorder"]]
   bif <- internal[!tree[["sampled"]][internal - nTip] &
                     (internal != tree[["root"]] | origin)]
   sa <- internal[tree[["sampled"]][internal - nTip]]
-  tips <- seq_len(nTip)
   tipPart <- sum(log(.TipValues(tree, set)[cbind(tips, bin[tips])][tree[["tipType"]] != "ancestor"]))
-  start <- bin[[if (origin) nTip + tree[["nNode"]] + 1L else tree[["root"]]]]
   survive <- set[["survive"]]
   prior <- set[["prior"]]
   condition <- if (set[["joint"]]) {

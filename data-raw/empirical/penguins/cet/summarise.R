@@ -44,11 +44,11 @@ SA <- function(tr) {
 Rhat <- MkPrime:::.Rhat
 EssBulk <- MkPrime:::.EssBulk
 EssTail <- MkPrime:::.EssTail
-# A diagnostic of the chain matrix; NA for a series MkPrime cannot score
-# (constant, or fewer than 4 draws per half)
+# A diagnostic of the chain matrix; NA for a constant series or fewer than 4
+# draws; any other MkPrime error is not swallowed
 Diagnostic <- function(f, m) {
-  if (is.null(m)) return(NA_real_)
-  tryCatch(suppressWarnings(f(m)), error = function(e) NA_real_)
+  if (is.null(m) || !isTRUE(stats::var(c(m)) > 0)) return(NA_real_)
+  suppressWarnings(f(m))
 }
 Row <- function(name, p, x) {
   x <- lapply(x, function(v) v[is.finite(v)])

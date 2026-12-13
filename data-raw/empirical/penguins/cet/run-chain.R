@@ -110,7 +110,7 @@ stopifnot(seg %% thin == 0, nIter %% seg == 0)
 chainLabel <- sprintf("%s_run%d", label, rep)
 # A power-1 chain of a production cell is the production chain, whatever its
 # checkpoint records (those written before #93 record no cell origin)
-if (cell == 0L && power == 1 && mkv == "pattern" && beta %in% c(0, 1) && gamma %in% c(0, 1)) {
+if (cell == 0L && power == 1 && beta %in% c(0, 1) && gamma %in% c(0, 1)) {
   stop(sprintf(paste("%s is a production chain: run it by cell index (%d), not with CET_CELL.",
                      "Ladder rungs use other beta or gamma, ladder stones a power other than 1"),
                chainLabel, which(cells$beta == beta & cells$gamma == gamma)))
@@ -303,7 +303,7 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
   }
   ckp <- list(segment = k, captured = .cet$captured, label = label, beta = beta, gamma = gamma,
               power = power, mkv = mkv, rep = rep, thin = thin, seg = seg,
-              nBin = model$nBin, zMax = max(model$zRange), seed = if (is.null(ckp)) seed else ckp$seed,
+              nBin = model$nBin, zMax = if (is.null(ckp)) max(model$zRange) else ckp[["zMax"]], seed = if (is.null(ckp)) seed else ckp$seed,
               cell = if (is.null(ckp)) cell else ckp$cell,
               location = model$location, scheme = model$scheme,
               swapInterval = swapInterval,

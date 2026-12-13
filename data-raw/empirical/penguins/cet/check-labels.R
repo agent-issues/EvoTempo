@@ -165,7 +165,8 @@ for (mkv in c("pattern", "allTips")) {
       fp <- SegmentFingerprint(d)
       if (t == 1) utils::write.csv(data.frame(sample = 1, check = 0, checkChar = 0,
                                               evalSamples = fp$samples, evalSegMd5 = fp$md5,
-                                              evalTol = 1e-4, evalTolChar = 1e-8, evalMaxSeg = 0L),
+                                              evalTol = 1e-4, evalTolChar = 1e-8, evalMaxSeg = 0L,
+                                              evalNBin = 26L, evalZMax = 5),
                                    file.path(d, "cross.csv"),
                                    row.names = FALSE)
       truth[[length(truth) + 1L]] <- data.frame(mkv = mkv, power = t, rep = rep,
@@ -241,6 +242,8 @@ MakeChain <- function(root, label, rep, charLL = -1700, cross = FALSE,
     x$evalTol <- 1e-4      # the tolerances eval applied (#105 review)
     x$evalTolChar <- 1e-8
     x$evalMaxSeg <- 0L     # the segment cap eval read under (none; #105 delta review, C3)
+    x$evalNBin <- 26L      # the tempo grid eval scored on (review F1)
+    x$evalZMax <- 5
     utils::write.csv(x, file.path(d, "cross.csv"), row.names = FALSE)
   }
 }
@@ -598,7 +601,7 @@ Say("#96 (b1g1 ladder has one rung, b0g0 ladder complete), exit %d: %s", res$sta
     paste(grep("skipped|log p|ladder", res$out, value = TRUE), collapse = " / "))
 Check(!is.null(e) && nrow(e) == 4L && all(Outs(root11)),
       "#96: the bridges and model probabilities are written although a ladder is incomplete")
-Check(res$status != 0L, "#96: combine exits non-zero after skipping an incomplete ladder")
+Check(res$status == 3L, "#96: combine exits with status 3 after skipping an incomplete ladder")
 Check(any(grepl("cell b1g1 \\(mkv pattern\\): .*ladder|cell b1g1 \\(mkv pattern\\): ladder chain", res$out)),
       "#96: the skipped ladder is named")
 Check(sum(grepl("b0g0 \\(mkv pattern\\): log p\\(characters", res$out)) == 1L,
@@ -608,6 +611,25 @@ Check(!any(grepl("b1g1 \\(mkv pattern\\): log p\\(characters", res$out)),
 used <- utils::read.csv(file.path(root11, "chains-used.csv"))
 Check(all(used$role[used$beta == 1 & used$gamma == 1 & used$power != 1] == "ladder skipped (incomplete)"),
       "#96: chains-used.csv marks the skipped ladder's chains")
+# A cross.csv with no grid record, and no checkpoint to take it from, is named
+root11g <- tempfile("noGrid")
+for (lab in cells4) for (rep in 1:2) MakeChain(root11g, lab, rep, cross = TRUE)
+Launch(root11g, cells4)
+g <- file.path(root11g, "b1g1_run2", "cross.csv")
+x <- utils::read.csv(g, check.names = FALSE)
+utils::write.csv(x[, !names(x) %in% c("evalNBin", "evalZMax")], g, row.names = FALSE)
+res <- Combine(root11g)
+Check(res$status != 0L && any(grepl("no tempo grid can be established for b1g1_run2", res$out)) &&
+        !file.exists(file.path(root11g, "bayes-factors.csv")),
+      "review F1: a cross.csv without the grid and without a usable checkpoint is named, and stops combine")
+unlink(root11g, recursive = TRUE)
+# The bridges do not depend on the skipped ladder: remove it and compare
+unlink(file.path(root11, c("b1g1_t0.3_run1", "b1g1_t0.3_run2")), recursive = TRUE)
+Launch(root11, c(cells4, "b0g0", "b0g0"), 2, c(1, 1, 1, 1, 0, 0.3))
+res2 <- Combine(root11)
+e2 <- EdgeRows(root11)
+Check(res2$status == 0L && !is.null(e2) && identical(e$logBF, e2$logBF) && identical(e$se, e2$se),
+      "#96: the bridge values are identical with and without the skipped ladder")
 unlink(root11, recursive = TRUE)
 
 # A launched rung that has not written a segment yet skips its cell's ladder too

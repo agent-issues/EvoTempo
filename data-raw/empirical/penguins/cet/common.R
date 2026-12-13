@@ -884,11 +884,51 @@ DefaultSeed <- function(cell, rep, label, production) {
 # bins of the stored state's grid (its zMax is then unknown, NA).  NA, NA for a
 # checkpoint with neither.
 CheckpointGrid <- function(ckp) {
-  nBin <- ckp$nBin
-  if (is.null(nBin)) nBin <- length(ckp$captured$st$set$grid$x)
+  nBin <- ckp[["nBin"]]
+  if (is.null(nBin)) nBin <- length(ckp[["captured"]][["st"]][["set"]][["grid"]][["x"]])
   if (!length(nBin) || nBin == 0L) nBin <- NA_integer_
-  list(nBin = as.integer(nBin), zMax = if (is.null(ckp$zMax)) NA_real_ else ckp$zMax,
-       recorded = !is.null(ckp$nBin))
+  list(nBin = as.integer(nBin), zMax = if (is.null(ckp[["zMax"]])) NA_real_ else ckp[["zMax"]],
+       recorded = !is.null(ckp[["nBin"]]))
+}
+# Grids of the chains in `ch` (rows of Chains()), for combine (#76, review F1):
+# what eval recorded in the chain's cross.csv (evalNBin, evalZMax), or, for a
+# cross.csv written before that record, what the chain's checkpoint gives
+# (CheckpointGrid(); zMax is NA when the checkpoint predates its record).  One
+# grid is required across the chains: the bridge compares log densities, which
+# are not comparable between tempo grids.  Returns problem lines (naming the
+# chains) and `notes` on grids taken from checkpoints.
+GridProblems <- function(ch, cross) {
+  grid <- lapply(seq_along(cross), function(i) {
+    x <- cross[[i]]
+    if (all(c("evalNBin", "evalZMax") %in% names(x))) {
+      return(list(nBin = as.integer(x$evalNBin[1]), zMax = as.numeric(x$evalZMax[1]), from = "cross.csv"))
+    }
+    f <- file.path(ch$dir[ch$label == names(cross)[i]], "checkpoint.rds")
+    g <- if (file.exists(f)) CheckpointGrid(readRDS(f)) else list(nBin = NA_integer_, zMax = NA_real_)
+    c(g[c("nBin", "zMax")], from = "checkpoint")
+  })
+  names(grid) <- names(cross)
+  nBin <- vapply(grid, function(g) g$nBin, 0L)
+  zMax <- vapply(grid, function(g) g$zMax, 0)
+  problems <- character()
+  if (anyNA(nBin)) {
+    problems <- c(problems, sprintf("no tempo grid can be established for %s (cross.csv records none and the checkpoint is missing or holds no state)",
+                                    paste(names(grid)[is.na(nBin)], collapse = ", ")))
+  }
+  ByValue <- function(v) paste(vapply(split(names(v), v), paste, "", collapse = ", "),
+                               "at", names(split(names(v), v)), collapse = "; ")
+  if (length(unique(nBin[!is.na(nBin)])) > 1L) {
+    problems <- c(problems, paste("the chains do not share one tempo grid: bins",
+                                  ByValue(stats::setNames(nBin, names(grid))[!is.na(nBin)])))
+  }
+  if (length(unique(zMax[!is.na(zMax)])) > 1L) {
+    problems <- c(problems, paste("the chains do not share one tempo grid: zMax",
+                                  ByValue(stats::setNames(zMax, names(grid))[!is.na(zMax)])))
+  }
+  fromCkp <- names(grid)[vapply(grid, function(g) g$from == "checkpoint", TRUE)]
+  list(problems = problems,
+       notes = if (length(fromCkp)) sprintf("grid taken from the checkpoint (cross.csv predates its record): %s",
+                                            paste(fromCkp, collapse = ", ")))
 }
 # Grid for eval: the chain's own.  CET_NBIN / CET_ZMAX, if set, must agree with
 # the checkpoint (a conflict stops); the number of bins is required, and the
@@ -917,7 +957,7 @@ EvalGrid <- function(ckp, ckpFile) {
 # number of bins comes from its stored state.
 TargetDiff <- function(ckp, now) {
   g <- CheckpointGrid(ckp)
-  was <- list(nBin = g$nBin, zMax = g$zMax, thin = ckp$thin, seg = ckp$seg)
+  was <- list(nBin = g$nBin, zMax = g$zMax, thin = ckp[["thin"]], seg = ckp[["seg"]])
   differs <- character()
   unchecked <- character()
   for (n in names(now)) {

@@ -253,6 +253,8 @@ if (args[[1]] == "eval") {
   out$evalSegMd5 <- fp$md5
   out$evalTol <- tol
   out$evalTolChar <- tolChar
+  out$evalNBin <- grid$nBin
+  out$evalZMax <- grid$zMax
   # Write cross.csv only after the checks pass, so that a failed eval cannot
   # leave a file that combine would use (#104; trilobite A2).  A non-finite
   # check fails (isTRUE)
@@ -399,7 +401,11 @@ names(cross) <- ch$label
 # checks at the stricter of combine's and eval's tolerances, or predates them
 # (#104; trilobite A2): one place, naming each chain (common.R,
 # CrossProblems(); #105 review, R105-3/8)
-problems <- CrossProblems(ch, cross, tol, tolChar)
+problems <- c(CrossProblems(ch, cross, tol, tolChar), if (length(cross)) {
+  gp <- GridProblems(ch, cross)
+  if (length(gp$notes)) cat(gp$notes, "\n")
+  gp$problems
+})
 if (length(problems)) {
   stop("combine: cross.csv refused; no Bayes factor is reported.\n  ",
        paste(problems, collapse = "\n  "), call. = FALSE)

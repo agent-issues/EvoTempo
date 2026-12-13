@@ -50,7 +50,8 @@ rungs <- sprintf("%s_run%d", rep(c("b0.5g0", "b0.5g1", "b0.25g0"), each = 4), 1:
 Check(!anyDuplicated(vapply(rungs, Seed, 0)), "labelled rungs: distinct seeds across cells and replicates")
 Check(Seed("b1g1_mkvallTips_run1") != Seed("b1g1_run1") && Seed("b1g1_run1") != 1004,
       "a production label given by CET_CELL, and its other Mkv variant, do not take the production seed")
-Check(identical(Seed("b0.5g1_t0.3_run2"), Seed("b0.5g1_t0.3_run2")), "the derived seed is deterministic")
+Check(Seed("b0.5g1_t0.3_run2") == 336072330 && DefaultSeed(0L, 2L, "b0.5g1_t0.3_run2", FALSE) == 336072330 &&
+        Seed("b1g1_t0.5_run1") == 189054924, "derived seeds are the pinned values (they must never change)")
 Check(all(sSeeds == floor(sSeeds) & sSeeds < 2^31 - 1), "derived seeds are valid set.seed() integers")
 
 # ---- 2. Resume guards -------------------------------------------------------------
@@ -125,6 +126,9 @@ r <- Run("run-chain.R", c("b0g0", "1"), c(Next, CET_START_TREE = file.path(cetDi
 Check(r$status != 0L && Says(r, "is a production chain: run it by cell index") &&
         length(Sys.glob(file.path(legacy, "seg*_samples.csv"))) == 2L,
       "CET_CELL=b0g0 at power 1 is refused, on a legacy checkpoint too")
+r <- Run("run-chain.R", c("b0g0", "1"), c(CET_MKV = "allTips"), out = legacyRoot)
+Check(r$status != 0L && Says(r, "is a production chain: run it by cell index"),
+      "CET_CELL=b0g0 at power 1 is refused for the allTips variant too")
 r <- Run("run-chain.R", c("4", "3"))
 Check(r$status == 0L && readRDS(file.path(root, "b1g1_run3", "checkpoint.rds"))$seed == 4003,
       "production cell 4, replicate 3 runs with seed 4003")
@@ -153,6 +157,57 @@ saveRDS(noMkv, file.path(legacy, "checkpoint.rds"))
 r <- Run("bayes-factors.R", c("eval", legacy), out = legacyRoot, unset = "CET_NBIN")
 Check(r$status != 0L && Says(r, "records no Mkv variant") && !file.exists(file.path(legacy, "cross.csv")),
       "eval refuses a checkpoint with no recorded Mkv variant (before: scored as 'pattern')")
+
+# ---- 5. combine refuses chains on different tempo grids (review F1) ---------------------
+# Four production cells, one replicate, on one grid (K = 11) or on two (cells 1-2
+# at K = 11, cells 3-4 at K = 15)
+long <- c(CET_NITER = "40", CET_SEG = "20")
+cellLabels <- c("b0g0", "b0g1", "b1g0", "b1g1")
+RunCells <- function(rootDir, cellIdx, nBin) {
+  for (k in cellIdx) Run("run-chain.R", c(k, "1"), c(long, CET_NBIN = nBin), out = rootDir)
+  # eval scores every beta and gamma among the chains under the root: after all ran
+  for (k in cellIdx) {
+    Run("bayes-factors.R", c("eval", file.path(rootDir, paste0(cellLabels[k], "_run1"))),
+        long, out = rootDir, unset = "CET_NBIN")
+  }
+  utils::write.csv(data.frame(cell = cellLabels, reps = 1), file.path(rootDir, "launch.csv"),
+                   row.names = FALSE, quote = FALSE)
+}
+Combine <- function(rootDir) Run("bayes-factors.R", c("combine", rootDir), long, out = rootDir,
+                                 unset = "CET_NBIN")
+StripGrid <- function(rootDir) for (l in cellLabels) {
+  f <- file.path(rootDir, paste0(l, "_run1"), "cross.csv")
+  x <- utils::read.csv(f, check.names = FALSE)
+  utils::write.csv(x[, !names(x) %in% c("evalNBin", "evalZMax")], f, row.names = FALSE)
+}
+one <- file.path(root, "oneGrid")
+dir.create(one)
+RunCells(one, 1:4, "11")
+x <- utils::read.csv(file.path(one, "b0g0_run1", "cross.csv"))
+Check(identical(as.integer(x$evalNBin[1]), 11L) && x$evalZMax[1] == 5, "eval records its grid in cross.csv")
+r <- Combine(one)
+Check(r$status == 0L && file.exists(file.path(one, "bayes-factors.csv")), "one grid: combine writes the bridges")
+mixed <- file.path(root, "twoGrids")
+dir.create(mixed)
+file.copy(file.path(one, c("b0g0_run1", "b0g1_run1")), mixed, recursive = TRUE)
+RunCells(mixed, 3:4, "15")
+for (l in cellLabels[1:2]) {
+  Run("bayes-factors.R", c("eval", file.path(mixed, paste0(l, "_run1"))), long, out = mixed,
+      unset = "CET_NBIN")
+}
+r <- Combine(mixed)
+Check(r$status != 0L && Says(r, "do not share one tempo grid: bins .*b1g0_run1.* at 15") &&
+        !file.exists(file.path(mixed, "bayes-factors.csv")),
+      "two grids: combine stops, naming the chains, and writes no Bayes factor (before: four bridges)")
+# cross.csv files written before the grid record: the grid comes from the checkpoints
+StripGrid(one)
+StripGrid(mixed)
+r <- Combine(one)
+Check(r$status == 0L && Says(r, "grid taken from the checkpoint") && file.exists(file.path(one, "bayes-factors.csv")),
+      "cross.csv without the grid: one grid still combines, taking it from the checkpoints, and says so")
+r <- Combine(mixed)
+Check(r$status != 0L && Says(r, "do not share one tempo grid"),
+      "cross.csv without the grid: two grids still stop")
 unlink(root, recursive = TRUE)
 if (length(fail)) stop("check-hygiene.R FAILED: ", paste(fail, collapse = "; "))
 cat("check-hygiene.R: all checks passed\n")

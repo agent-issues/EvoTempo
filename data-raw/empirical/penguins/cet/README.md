@@ -349,7 +349,13 @@ set, must agree; an older checkpoint's bins come from its stored state, its
 `zMax` from `CET_ZMAX`, default 5, with a message), refuses a checkpoint with no
 recorded Mkv variant, and stops when the recomputed log posterior or charLL
 differs from the chain's by more than the tolerances (`CET_BF_TOL`,
-`CET_BF_TOL_CHAR`).  A resume must now repeat the chain's `CET_THIN` and
+`CET_BF_TOL_CHAR`).  `eval` writes the grid it used into `cross.csv` (`evalNBin`,
+`evalZMax`), and `combine` stops, naming the chains, when the chains it bridges
+do not share one grid, since log densities on different tempo grids are not
+comparable.  A `cross.csv` written before this record is not refused: its grid is
+taken from the chain's checkpoint (the recorded fields, or the number of bins of
+its stored state; `zMax` is then unknown and unchecked), and `combine` says so;
+if no grid can be established for a chain, `combine` stops.  A resume must now repeat the chain's `CET_THIN` and
 `CET_SEG` (the production chains: 100 and 10000); before, other values were
 accepted silently.  A power-1 chain of a production cell is refused when its
 cell is given by label, also for a checkpoint that records no cell origin.  An
@@ -645,6 +651,11 @@ replaced it.
 
       sbatch -J evotempo-penguin-cet-dispersed --array=1-16 \
         --export=ALL,CET_NITER=200000,CET_THIN=100,CET_SEG=10000 $W/jobs/run-array-wrap.sh
+
+  A resume must repeat the chain's `CET_THIN` and `CET_SEG` (100 and 10000 for
+  production): since #76 a resume with other values stops, where before it
+  continued silently with the new ones.  The same holds for `CET_NBIN` and
+  `CET_ZMAX` (production: unset, 26 bins, z +-5).
 
 
 ## Stage-1 results (400 000 iterations; provisional)

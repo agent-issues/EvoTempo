@@ -35,7 +35,10 @@ path.}
 
 \item{nState}{Integer giving the number of character states.}
 
-\item{rtol, atol}{Numerics giving the tolerances of the stiff solver.}
+\item{rtol, atol}{Numerics giving the tolerances of the stiff solver.
+Within a branch, \eqn{D} is rescaled to maximum 1 whenever its maximum
+falls below \code{min(atol / rtol, 0.01)}, so that its error is controlled
+relative to its size however far it decays along the branch.}
 
 \item{engine}{Character string selecting the engine:
 \itemize{

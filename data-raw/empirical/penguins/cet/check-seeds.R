@@ -22,7 +22,8 @@
 #    production seed, and each is a valid set.seed() integer.
 # 3. The explicit seeds (CET_SEED) of rung-array.sh, ml-ladder.sh and
 #    mc3-pilot.sh, with the bases the README records: distinct from each other
-#    and from sections 1 and 2.
+#    and from sections 1 and 2.  Without a base (RUNG_SEED, ML_SEED) those
+#    scripts set no CET_SEED, and the chain has its default seed of section 2.
 # 4. The hash is exact integer arithmetic on ASCII codes, so it is the same on
 #    every platform and R version: pinned values, and an independent
 #    implementation in integer-valued doubles kept below 2^53.

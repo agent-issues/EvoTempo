@@ -354,7 +354,10 @@ seeded again: it restores the random-number state stored in the checkpoint, so
 the seed rule cannot change a chain that already exists.  `progress.txt`
 records the seed on the start line and, since #68, on each resume line.
 `check-seeds.R` enumerates the chains that the launch scripts can start and
-finds no two with one seed.  `bayes-factors.R
+finds no two with one seed.  `rung-array.sh` and `ml-ladder.sh` set `CET_SEED`
+from `RUNG_SEED` and `ML_SEED`; without that base they now leave the default
+seed in place (before, every rung got the seed `rep`, and the ladder
+`100 j + rep`, which is shared by the cells and reaches the production seeds).  `bayes-factors.R
 eval` scores a chain on the grid in its checkpoint (`CET_NBIN` / `CET_ZMAX`, if
 set, must agree; an older checkpoint's bins come from its stored state, its
 `zMax` from `CET_ZMAX`, default 5, with a message), refuses a checkpoint with no

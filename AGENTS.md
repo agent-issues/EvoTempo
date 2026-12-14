@@ -131,6 +131,7 @@ This has twice left finished work stranded on a feature branch. So:
 | Record | Home |
 |--------|------|
 | Tasks, bugs, validation rungs | GitHub issues (labels `validation`, `chore`, `red-team`, `sev:*`) |
+| Performance levers | GitHub issues, `profiling`, from the *Performance lever* template; see `dev/profiling/LEVERS.md` |
 | Work in progress | `in-progress` label on the issue; PR linked with `Fixes #N` |
 | Blockers needing a human | `needs-escalation` label |
 | Design discussion, round records | GitHub Discussions |

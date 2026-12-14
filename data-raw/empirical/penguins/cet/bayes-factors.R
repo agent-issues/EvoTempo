@@ -21,8 +21,19 @@
 # ages, sampled ancestors) with the tree integrated out by the MCMC.
 #
 # - Edges: beta at gamma = 0 and 1; gamma at beta = 0 and 1.  The square
-#   closes: e(00->10) + e(10->11) - e(00->01) - e(01->11) = 0 up to error, a
-#   check that no single edge can give.
+#   closes: e(00->10) + e(10->11) - e(00->01) - e(01->11) = 0 up to error.
+#   This checks the four bridges against each other, not the cells: each
+#   cell's log Z enters two edges with opposite signs, so an error in one
+#   cell's log Z (chains that have not converged, a missed mode) cancels
+#   exactly, as does a bias common to both gamma edges (#68; R107-4).
+# - Replicates per cell (#68): combine also estimates each cell's log Z
+#   relative to a neighbour from one replicate chain of the cell at a time,
+#   against the pooled chains of the neighbour (the cell at the other end of an
+#   edge, or the nearest ladder rung), and prints and writes
+#   (logz-replicates.csv) the spread over the cell's replicates.  Replicates
+#   that sample one posterior agree within their SEs; this is the check on a
+#   single cell that the closure cannot give.  It cannot see an error shared by
+#   all of a cell's replicates.
 # - Error: the iterative-bridge relative-MSE SE (Fruhwirth-Schnatter 2004),
 #   which rung 7 found ~1.6x too small, and the spread of the edge estimated
 #   from each replicate pair separately (rep k of A with rep k of B).
@@ -75,8 +86,9 @@
 # the seg*_samples.csv files) and combine refuses a cross.csv whose chain has
 # changed since, or that records nothing; every chain used must be complete
 # (last progress.txt line; CET_BF_ALLOW_INCOMPLETE names exceptions) (R103-2).
-# combine deletes bayes-factors.csv, model-probabilities.csv, closure.txt and
-# chains-used.csv first, so a stop leaves no output of an earlier run (R103-3);
+# combine deletes bayes-factors.csv, model-probabilities.csv, closure.txt,
+# chains-used.csv (and bf-steps.csv, small-squares.csv, logz-replicates.csv)
+# first, so a stop leaves no output of an earlier run (R103-3);
 # a chain left out is left out everywhere, and combine stops if that leaves a
 # power ladder incomplete (R103-4); chains-used.csv lists every chain and its
 # role (R103-12); LogQ() names a missing column (R103-13).  With #104, eval
@@ -335,7 +347,7 @@ stopifnot("combine: <run root> does not exist" = dir.exists(root))
 # variant survives a stop, or a run with fewer edges (#103 review, R103-3)
 Out <- function(name, ext = ".csv") file.path(root, paste0(name, MkvSuffix(), ext))
 outputs <- c(Out("bayes-factors"), Out("model-probabilities"), Out("closure", ".txt"),
-             Out("chains-used"), Out("bf-steps"), Out("small-squares"))
+             Out("chains-used"), Out("bf-steps"), Out("small-squares"), Out("logz-replicates"))
 unlink(outputs)
 # Every cell with character-power chains of this variant needs a complete
 # ladder, t = 0 to t = 1.  The t = 1 rung is the cell's ordinary chains: without
@@ -430,28 +442,31 @@ LogQ <- function(x, beta, gamma) {
   }
   x[[a]] + x[[g]] + x$logPrior
 }
+# Draws (rows of cross.csv) of the power-1 chains at model point p = (beta,
+# gamma): every replicate, or replicate `rep` only; with `half` = 1 or 2, only
+# the first or second half of each chain's draws
+Draws <- function(p, rep = NULL, half = NULL) {
+  sel <- ch$power == 1 & ch$beta == p[1] & ch$gamma == p[2] & (is.null(rep) | ch$rep %in% rep)
+  xs <- cross[ch$label[sel]]
+  if (!length(xs)) return(NULL)
+  if (!is.null(half)) {
+    xs <- lapply(xs, function(x) {
+      m <- nrow(x) %/% 2L
+      x[if (half == 1) seq_len(m) else seq.int(m + 1L, nrow(x)), , drop = FALSE]
+    })
+  }
+  # Only the columns every chain has: a chain evaluated before a rung was
+  # added lacks that rung's column, and LogQ() then names it (rbind() would
+  # fail with "numbers of columns of arguments do not match")
+  cols <- Reduce(intersect, lapply(xs, names))
+  do.call(rbind, lapply(xs, function(x) x[, cols, drop = FALSE]))
+}
 # Bridge between model points A and B (beta, gamma), pooling replicates (or
 # replicate `rep` only; and with `half` = 1 or 2, only the first or second
 # half of each chain's draws, for the chain-half SE, R107-2)
 Bridge <- function(a, b, rep = NULL, half = NULL) {
-  Draws <- function(p) {
-    sel <- ch$power == 1 & ch$beta == p[1] & ch$gamma == p[2] & (is.null(rep) | ch$rep %in% rep)
-    xs <- cross[ch$label[sel]]
-    if (!length(xs)) return(NULL)
-    if (!is.null(half)) {
-      xs <- lapply(xs, function(x) {
-        m <- nrow(x) %/% 2L
-        x[if (half == 1) seq_len(m) else seq.int(m + 1L, nrow(x)), , drop = FALSE]
-      })
-    }
-    # Only the columns every chain has: a chain evaluated before a rung was
-    # added lacks that rung's column, and LogQ() then names it (rbind() would
-    # fail with "numbers of columns of arguments do not match")
-    cols <- Reduce(intersect, lapply(xs, names))
-    do.call(rbind, lapply(xs, function(x) x[, cols, drop = FALSE]))
-  }
-  xa <- Draws(a)
-  xb <- Draws(b)
+  xa <- Draws(a, rep, half)
+  xb <- Draws(b, rep, half)
   if (is.null(xa) || is.null(xb)) return(NULL)
   BridgeTwo(LogQ(xa, b[1], b[2]) - LogQ(xa, a[1], a[2]),
             LogQ(xb, b[1], b[2]) - LogQ(xb, a[1], a[2]))
@@ -559,6 +574,9 @@ if (!is.null(edges) && nrow(edges) == 4) {
   # The two gamma edges enter with opposite signs, so a bias common to both
   # cancels: closure cannot detect it (#107 review, R107-4)
   cat("  (the closure is blind to a bias common to both gamma edges; see bf-steps.csv for overlap)\n")
+  # Nor can it see an error in one cell's log Z, which enters two edges with
+  # opposite signs (#68)
+  cat("  (it is also blind to an error in any one cell's log Z; see the replicate spread below)\n")
   # log Z relative to (0,0); (1,1) as the mean of its two paths
   logZ <- c(b0g0 = 0, b1g0 = e[["b0g0 b1g0"]], b0g1 = e[["b0g0 b0g1"]],
             b1g1 = mean(c(e[["b0g0 b1g0"]] + e[["b1g0 b1g1"]], e[["b0g0 b0g1"]] + e[["b0g1 b1g1"]])))
@@ -567,6 +585,55 @@ if (!is.null(edges) && nrow(edges) == 4) {
   print(res, row.names = FALSE)
   utils::write.csv(res, Out("model-probabilities"), row.names = FALSE)
   writeLines(sprintf("closure %.4f se %.4f", closure, sqrt(sum(se^2))), Out("closure", ".txt"))
+}
+# Replicate spread of each cell's log Z (#68).  The closure above cannot detect
+# an error in one cell: its log Z enters two edges with opposite signs.  So for
+# each of the four cells c and each neighbour n (the nearest point with chains
+# along beta and along gamma: the next cell, or a ladder rung), bridge
+# replicate r of c alone against the pooled chains of n.  Each gives
+# log Z_c - log Z_n from one chain of c; over r these share the draws of n, so
+# their spread is that of the cell's own replicates.  Chains that sample one
+# posterior agree within their SEs.  An error common to every replicate of a
+# cell stays invisible.
+ReplicateSpread <- function() {
+  pts <- unique(ch[ch$power == 1, c("beta", "gamma")])
+  rows <- list()
+  for (i in seq_len(nrow(cells))) {
+    cell <- c(cells$beta[i], cells$gamma[i])
+    reps <- sort(unique(ch$rep[ch$power == 1 & ch$beta == cell[1] & ch$gamma == cell[2]]))
+    if (length(reps) < 2L) next
+    for (along in 1:2) {
+      v <- pts[pts[[3L - along]] == cell[3L - along] & pts[[along]] != cell[along], along]
+      if (!length(v)) next
+      nbr <- cell
+      nbr[along] <- v[which.min(abs(v - cell[along]))]
+      xn <- Draws(nbr)
+      L <- function(x) LogQ(x, cell[1], cell[2]) - LogQ(x, nbr[1], nbr[2])
+      One <- function(rep = NULL) BridgeTwo(L(xn), L(Draws(cell, rep)))
+      pooled <- One()$logBF
+      per <- lapply(reps, One)
+      rows[[length(rows) + 1L]] <- data.frame(
+        cell = CellLabel(cell[1], cell[2]), neighbour = CellLabel(nbr[1], nbr[2]), rep = reps,
+        logZ = vapply(per, `[[`, 0, "logBF"), se = vapply(per, `[[`, 0, "se"), pooled = pooled,
+        deviation = vapply(per, `[[`, 0, "logBF") - pooled)
+    }
+  }
+  if (length(rows)) do.call(rbind, rows)
+}
+spread <- ReplicateSpread()
+if (!is.null(spread)) {
+  byPair <- split(spread, factor(paste(spread$cell, spread$neighbour),
+                                 unique(paste(spread$cell, spread$neighbour))))
+  cat("Replicate spread of each cell's log Z (one replicate of the cell against the pooled\n",
+      "chains of the neighbour; logZ = log Z(cell) - log Z(neighbour), in nats):\n", sep = "")
+  print(do.call(rbind, lapply(byPair, function(x) {
+    data.frame(cell = x$cell[1], neighbour = x$neighbour[1], reps = nrow(x), pooled = x$pooled[1],
+               sd = stats::sd(x$logZ), range = diff(range(x$logZ)), maxSe = max(x$se),
+               perReplicate = paste(format(x$logZ, digits = 5), collapse = " "))
+  })), row.names = FALSE, digits = 4)
+  cat("  (replicates of a cell that sample one posterior agree within their SEs; an error common\n",
+      "   to all replicates of a cell is invisible here too)\n", sep = "")
+  utils::write.csv(spread, Out("logz-replicates"), row.names = FALSE)
 }
 # Character-power stepping-stone per cell, if power chains exist.  Only chains
 # of the Mkv variant CET_MKV (default "pattern"), as for the bridges above:

@@ -13,8 +13,10 @@
 # RUNG_START = dispersed: the rung's own draw from the round-4 posterior,
 #   data/start-trees/rungs/start-tree-<k>.nwk with k from rungs/draws.csv
 #   (cell, rep), and CetStart(k) (k = 17-32, not used by any other chain).
-# CET_SEED = RUNG_SEED + rep.  Other settings pass through to run-chain.R
-# (CET_NITER, CET_THIN, CET_SEG).  Resubmitting continues from the checkpoint.
+# CET_SEED = RUNG_SEED + rep (without RUNG_SEED, and without a CET_SEED of the
+# caller's, run-chain.R's default: a hash of the chain label).  Other settings
+# pass through to run-chain.R (CET_NITER, CET_THIN, CET_SEG).  Resubmitting
+# continues from the checkpoint.
 #SBATCH -p shared
 #SBATCH -c 1
 #SBATCH --mem=3G
@@ -46,7 +48,13 @@ case ${RUNG_START:-production} in
     export CET_START_INDEX=$k;;
   *) echo "RUNG_START must be production or dispersed"; exit 2;;
 esac
-export CET_SEED=$(( RUNG_SEED + rep ))
-echo "$(date) src $(git rev-parse HEAD) cell $CET_CELL rep $rep start $CET_START_TREE index ${CET_START_INDEX:-rep} seed $CET_SEED host $(hostname)"
-Rscript data-raw/empirical/penguins/cet/run-chain.R $CET_CELL $rep >> $W/out/run-$CET_CELL-$rep.txt 2>&1
+# Without RUNG_SEED the chain takes run-chain.R's default seed, a hash of its
+# label; "$(( RUNG_SEED + rep ))" would then be rep, the same for every rung (#68)
+if [ -n "$RUNG_SEED" ]; then export CET_SEED=$(( RUNG_SEED + rep )); fi
+echo "$(date) src $(git rev-parse HEAD) cell $CET_CELL rep $rep start $CET_START_TREE index ${CET_START_INDEX:-rep} seed ${CET_SEED:-default} host $(hostname)"
+# The log name carries the Mkv variant and the power, as run-array.sh (#77)
+tag=""
+if [ -n "$CET_MKV" ] && [ "$CET_MKV" != pattern ]; then tag=_mkv$CET_MKV; fi
+if [ -n "$CET_POWER" ] && [ "$CET_POWER" != 1 ]; then tag=${tag}_t$CET_POWER; fi
+Rscript data-raw/empirical/penguins/cet/run-chain.R $CET_CELL $rep >> $W/out/run-$CET_CELL$tag-$rep.txt 2>&1
 echo "$(date) exit $?"

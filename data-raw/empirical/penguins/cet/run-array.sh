@@ -13,6 +13,7 @@
 #     --export=ALL,CET_NITER=200000,CET_THIN=100 run-array.sh
 # Ladder rungs and power-posterior chains: set CET_CELL (a label such as
 # b0.5g1) and/or CET_POWER, and use --array=1-<reps>.
+# Log: $W/out/run-<cell>[_mkv<variant>][_t<power>]-<rep>.txt, appended to.
 #SBATCH -p shared
 #SBATCH -c 1
 #SBATCH --mem=3G
@@ -33,6 +34,13 @@ if [ -n "$CET_CELL" ]; then
 else
   cell=$(( (t - 1) % 4 + 1 )); rep=$(( (t - 1) / 4 + 1 ))
 fi
-Rscript data-raw/empirical/penguins/cet/run-chain.R $cell $rep \
-  >> $W/out/run-$cell-$rep.txt 2>&1
-echo "$(date) exit $?" >> $W/out/run-$cell-$rep.txt
+# One log per chain (#77, PR43d-11): the Mkv variant and the power are in its
+# name, as in the chain label, so that the chains of a cell and replicate do
+# not append to one file.  The production chains (default variant, power 1)
+# keep run-<cell>-<rep>.txt, which a resubmitted array goes on appending to.
+tag=""
+if [ -n "$CET_MKV" ] && [ "$CET_MKV" != pattern ]; then tag=_mkv$CET_MKV; fi
+if [ -n "$CET_POWER" ] && [ "$CET_POWER" != 1 ]; then tag=${tag}_t$CET_POWER; fi
+log=$W/out/run-$cell$tag-$rep.txt
+Rscript data-raw/empirical/penguins/cet/run-chain.R $cell $rep >> $log 2>&1
+echo "$(date) exit $?" >> $log

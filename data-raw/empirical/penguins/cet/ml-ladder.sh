@@ -13,7 +13,9 @@
 # production chains, which ml-summary.R finds under the same run root
 # (symbolic links; ml-root.sh).
 # Start tree: the production start tree of the same cell and replicate
-# (start-tree-<k>, k = 4 (rep - 1) + cell index); CET_SEED = ML_SEED + 100 j + rep.
+# (start-tree-<k>, k = 4 (rep - 1) + cell index); CET_SEED = ML_SEED + 100 j + rep
+# (a different ML_SEED per cell, at least 100 000 apart; without ML_SEED,
+# run-chain.R's default, a hash of the chain label).
 # Start parameters: CetStart(rep), not production's CetStart(k): a ladder label
 # is not a production cell, so run-chain.R seeds the start by replicate, and
 # cells (0, 0) and (1, 0) share it at a given replicate (review of #111, R111-2).
@@ -43,14 +45,17 @@ esac
 i=$SLURM_ARRAY_TASK_ID
 j=$(( (i - 1) % NPOW )); rep=$(( (i - 1) / NPOW + 1 ))
 export CET_POWER=$(Rscript -e "cat(format(($j / $NPOW)^5, digits = 17, scientific = FALSE))")
-export CET_SEED=$(( ML_SEED + 100 * j + rep ))
+# Without ML_SEED the chain takes run-chain.R's default seed, a hash of its
+# label; "100 j + rep" alone is shared by the cells and meets the production
+# seeds (1001 at j = 10, rep = 1) (#68)
+if [ -n "$ML_SEED" ]; then export CET_SEED=$(( ML_SEED + 100 * j + rep )); fi
 export CET_START_TREE=data-raw/empirical/penguins/cet/data/start-trees/start-tree-$(printf %02d $(( 4 * (rep - 1) + k0 ))).nwk
 cd $SRC
 if [ ! -f "$CET_START_TREE" ]; then
   echo "$CET_START_TREE is missing: replicate $rep needs start tree $(( 4 * (rep - 1) + k0 )) (see header)"
   exit 2
 fi
-echo "$(date) src $(git rev-parse HEAD) cell $CET_CELL rep $rep power $CET_POWER seed $CET_SEED start $CET_START_TREE host $(hostname)"
+echo "$(date) src $(git rev-parse HEAD) cell $CET_CELL rep $rep power $CET_POWER seed ${CET_SEED:-default} start $CET_START_TREE host $(hostname)"
 Rscript data-raw/empirical/penguins/cet/run-chain.R $CET_CELL $rep \
   >> $W/out/ml-$CET_CELL-t$j-$rep.txt 2>&1
 echo "$(date) exit $?"

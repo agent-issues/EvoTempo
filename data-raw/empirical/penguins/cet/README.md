@@ -34,11 +34,12 @@ posterior (see **Starting tree** and **Production runs**).
 | `common.R` | Model, priors, moves, data loading, and the two namespace rebindings (partitioned Mkv likelihood with one correction per missing-data pattern; per-sample recording and exact resume) |
 | `check-mkv.R` | Fixed-tree check of the partitioned Mkv likelihood against RevBayes `coding = "variable"` on `data/start-tree-round1.nwk`, and its cost (#65) |
 | `run-chain.R` | One chain of one cell, in checkpointed segments |
-| `run-array.sh` | Slurm array for the production chains (16 tasks = 4 cells x 4 replicates) |
+| `run-array.sh` | Slurm array for the production chains (16 tasks = 4 cells x 4 replicates).  One log per chain, `$W/out/run-<cell>[_mkv<variant>][_t<power>]-<rep>.txt` (#77) |
 | `smoke.sh`, `check-smoke.R` | Smoke run on the `test` partition and its checks (timing, acceptance, exact resume) |
 | `check-resume-moves.R` | Move counts of a resumed segment (`AlignMoves()`; #144), through the real hook on a five-tip tree, for this pipeline and the trilobite one: exact resume across a burn-in drop, with one chain and coupled chains; a move switched on at resume runs.  A resumed segment runs the schedule of its own environment, so `CET_FNPR` and `CET_TREE_MOVES` must be the same at every resubmission unless a change is meant; `progress.txt` records a change |
 | `bayes-factors.R` | Cross-model evaluation of recorded states (`eval`) and bridge-sampling Bayes factors (`combine`) |
-| `check-labels.R` | Checks of chain labels (plain decimal notation, unparseable labels stop), of the Mkv-variant filter of `combine`'s stepping-stone (#75), and of `combine` on incomplete ladders and edges (#88), of the expected chain set (launch record, #101; #103 review), and of `combine` refusing a `cross.csv` that failed `eval`'s checks (#104); `smoke-results/check-labels.txt` |
+| `check-labels.R` | Checks of chain labels (plain decimal notation, unparseable labels stop), of the Mkv-variant filter of `combine`'s stepping-stone (#75), and of `combine` on incomplete ladders and edges (#88), of the expected chain set (launch record, #101; #103 review), and of `combine` refusing a `cross.csv` that failed `eval`'s checks (#104), and of the replicate spread of each cell's log Z (#68); `smoke-results/check-labels.txt` (written before the #68 section was added) |
+| `check-seeds.R` | No two chains that the launch scripts can start share a seed (#68): the production chains keep `1000 * cell + rep`; the default seeds of 46 048 other labels (cells and rungs x Mkv variants x the powers of the three ladders x 8 replicates) and the explicit seeds of `rung-array.sh`, `ml-ladder.sh` and `mc3-pilot.sh` are all distinct; the hash equals an independent exact implementation; `run-chain.R` records these seeds |
 | `check-eval.sh` | `eval`'s side of #104 on a copy of a real chain: no `cross.csv` unless the checks pass; `smoke-results/check-eval.txt` |
 | `summarise.R` | Convergence (rank-normalised split R-hat, bulk and tail ESS from MkPrime's `.Rhat`, `.EssBulk`, `.EssTail`; ASDSF), clade and sampled-ancestor frequencies, crown/root/origin ages, CET and RevBayes side by side; charLL, not logPost, is the fit statistic (#94) |
 | `check-hygiene.R`, `check-summarise.R` | Seeds and the resume and eval guards on tiny real chains (#93, #76, #140), and `summarise.R`'s diagnostics on synthetic chains (#94) |
@@ -172,7 +173,10 @@ raises the time per MCMC iteration from 0.18-0.20 s to 0.28-0.33 s, 1.41-1.85x
 depending on the cell and segment, 1.603x on average
 (`smoke-results/mkv-smoke-timing.csv`; the per-segment times, acceptance rates
 and the exact-resume check of the two variants are in
-`smoke-results/check-smoke-pattern.txt` and `check-smoke-allTips.txt`).  The
+`smoke-results/check-smoke-pattern.txt` and `check-smoke-allTips.txt`).  Those
+two files are from the code of that time (dc47aed), whose samples had 22
+compared columns; code from 1140f14 on writes 23 (`logOriginPrior`, #74), as in
+`check-smoke-48e6bf7.txt`.  They were not rerun (#77, PR43d-8).  The
 cost projection below therefore takes the pre-#65 pilot rate of 0.19 s per
 iteration times the mean ratio 1.603, i.e. 0.305 s per iteration.  A C++
 implementation in the package (#47) would remove most of the extra cost.
@@ -327,7 +331,7 @@ checks firing.
 
 Outputs of `combine` carry the Mkv variant as a suffix, none for the default:
 `bayes-factors.csv`, `model-probabilities.csv`, `closure.txt`, `chains-used.csv`,
-`bf-steps.csv` and `small-squares.csv` for `pattern`; `bayes-factors_mkvallTips.csv`
+`bf-steps.csv`, `small-squares.csv` and `logz-replicates.csv` for `pattern`; `bayes-factors_mkvallTips.csv`
 and so on for `CET_MKV=allTips`.  A run deletes only its own variant's outputs
 before it starts, so a run for another variant neither overwrites nor deletes
 them (#92).
@@ -343,7 +347,17 @@ of bins is read from the stored state and checked.  The default seed is
 `1000 * cell + rep` for the production cells (cell 1-4, power 1, default Mkv
 variant), as before, and for every other chain a hash of its full label
 (`DefaultSeed()`), so that the stones of a power ladder, or two rungs of one
-replicate, no longer share a seed; `CET_SEED` overrides it.  `bayes-factors.R
+replicate, no longer share a seed; `CET_SEED` overrides it.  This settles #68,
+which found that every chain named by a label took the seed `rep`.  The seed
+is used once, by `set.seed()` when a chain starts.  A resumed chain is not
+seeded again: it restores the random-number state stored in the checkpoint, so
+the seed rule cannot change a chain that already exists.  `progress.txt`
+records the seed on the start line and, since #68, on each resume line.
+`check-seeds.R` enumerates the chains that the launch scripts can start and
+finds no two with one seed.  `rung-array.sh` and `ml-ladder.sh` set `CET_SEED`
+from `RUNG_SEED` and `ML_SEED`; without that base they now leave the default
+seed in place (before, every rung got the seed `rep`, and the ladder
+`100 j + rep`, which is shared by the cells and reaches the production seeds).  `bayes-factors.R
 eval` scores a chain on the grid in its checkpoint (`CET_NBIN` / `CET_ZMAX`, if
 set, must agree; an older checkpoint's bins come from its stored state, its
 `zMax` from `CET_ZMAX`, default 5, with a message), refuses a checkpoint with no
@@ -439,6 +453,14 @@ included the origin term (-log 160), unlike `cross.csv`.
     Rscript data-raw/empirical/penguins/cet/summarise.R $W/runs $W/rbmorph $W/runs/summary
 
 Jobs are named `evotempo-penguin-cet-*` / `evotempo-penguin-rbmorph-*`.
+Logs (#77): `run-array.sh` and `rung-array.sh` append to
+`$W/out/run-<cell>[_mkv<variant>][_t<power>]-<rep>.txt`, with the variant and
+power as in the chain label (`<power>` is `CET_POWER` as given), so the chains
+of one cell and replicate no longer share a log.  The production chains keep
+`run-<cell index>-<rep>.txt`.  `smoke.sh` writes
+`$W/out/smoke[-identity][_mkv<variant>]-<task>.txt` and `.err`; before, a smoke
+of a second variant overwrote the logs of the first.  Chain outputs were
+always kept apart.
 Remove `$W/runs/*/seg*_states.rds` once `bayes-factors.R eval` has run (they
 are the bulk of the output).
 
@@ -490,9 +512,28 @@ generalise:
   integrated by the MCMC.
 - Four edges: beta at gamma = 0 and at gamma = 1; gamma at beta = 0 and at
   beta = 1.  The square must close:
-  e(00->10) + e(10->11) - e(00->01) - e(01->11) = 0 up to error, a check no
-  single edge gives.  Posterior model probabilities (equal prior odds) take
-  log Z(1, 1) as the mean of its two paths.
+  e(00->10) + e(10->11) - e(00->01) - e(01->11) = 0 up to error.  Posterior
+  model probabilities (equal prior odds) take log Z(1, 1) as the mean of its
+  two paths.
+  - What the closure checks is narrow (#68).  It tests the four bridges
+    against each other.  Each cell's log Z enters two edges with opposite
+    signs, so an error in one cell's log Z cancels exactly: chains of a cell
+    that have not converged, or that all miss a mode, leave the closure at 0.
+    A bias common to both gamma edges cancels too (R107-4).  A closure near 0
+    is therefore not evidence that any cell's chains are right.
+- Replicates per cell (#68).  `combine` estimates each cell's log Z relative to
+  a neighbour (the cell at the other end of an edge, or the nearest ladder
+  rung) from one replicate chain of the cell at a time, against the pooled
+  chains of the neighbour.  It prints the sd and range over the cell's
+  replicates and writes every value to `logz-replicates.csv` (`cell`,
+  `neighbour`, `rep`, `logZ` = log Z(cell) - log Z(neighbour), its bridge `se`,
+  the `pooled` value from all replicates, and `deviation` = `logZ` - `pooled`).
+  - The estimates of one cell share the neighbour's draws, so their spread is
+    that of the cell's own chains.
+  - Replicates that sample one posterior agree within their SEs.  A replicate
+    that stands apart points to that cell.
+  - Limit: an error common to every replicate of a cell is invisible here
+    too.  Dispersed starts are the only guard against it.
 - Errors: the bridge relative-MSE SE (Fruhwirth-Schnatter 2004; rung 7 found it
   ~1.6x too small) and the spread over replicate pairs (rep k of A with rep k
   of B).
@@ -500,7 +541,7 @@ generalise:
   ignore the characters, so the (beta, 0) draws may carry paths that score
   poorly under gamma = 1.  If an edge has bridge-weight ESS < 100, one-sided
   importance estimates more than 2 nats apart, or the square fails to close by
-  more than 3 SE, add ladder rungs at intermediate model values along that
+  more than 3 SE (a failure is informative; a pass is weak, see above), add ladder rungs at intermediate model values along that
   edge (cell labels such as `b1g0.5`; `DCETModel()` takes numeric beta and
   gamma), and `combine` bridges consecutive rungs and sums them.
 - Comparison with RevBayes.  Full-data evidences are not comparable across
@@ -524,7 +565,8 @@ and crown ages in this section are those of the earlier target.  Under the
 per-pattern correction each iteration costs 1.603x as much on average (see
 **Mkv correction**); acceptance rates in a 240-iteration smoke of both
 variants are in `smoke-results/check-smoke-pattern.txt` and
-`check-smoke-allTips.txt`.  The ESS per iteration has not been measured under
+`check-smoke-allTips.txt` (older code: 22 sample columns against 23 now; see
+**Mkv correction**).  The ESS per iteration has not been measured under
 the per-pattern target, and it may differ.
 
 | Cell (beta, gamma) | s/iteration, smoke (200 it.) | s/iteration, pilot (3000 it.) | Pilot ESS of slowest quantity / 3000 it. |
@@ -916,6 +958,11 @@ Per bridge step:
   squares close to 0.061, 0.158, 0.064 and -0.021, all within 3 SE.
   - The closures cannot see a bias common to both gamma edges, because those
     edges enter with opposite signs (R107-4).
+  - Nor can they see an error in one cell's log Z, which enters two edges with
+    opposite signs (#68).  The replicate spread per cell
+    (`logz-replicates.csv`) was added after these runs and has not been
+    computed for them; the per-replicate column of the table above pairs
+    replicate k of both ends, so it does not isolate a cell.
   - The overlap diagnostics are therefore the check that matters for gamma.
 - **gamma.**  The data favour gamma = 1 over gamma = 0 by **about 10 nats**
   (9.90 at beta = 0, 9.80 at beta = 1).

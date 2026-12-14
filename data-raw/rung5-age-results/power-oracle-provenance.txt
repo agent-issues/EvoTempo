@@ -11,7 +11,10 @@ EvoTempo 589f866 (package code), with an overlay of data-raw/ files:
   overlay.tar.gz  written 08:10:55, md5 df5b894e137aa61b96d5ec554ed413f3
 It contains data-raw/rung5-age-oracle.R. That copy differs from the committed one only in
 lacking the seed-offset lines (EVOTEMPO_RUNG5_SEED_OFFSET), which were added on Hamilton
-before the replicate runs (they need them); at offset 0 they change nothing. The header of
+before the replicate runs (they need them); at offset 0 they change nothing. No copy or md5
+of the script as edited in place was kept, so that the confirm and confirm2 runs used the
+committed script is plausible (the diff is those lines only) but not evidenced (#77, PR43d-7).
+The header of
 the copy that ran, lines 32-37:
   # Every run also scores its chains against the exact posterior of every other
   # conditioning (`-cross.csv`).  This is the negative control: the chains must

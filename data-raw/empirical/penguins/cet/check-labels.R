@@ -67,6 +67,10 @@
 #    message, while the bridges and model probabilities are still written and
 #    combine exits non-zero; with no bridgeable edge only "No bridge edge" is
 #    printed.
+# 11. #68: combine writes logz-replicates.csv (each cell's log Z relative to a
+#    neighbour, one replicate of the cell at a time): its pooled value is the
+#    edge's log BF, replicates of one posterior agree, a replicate that
+#    disagrees stands out, and a stopped combine leaves no such file.
 # Stops with an error if a check fails.
 # The checks build short synthetic chains: a segment cap inherited from the
 # environment (CET_MAX_SEG, #107 review) would make them incomplete
@@ -651,6 +655,48 @@ res <- Combine(root13)
 Check(res$status == 0L && any(grepl("^No bridge edge", res$out)) && !any(grepl("edge left out", res$out)),
       "PR88d-2: when no edge can be bridged, only 'No bridge edge' is printed")
 unlink(root13, recursive = TRUE)
+
+# ---- 11. #68: the replicate spread of each cell's log Z ------------------------------
+root14 <- tempfile("spread")
+for (lab in cells4) for (rep in 1:3) MakeChain(root14, lab, rep, cross = TRUE)
+Launch(root14, cells4, 3)
+before <- Combine(root14)
+spreadFile <- file.path(root14, "logz-replicates.csv")
+sp <- if (file.exists(spreadFile)) utils::read.csv(spreadFile)
+e <- EdgeRows(root14)
+Check(before$status == 0L && !is.null(sp) && nrow(sp) == 4L * 2L * 3L &&
+        identical(names(sp), c("cell", "neighbour", "rep", "logZ", "se", "pooled", "deviation")),
+      "#68: combine writes logz-replicates.csv, one row per cell, neighbour and replicate")
+Pooled <- function(cell, nbr) sp$pooled[sp$cell == cell & sp$neighbour == nbr][1]
+Check(abs(Pooled("b1g0", "b0g0") - e$logBF[e$from == "b0g0" & e$to == "b1g0"]) < 1e-8 &&
+        abs(Pooled("b0g0", "b1g0") + e$logBF[e$from == "b0g0" & e$to == "b1g0"]) < 1e-8 &&
+        abs(Pooled("b1g1", "b1g0") - e$logBF[e$from == "b1g0" & e$to == "b1g1"]) < 1e-8,
+      "#68: with every replicate pooled, log Z(cell) - log Z(neighbour) is the edge's log BF")
+Say("#68 replicates of one posterior: max |deviation| %.4f nats, max SE %.4f", max(abs(sp$deviation)),
+    max(sp$se))
+Check(max(abs(sp$deviation)) < 0.05 && any(grepl("^Replicate spread of each cell's log Z", before$out)),
+      "#68: replicates that sample one posterior agree, and the spread is printed")
+# One replicate of b1g0 whose draws score 1 nat higher under beta = 1 than the
+# others': its row stands out, the other replicates' rows do not
+crossFile <- file.path(root14, "b1g0_run2", "cross.csv")
+x <- utils::read.csv(crossFile, check.names = FALSE)
+x$aug_b1 <- x$aug_b1 + 1
+utils::write.csv(x, crossFile, row.names = FALSE)
+res <- Combine(root14)
+sp2 <- utils::read.csv(spreadFile)
+odd <- sp2$cell == "b1g0" & sp2$neighbour == "b0g0"
+Say("#68 b1g0_run2 shifted by 1 nat: log Z(b1g0) - log Z(b0g0) per replicate %s (before %s)",
+    paste(format(sp2$logZ[odd], digits = 5), collapse = " "), paste(format(sp$logZ[odd], digits = 5), collapse = " "))
+Check(res$status == 0L && abs(sp2$logZ[odd & sp2$rep == 2] - sp$logZ[odd & sp$rep == 2]) > 0.5 &&
+        max(abs(sp2$logZ[odd & sp2$rep != 2] - sp$logZ[odd & sp$rep != 2])) < 1e-8 &&
+        diff(range(sp2$logZ[odd])) > 10 * diff(range(sp$logZ[odd])),
+      "#68: a replicate that disagrees shows in the spread of its cell, the others are unchanged")
+# The replicate spread is one of combine's outputs: a stop leaves none
+utils::write.csv(utils::read.csv(file.path(root14, "b1g0_run2", "cross.csv"), check.names = FALSE)[, 1:3],
+                 crossFile, row.names = FALSE)
+res <- Combine(root14)
+Check(res$status != 0L && !file.exists(spreadFile), "#68: a stopped combine leaves no logz-replicates.csv")
+unlink(root14, recursive = TRUE)
 
 if (!is.null(outFile)) writeLines(lines, outFile)
 if (length(fail)) stop("check-labels.R FAILED: ", paste(fail, collapse = "; "))

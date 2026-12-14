@@ -10,7 +10,7 @@
 # samples must equal task 4's segment 2 (exact continuation; check-smoke.R).
 # CET_MKV (default pattern) selects the Mkv variant; a non-default one is in
 # the chain label (<cell>_mkv<variant>_run1), and check-smoke.R needs the same
-# CET_MKV.
+# CET_MKV.  Logs: $W/out/<smoke|smoke-identity>[_mkv<variant>]-<task>.txt, .err.
 #SBATCH -p test
 #SBATCH -c 1
 #SBATCH --mem=3G
@@ -33,6 +33,8 @@ if [ "$cell" = 5 ]; then cell=4; export CET_SEG=$CET_NITER CET_OUT=$CET_OUT-iden
 labels=(x b0g0 b0g1 b1g0 b1g1)
 sfx=""; if [ -n "$CET_MKV" ] && [ "$CET_MKV" != pattern ]; then sfx=_mkv$CET_MKV; fi
 rm -rf $CET_OUT/${labels[$cell]}${sfx}_run1
-log=$W/out/$(basename $CET_OUT)-$SLURM_ARRAY_TASK_ID
+# The variant is in the log names too (#77, PR43d-11): before, a smoke of
+# another variant overwrote the logs of the first
+log=$W/out/$(basename $CET_OUT)$sfx-$SLURM_ARRAY_TASK_ID
 /usr/bin/time -v Rscript data-raw/empirical/penguins/cet/run-chain.R $cell 1 > $log.txt 2> $log.err
 echo "exit $?" >> $log.txt

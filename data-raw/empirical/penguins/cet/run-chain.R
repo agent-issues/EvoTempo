@@ -27,9 +27,12 @@
 #   CET_SEED         RNG seed.  Default: 1000 * cell + rep for the production cells
 #                    (cell 1-4, power 1, default Mkv variant); for any other
 #                    chain a seed derived from its full label (DefaultSeed()),
-#                    so that the stones of a ladder do not share one (#93).  The
-#                    checkpoint records the seed and whether the cell was given
-#                    by index or by label, and a resume stops if either differs:
+#                    so that the stones of a ladder do not share one (#93, #68;
+#                    check-seeds.R).  Only a fresh chain is seeded: a resume
+#                    restores the random-number state held in the checkpoint.
+#                    The checkpoint and progress.txt (start and resume lines)
+#                    record the seed, the checkpoint also whether the cell was
+#                    given by index or by label, and a resume stops if either differs:
 #                    CET_CELL=b1g1 at power 1 names the production chain's
 #                    directory, and must not continue or extend it
 #   CET_START_INDEX  index of the start parameters, CetStart(index) (default:
@@ -224,7 +227,11 @@ if (file.exists(ckpFile)) {
                  paste(td$differs, collapse = "; ")))
   }
   unrecorded <- c(td$unchecked, if (is.null(ckp$seed)) "seed", if (is.null(ckp$cell)) "cell origin")
-  Progress("%s resuming after segment %d%s", format(Sys.time()), ckp$segment,
+  # The seed is that of the chain's start: a resume never calls set.seed(), it
+  # restores the random-number state stored in the checkpoint (common.R,
+  # RecordingStats())
+  Progress("%s resuming after segment %d (seed %s)%s", format(Sys.time()), ckp$segment,
+           if (is.null(ckp$seed)) "not recorded" else format(ckp$seed, digits = 12),
            if (length(unrecorded)) {
              sprintf("; not recorded in this checkpoint, so not checked: %s",
                      paste(unrecorded, collapse = ", "))

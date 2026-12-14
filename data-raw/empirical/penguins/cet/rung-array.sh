@@ -48,5 +48,9 @@ case ${RUNG_START:-production} in
 esac
 export CET_SEED=$(( RUNG_SEED + rep ))
 echo "$(date) src $(git rev-parse HEAD) cell $CET_CELL rep $rep start $CET_START_TREE index ${CET_START_INDEX:-rep} seed $CET_SEED host $(hostname)"
-Rscript data-raw/empirical/penguins/cet/run-chain.R $CET_CELL $rep >> $W/out/run-$CET_CELL-$rep.txt 2>&1
+# The log name carries the Mkv variant and the power, as run-array.sh (#77)
+tag=""
+if [ -n "$CET_MKV" ] && [ "$CET_MKV" != pattern ]; then tag=_mkv$CET_MKV; fi
+if [ -n "$CET_POWER" ] && [ "$CET_POWER" != 1 ]; then tag=${tag}_t$CET_POWER; fi
+Rscript data-raw/empirical/penguins/cet/run-chain.R $CET_CELL $rep >> $W/out/run-$CET_CELL$tag-$rep.txt 2>&1
 echo "$(date) exit $?"

@@ -50,12 +50,24 @@
 #   stricter of evalTol and its own CET_BF_TOL, and requires every chain it
 #   uses to be complete (CET_BF_ALLOW_INCOMPLETE names exceptions) (R103-2);
 #   combine deletes its outputs (bayes-factors.csv, model-probabilities.csv,
-#   closure.txt, chains-used.csv) before anything else, so a stop leaves none
-#   from an earlier run (R103-3); a chain left out with CET_BF_ALLOW_MISSING is
-#   left out everywhere, and combine stops if that, or the chains found, leave
-#   a character-power ladder without t = 0 or t = 1 or with fewer than three
-#   rungs (penguin's LadderProblems(), #88; R103-4); chains-used.csv lists
-#   every chain and its role (R103-12).
+#   closure.txt, chains-used.csv; logz-replicates.csv since #159) before
+#   anything else, so a stop leaves none from an earlier run (R103-3); a chain
+#   left out with CET_BF_ALLOW_MISSING is left out everywhere, and combine
+#   stops if that, or the chains found, leave a character-power ladder without
+#   t = 0 or t = 1 or with fewer than three rungs (penguin's LadderProblems(),
+#   #88; R103-4); chains-used.csv lists every chain and its role (R103-12);
+# - #159 (penguin #68): the closure checks the four bridges against each other,
+#   not the cells, since each cell's log Z enters two edges with opposite
+#   signs, so an error in one cell's log Z cancels exactly.  combine therefore
+#   also estimates each cell's log Z relative to a neighbour (the cell at the
+#   other end of an edge, or the nearest ladder rung) from one replicate chain
+#   of the cell at a time, against the pooled chains of the neighbour, and
+#   prints and writes (logz-replicates.csv: cell, neighbour, rep, logZ, se,
+#   pooled, deviation) the spread over the cell's replicates.  Replicates that
+#   sample one posterior agree within their SEs; an error shared by all of a
+#   cell's replicates is invisible.  Unlike bayes-factors.csv, the spread has
+#   no reweighting to the comparator's joint prior (logBFjointPrior): it is a
+#   check on the chains, under the CET priors that they sample.
 if (nzchar(Sys.getenv("CET_LOAD_ALL"))) {
   suppressMessages(pkgload::load_all(".", quiet = TRUE))
 } else {
@@ -219,7 +231,7 @@ root <- args[[2]]
 stopifnot("combine: <run root> does not exist" = dir.exists(root))
 # No output of an earlier run survives a stop, or a run with fewer edges (R103-3)
 outputs <- file.path(root, c("bayes-factors.csv", "model-probabilities.csv", "closure.txt",
-                             "chains-used.csv"))
+                             "chains-used.csv", "logz-replicates.csv"))
 unlink(outputs)
 # Every cell with character-power chains must have a complete ladder, t = 0 to
 # t = 1 (the t = 1 rung is the cell's power-1 chains under the same root), with
@@ -353,6 +365,9 @@ if (!is.null(edges) && nrow(edges) == 4) {
   se <- edges$se
   closure <- e[["b0g0 b1g0"]] + e[["b1g0 b1g1"]] - e[["b0g0 b0g1"]] - e[["b0g1 b1g1"]]
   cat(sprintf("Square closure: %.3f nats (SE %.3f)\n", closure, sqrt(sum(se^2))))
+  # The closure cannot see an error in one cell's log Z, which enters two edges
+  # with opposite signs (penguin #68; #159)
+  cat("  (the closure is blind to an error in any one cell's log Z; see the replicate spread below)\n")
   logZ <- c(b0g0 = 0, b1g0 = e[["b0g0 b1g0"]], b0g1 = e[["b0g0 b0g1"]],
             b1g1 = mean(c(e[["b0g0 b1g0"]] + e[["b1g0 b1g1"]], e[["b0g0 b0g1"]] + e[["b0g1 b1g1"]])))
   prob <- exp(logZ - LogSumExp(logZ))
@@ -360,6 +375,56 @@ if (!is.null(edges) && nrow(edges) == 4) {
   print(res, row.names = FALSE)
   utils::write.csv(res, file.path(root, "model-probabilities.csv"), row.names = FALSE)
   writeLines(sprintf("closure %.4f se %.4f", closure, sqrt(sum(se^2))), file.path(root, "closure.txt"))
+}
+# Replicate spread of each cell's log Z (#159; ported from the penguin
+# pipeline, #68).  The closure above cannot detect an error in one cell: its
+# log Z enters two edges with opposite signs.  So for
+# each of the four cells c and each neighbour n (the nearest point with chains
+# along beta and along gamma: the next cell, or a ladder rung), bridge
+# replicate r of c alone against the pooled chains of n.  Each gives
+# log Z_c - log Z_n from one chain of c; over r these share the draws of n, so
+# their spread is that of the cell's own replicates.  Chains that sample one
+# posterior agree within their SEs.  An error common to every replicate of a
+# cell stays invisible.
+ReplicateSpread <- function() {
+  pts <- unique(ch[ch$power == 1, c("beta", "gamma")])
+  rows <- list()
+  for (i in seq_len(nrow(cellTable))) {
+    cell <- c(cellTable$beta[i], cellTable$gamma[i])
+    reps <- sort(unique(ch$rep[ch$power == 1 & ch$beta == cell[1] & ch$gamma == cell[2]]))
+    if (length(reps) < 2L) next
+    for (along in 1:2) {
+      v <- pts[pts[[3L - along]] == cell[3L - along] & pts[[along]] != cell[along], along]
+      if (!length(v)) next
+      nbr <- cell
+      nbr[along] <- v[which.min(abs(v - cell[along]))]
+      xn <- Draws(nbr)
+      L <- function(x) LogQ(x, cell[1], cell[2]) - LogQ(x, nbr[1], nbr[2])
+      One <- function(rep = NULL) BridgeTwo(L(xn), L(Draws(cell, rep)))
+      pooled <- One()$logBF
+      per <- lapply(reps, One)
+      rows[[length(rows) + 1L]] <- data.frame(
+        cell = CellLabel(cell[1], cell[2]), neighbour = CellLabel(nbr[1], nbr[2]), rep = reps,
+        logZ = vapply(per, `[[`, 0, "logBF"), se = vapply(per, `[[`, 0, "se"), pooled = pooled,
+        deviation = vapply(per, `[[`, 0, "logBF") - pooled)
+    }
+  }
+  if (length(rows)) do.call(rbind, rows)
+}
+spread <- ReplicateSpread()
+if (!is.null(spread)) {
+  byPair <- split(spread, factor(paste(spread$cell, spread$neighbour),
+                                 unique(paste(spread$cell, spread$neighbour))))
+  cat("Replicate spread of each cell's log Z (one replicate of the cell against the pooled\n",
+      "chains of the neighbour; logZ = log Z(cell) - log Z(neighbour), in nats):\n", sep = "")
+  print(do.call(rbind, lapply(byPair, function(x) {
+    data.frame(cell = x$cell[1], neighbour = x$neighbour[1], reps = nrow(x), pooled = x$pooled[1],
+               sd = stats::sd(x$logZ), range = diff(range(x$logZ)), maxSe = max(x$se),
+               perReplicate = paste(format(x$logZ, digits = 5), collapse = " "))
+  })), row.names = FALSE, digits = 4)
+  cat("  (replicates of a cell that sample one posterior agree within their SEs; an error common\n",
+      "   to all replicates of a cell is invisible here too)\n", sep = "")
+  utils::write.csv(spread, file.path(root, "logz-replicates.csv"), row.names = FALSE)
 }
 # Character-power stepping-stone per cell with power chains: only chains of
 # the CET_MKV variant (as penguin #75), without the chains left out.  Ladders

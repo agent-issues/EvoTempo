@@ -52,6 +52,10 @@
 #    all stop combine.
 # 12. chains-used.csv (R103-12) lists every chain with its role, including the
 #    chains left out.
+# 13. #159 (penguin #68): combine writes logz-replicates.csv (each cell's log Z
+#    relative to a neighbour, one replicate of the cell at a time): its pooled
+#    value is the edge's log BF, replicates of one posterior agree, a replicate
+#    that disagrees stands out, and a stopped combine leaves no such file.
 # Stops with an error if a check fails.
 if (nzchar(Sys.getenv("CET_LOAD_ALL"))) {
   suppressMessages(pkgload::load_all(".", quiet = TRUE))
@@ -442,6 +446,47 @@ unlink(root11, recursive = TRUE)
 res <- Combine(file.path(tempdir(), "no-such-root"))
 Check(res$status != 0L && any(grepl("does not exist", res$out)),
       "combine stops on a run root that does not exist")
+
+# ---- 13. #159: the replicate spread of each cell's log Z (penguin #68) ------------
+root13 <- tempfile("spread")
+for (lab in cells4) for (rep in 1:3) MakeChain(root13, lab, rep, cross = TRUE)
+Launch(root13, cells4, 3)
+before <- Combine(root13)
+spreadFile <- file.path(root13, "logz-replicates.csv")
+sp <- if (file.exists(spreadFile)) utils::read.csv(spreadFile)
+e <- before$edges
+Check(before$status == 0L && !is.null(sp) && nrow(sp) == 4L * 2L * 3L &&
+        identical(names(sp), c("cell", "neighbour", "rep", "logZ", "se", "pooled", "deviation")),
+      "#159: combine writes logz-replicates.csv, one row per cell, neighbour and replicate")
+Pooled <- function(cell, nbr) sp$pooled[sp$cell == cell & sp$neighbour == nbr][1]
+Check(abs(Pooled("b1g0", "b0g0") - e$logBF[e$from == "b0g0" & e$to == "b1g0"]) < 1e-8 &&
+        abs(Pooled("b0g0", "b1g0") + e$logBF[e$from == "b0g0" & e$to == "b1g0"]) < 1e-8 &&
+        abs(Pooled("b1g1", "b1g0") - e$logBF[e$from == "b1g0" & e$to == "b1g1"]) < 1e-8,
+      "#159: with every replicate pooled, log Z(cell) - log Z(neighbour) is the edge's log BF")
+Say("#159 replicates of one posterior: max |deviation| %.4f nats, max SE %.4f", max(abs(sp$deviation)),
+    max(sp$se))
+Check(max(abs(sp$deviation)) < 0.05 && any(grepl("^Replicate spread of each cell's log Z", before$out)),
+      "#159: replicates that sample one posterior agree, and the spread is printed")
+# One replicate of b1g0 whose draws score 1 nat higher under beta = 1 than the
+# others': its row stands out, the other replicates' rows do not
+crossFile <- file.path(root13, "b1g0_run2", "cross.csv")
+x <- utils::read.csv(crossFile, check.names = FALSE)
+x$aug_b1 <- x$aug_b1 + 1
+utils::write.csv(x, crossFile, row.names = FALSE)
+res <- Combine(root13)
+sp2 <- utils::read.csv(spreadFile)
+odd <- sp2$cell == "b1g0" & sp2$neighbour == "b0g0"
+Say("#159 b1g0_run2 shifted by 1 nat: log Z(b1g0) - log Z(b0g0) per replicate %s (before %s)",
+    paste(format(sp2$logZ[odd], digits = 5), collapse = " "), paste(format(sp$logZ[odd], digits = 5), collapse = " "))
+Check(res$status == 0L && abs(sp2$logZ[odd & sp2$rep == 2] - sp$logZ[odd & sp$rep == 2]) > 0.2 &&
+        max(abs(sp2$logZ[odd & sp2$rep != 2] - sp$logZ[odd & sp$rep != 2])) < 1e-8 &&
+        diff(range(sp2$logZ[odd])) > 10 * diff(range(sp$logZ[odd])),
+      "#159: a replicate that disagrees shows in the spread of its cell, the others are unchanged")
+# The replicate spread is one of combine's outputs: a stop leaves none
+utils::write.csv(x[, 1:3], crossFile, row.names = FALSE)
+res <- Combine(root13)
+Check(res$status != 0L && !file.exists(spreadFile), "#159: a stopped combine leaves no logz-replicates.csv")
+unlink(root13, recursive = TRUE)
 
 if (!is.null(outFile)) writeLines(lines, outFile)
 if (length(fail)) stop("check-labels.R FAILED: ", paste(fail, collapse = "; "))

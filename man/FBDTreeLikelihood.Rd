@@ -51,6 +51,9 @@ tempo generator (spec section 7.2).
 Each branch from age \eqn{\tau_c} to \eqn{\tau_p} contributes
 \eqn{q(\tau_c) / q(\tau_p)}, with
 \eqn{q(t) = 2(1 - c_2^2) + e^{-c_1 t}(1 - c_2)^2 + e^{c_1 t}(1 + c_2)^2}.
+With \code{rho = 0}, a tree without extant tips (a sampling window that ends
+before the present) has a finite likelihood, and one with an extant tip a
+likelihood of zero.
 }
 \examples{
 tree <- structure(list(edge = rbind(c(4, 5), c(5, 1), c(5, 2), c(4, 3)),

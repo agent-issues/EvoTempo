@@ -264,6 +264,9 @@ DCETModel <- function(nBin = 26, zRange = c(-5, 5),
 #' path.
 #' @param nState Integer giving the number of character states.
 #' @param rtol,atol Numerics giving the tolerances of the stiff solver.
+#' Within a branch, \eqn{D} is rescaled to maximum 1 whenever its maximum
+#' falls below `min(atol / rtol, 0.01)`, so that its error is controlled
+#' relative to its size however far it decays along the branch.
 #' @inheritParams TempoEngine
 #' @returns `TreeLikelihood()` returns the natural logarithm of the
 #' likelihood.
@@ -373,18 +376,24 @@ TreeLikelihood <- function(tree, par, model = DCETModel(), character = NULL,
     D[seq_len(nTip), ] <- D[seq_len(nTip), ] * tipMask
   }
   sigma <- lambda + mu + psi
+  # D on the branch above v at toAge, scaled by exp(-attr(, "logScale"))
   Branch <- function(v, toAge) {
     .BranchODE(D[v, ], E(age[[v]]), toAge - age[[v]], Q, lambda, mu, sigma,
                rtol, atol)
   }
   for (v in tree[["postorder"]]) {
     kids <- tree[["kids"]][v - nTip, ]
-    value <- if (tree[["sampled"]][v - nTip]) {
+    if (tree[["sampled"]][v - nTip]) {
       isSA <- kids <= nTip & tipType[pmin(kids, nTip)] == "ancestor"
-      psi * (1 - removal) * Branch(kids[!isSA], age[[v]]) *
+      b1 <- Branch(kids[!isSA], age[[v]])
+      shift <- attr(b1, "logScale")
+      value <- psi * (1 - removal) * as.vector(b1) *
         (if (is.null(tipMask)) 1 else tipMask[kids[isSA], ])
     } else {
-      Branch(kids[[1]], age[[v]]) * Branch(kids[[2]], age[[v]]) *
+      b1 <- Branch(kids[[1]], age[[v]])
+      b2 <- Branch(kids[[2]], age[[v]])
+      shift <- attr(b1, "logScale") + attr(b2, "logScale")
+      value <- as.vector(b1) * as.vector(b2) *
         (if (v == tree[["root"]] && !origin) 1 else lambda)
     }
     scale <- max(value)
@@ -392,11 +401,13 @@ TreeLikelihood <- function(tree, par, model = DCETModel(), character = NULL,
       return(-Inf)
     }
     D[v, ] <- value / scale
-    logScale <- logScale + log(scale)
+    logScale <- logScale + shift + log(scale)
   }
   top <- D[tree[["root"]], ]
   if (origin) {
-    top <- Branch(tree[["root"]], topAge)
+    b1 <- Branch(tree[["root"]], topAge)
+    top <- as.vector(b1)
+    logScale <- logScale + attr(b1, "logScale")
   }
   survive <- if (condition == "none") {
     rep(1, nBin)
@@ -421,36 +432,58 @@ TreeLikelihood <- function(tree, par, model = DCETModel(), character = NULL,
   }
 }
 
-# Integrate (E, D) jointly over age span `span` from D0, E0
+# Integrate (E, D) jointly over age span `span` from D0, E0.
+# Returns D scaled by exp(-logScale), with attribute `logScale`.
+# D is linear and homogeneous, so it can be rescaled within the branch: the
+# solve stops whenever max D falls to `floorD`, below which the error weight
+# atol + rtol |D| would be dominated by atol, and restarts from D / max D
+# (#90; PruneTreeCpp() rescales at the end of each solver step instead)
 .BranchODE <- function(D0, E0, span, Q, lambda, mu, sigma, rtol, atol) {
-  if (span <= 0 || !(max(D0) > 0)) {
-    return(D0)
+  scale <- max(D0)
+  if (span <= 0 || !(scale > 0)) {
+    return(structure(D0, logScale = 0))
   }
   nBin <- length(D0)
   eIdx <- seq_len(nBin)
   dIdx <- nBin + eIdx
-  scale <- max(D0)
-  out <- .Integrate(
-    c(E0, D0 / scale), span,
-    function(t, y) {
-      e <- y[eIdx]
-      d <- y[dIdx]
-      g <- 2 * lambda * e - sigma
-      c(mu - sigma * e + lambda * e * e + as.vector(Q %*% e),
-        g * d + as.vector(Q %*% d))
-    },
-    function(t, y) {
-      e <- y[eIdx]
-      jac <- matrix(0, 2 * nBin, 2 * nBin)
-      g <- 2 * lambda * e - sigma
-      jac[eIdx, eIdx] <- .AddDiag(Q, g)
-      jac[dIdx, dIdx] <- .AddDiag(Q, g)
-      jac[cbind(dIdx, eIdx)] <- 2 * lambda * y[dIdx]
-      jac
-    },
-    rtol, atol
-  )
-  pmax(out[1, dIdx], 0) * scale
+  floorD <- min(atol / rtol, 1e-2)
+  Func <- function(t, y, p) {
+    e <- y[eIdx]
+    d <- y[dIdx]
+    g <- 2 * lambda * e - sigma
+    list(c(mu - sigma * e + lambda * e * e + as.vector(Q %*% e),
+           g * d + as.vector(Q %*% d)))
+  }
+  Jac <- function(t, y, p) {
+    e <- y[eIdx]
+    jac <- matrix(0, 2 * nBin, 2 * nBin)
+    g <- 2 * lambda * e - sigma
+    jac[eIdx, eIdx] <- .AddDiag(Q, g)
+    jac[dIdx, dIdx] <- .AddDiag(Q, g)
+    jac[cbind(dIdx, eIdx)] <- 2 * lambda * y[dIdx]
+    jac
+  }
+  y <- c(E0, D0 / scale)
+  logScale <- log(scale)
+  repeat {
+    sol <- lsode(y, c(0, span), Func, parms = NULL, jacfunc = Jac,
+                 jactype = "fullusr",
+                 rootfunc = function(t, y, p) max(y[dIdx]) - floorD,
+                 rtol = rtol, atol = atol, maxsteps = 1e6)
+    if (attr(sol, "istate")[[1]] < 0) {
+      stop(.kSolverFailed)  # nocov
+    }
+    end <- nrow(sol)
+    y <- unname(sol[end, -1L])
+    span <- span - sol[end, 1L]
+    if (is.null(attr(sol, "troot")) || !(span > 0)) {
+      break
+    }
+    top <- max(y[dIdx])
+    y[dIdx] <- y[dIdx] / top
+    logScale <- logScale + log(top)
+  }
+  structure(pmax(y[dIdx], 0), logScale = logScale)
 }
 
 #' Constant-rate fossilized birth-death tree likelihood
@@ -464,6 +497,9 @@ TreeLikelihood <- function(tree, par, model = DCETModel(), character = NULL,
 #' Each branch from age \eqn{\tau_c} to \eqn{\tau_p} contributes
 #' \eqn{q(\tau_c) / q(\tau_p)}, with
 #' \eqn{q(t) = 2(1 - c_2^2) + e^{-c_1 t}(1 - c_2)^2 + e^{c_1 t}(1 + c_2)^2}.
+#' With `rho = 0`, a tree without extant tips (a sampling window that ends
+#' before the present) has a finite likelihood, and one with an extant tip a
+#' likelihood of zero.
 #'
 #' @inheritParams TreeLikelihood
 #' @inheritParams FBDExtinction
@@ -493,6 +529,10 @@ FBDTreeLikelihood <- function(tree, lambda, mu, psi = 0, rho = 1, removal = 0,
   nTip <- tree[["nTip"]]
   age <- tree[["age"]]
   tipType <- tree[["tipType"]]
+  nExtant <- sum(tipType == "extant")
+  if (nExtant && rho == 0) {
+    return(-Inf)
+  }
   LogQ <- function(t) {
     c1 <- sqrt((lambda - mu - psi)^2 + 4 * lambda * psi)
     c2 <- -(lambda - mu - 2 * lambda * rho - psi) / c1
@@ -510,7 +550,9 @@ FBDTreeLikelihood <- function(tree, lambda, mu, psi = 0, rho = 1, removal = 0,
                     none = 1,
                     extant = 1 - FBDExtinction(topAge, lambda, mu + removal * psi, 0, rho),
                     survival = 1 - FBDExtinction(topAge, lambda, mu, psi, rho))
-  branches + nBif * log(lambda) + sum(tipType == "extant") * log(rho) +
+  branches + nBif * log(lambda) +
+    # No extant tip, no rho factor: rho = 0 is then allowed (#90)
+    (if (nExtant) nExtant * log(rho) else 0) +
     sum(log(psi * (removal + (1 - removal) *
                      FBDExtinction(fossil, lambda, mu, psi, rho)))) +
     (if (any(tipType == "ancestor")) {

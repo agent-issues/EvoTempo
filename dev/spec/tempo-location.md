@@ -316,6 +316,6 @@ and raises a `legacyLocation` warning. The empirical pipelines' checkpoints reco
 - scoring one in a Bayes-factor eval is refused;
 - a checkpoint from before #116 is refused, because it records no location.
 
-If V5, or the error budget that V0 reports, shows that the mean-rate model does not work for one dataset, this spec is revised for all of them. No
-dataset-specific switch is added. The `CET_FBD_SCALE` and `CET_S_MAX` switches on `hymenoptera-cet-pipeline` are removed
-when that pipeline moves to the new model.
+If V5, or the error budget that V0 reports, shows that the mean-rate model does not work for one dataset, this spec
+is revised for all of them. No dataset-specific switch is added. The `CET_FBD_SCALE` and `CET_S_MAX` switches on
+`hymenoptera-cet-pipeline` are removed when that pipeline moves to the new model.

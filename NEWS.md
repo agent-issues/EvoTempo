@@ -139,7 +139,9 @@
   computes only the slices its bridges cross.  On the penguin data, on one
   core, an iteration takes 0.13 s instead of 0.17 at K = 26, 0.22 s instead
   of 0.40 at K = 51, and 0.63 s instead of 2.0 at K = 101.  Seeded chains
-  match those of the old engine run with `dstevr`'s eigenpairs.
+  differ from those of earlier versions, because `dstevr`'s eigenpairs round
+  differently from `eigen()`'s; with the same eigenpairs they are the same
+  bit for bit.
   `EVOTEMPO_CACHE_CHECK=1` checks the cached values before every move
   ([#126](https://github.com/agent-issues/EvoTempo/issues/126)).
 - Faster character likelihood on `MkCharacters()` partitions with the C++

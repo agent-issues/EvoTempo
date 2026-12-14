@@ -1,0 +1,34 @@
+name: Performance lever
+description: One way to make runs finish sooner, and what is known about it.
+labels: ["profiling"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Lever kind
+      options:
+        - "time per iteration (throughput)"
+        - "iterations to a converged sample (efficiency)"
+    validations: {required: true}
+  - type: input
+    id: area
+    attributes:
+      label: Area
+      description: Focus-area number and name.
+    validations: {required: true}
+  - type: textarea
+    id: claim
+    attributes:
+      label: Claim and predicted gain
+      description: What changes, on which configurations, and the gain you expect.
+    validations: {required: true}
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Census or baseline runs, drivers and PRs. Name the host each timing came from.
+  - type: input
+    id: reopen
+    attributes:
+      label: Reopen if
+      description: Required when closing as not planned. What measurement would make this worth retrying?

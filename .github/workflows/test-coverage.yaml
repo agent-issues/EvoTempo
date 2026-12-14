@@ -38,5 +38,15 @@ jobs:
               }
               stop(e)
             })
-          covr::codecov(coverage = cov, token = "${{ secrets.CODECOV_TOKEN }}")
+          covr::to_cobertura(cov)
         shell: Rscript {0}
+
+      # Fails the job if the upload fails, so a green job means Codecov has
+      # the report (#64)
+      - uses: codecov/codecov-action@v5
+        with:
+          files: ./cobertura.xml
+          plugins: noop
+          disable_search: true
+          fail_ci_if_error: true
+          token: ${{ secrets.CODECOV_TOKEN }}

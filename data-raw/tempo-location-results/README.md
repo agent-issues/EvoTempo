@@ -52,7 +52,7 @@ from `v0/decomposition-t*.txt`. There is no decomposition at t = 0.2 or 0.6.
   `"bm"` on the shifted window to <= 1.4e-5.
 
 **Top-three-bin mass.**
-- **Root prior:** 7.3e-4 at s = 0.96, falling to 1.3e-4 (`top3Prior`).
+- **Root prior:** 7.34e-4 at s = 0.96, falling to 1.3e-4 (`top3Prior`).
 - **e^x-tilted lineage law** (`top3Tilt`): 1.1e-3, 2.1e-3, 4.4e-3, 9.8e-3, 0.024 and 0.058. Under SqRA this law is
   exactly phi(z_k) e^{s z_k} normalised, so its top-three mass at K = 26 on [-5, 5] is about 1 - Phi(4 - s). That
   exceeds 1e-3 for every s > 0.93, so the criterion was unmeetable at this window from the outset.
@@ -62,14 +62,14 @@ threshold is withdrawn and the default grid K = 26 on z ∈ [−5, 5] is fixed f
 the error budget as follows:
 - **Time: met** up to s = 2.04 (46-76 s); s = 2.46 takes 117-187 s.
 - **K = 26 vs K = 51 same-window difference:** 0.125, 0.130, 0.189 and 0.235 log units at s = 0.96, 1.40, 2.04, 2.46.
-  This is the K = 26 discretisation error of the tree likelihood, which is independent of Q at β = 0. The (1, 0)
-  cell's correction is measured as `log mean(L51/L26)` over its posterior draws with `TreeLikelihood()` at both
+  This is the K = 26 discretisation error of the tree likelihood. At β = 0 that likelihood does not use Q, so it has
+  no such error. The (1, 0) cell's correction is measured as `log mean(L51/L26)` over its posterior draws with `TreeLikelihood()` at both
   grids. At γ = 1 the character likelihood also depends on the grid, through the tempo paths; that error is not
   measured for (0, 1) or (1, 1), and only a single-character indication is reported; see
   `dev/spec/tempo-location.md` §V0.
 - **Window condition:** z_max ≳ s + 4.1 at h = 0.4, so z_max = 5 is adequate for s ≤ 0.9. Each production run
   reports the posterior mass of s past 0.9 (at the default grid), the root-prior top-three mass (`top3Prior`,
-  ≤ 7.3e-4 here) and the e^{x}-tilted law's `top3Tilt` (1.1e-3 at s = 0.96 up to 0.058 at s = 2.46).
+  ≤ 7.34e-4 here) and the e^{x}-tilted law's `top3Tilt` (1.1e-3 at s = 0.96 up to 0.058 at s = 2.46).
 - **Revisit at K = 51** for every dataset if the engine's per-call cost at K = 51 falls into the production budget.
   Until then, K = 26 is the baseline.
 

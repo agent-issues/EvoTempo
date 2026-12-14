@@ -40,11 +40,11 @@ ok   F2b: no b0g1 -> b1g1 edge from the interior rungs alone (before: -2.0)
 ok   F2b: combine names both missing end points
 nonexistent root, exit 1: Error: combine: <run root> does not exist
 ok   combine stops on a run root that does not exist
-#101 4 cells x 2 with launch.csv, exit 0: Expected chains (mkv pattern): 8 (/local/slurm.19473175/RtmpPfVSyz/sete10f21f50f8/launch.csv); found 8; missing 0; not complete 0; not in the launch record 0
+#101 4 cells x 2 with launch.csv, exit 0: Expected chains (mkv pattern): 8 (C:\Users\pjjg18\AppData\Local\Temp\Rtmpovbzra\set7130114f68f5/launch.csv); found 8; missing 0; not complete 0; not in the launch record 0
 ok   #101: complete chain set, combine exits 0 with 4 edges
-#101 b1g0_run2/cross.csv removed, exit 1: Expected chains (mkv pattern): 8 (/local/slurm.19473175/RtmpPfVSyz/sete10f21f50f8/launch.csv); found 8; missing 1; not complete 0; not in the launch record 0 /   no cross.csv (eval failed or was not run): b1g0_run2
+#101 b1g0_run2/cross.csv removed, exit 1: Expected chains (mkv pattern): 8 (C:\Users\pjjg18\AppData\Local\Temp\Rtmpovbzra\set7130114f68f5/launch.csv); found 8; missing 1; not complete 0; not in the launch record 0 /   no cross.csv (eval failed or was not run): b1g0_run2
 ok   #101: a missing cross.csv stops combine, naming b1g0_run2 (before: exit 0, dropped)
-#101 ... with CET_BF_ALLOW_MISSING=b1g0_run2, exit 0: Expected chains (mkv pattern): 8 (/local/slurm.19473175/RtmpPfVSyz/sete10f21f50f8/launch.csv); found 8; missing 1; not complete 0; not in the launch record 0 / Left out on request (CET_BF_ALLOW_MISSING): b1g0_run2 (from bridges and stepping-stone)
+#101 ... with CET_BF_ALLOW_MISSING=b1g0_run2, exit 0: Expected chains (mkv pattern): 8 (C:\Users\pjjg18\AppData\Local\Temp\Rtmpovbzra\set7130114f68f5/launch.csv); found 8; missing 1; not complete 0; not in the launch record 0 / Left out on request (CET_BF_ALLOW_MISSING): b1g0_run2 (from bridges and stepping-stone)
 ok   #101: explicit opt-out, exit 0 and b1g0_run2 reported as left out
 ok   #101: an opt-out naming an unexpected chain stops
 ok   #101: a chain not in the launch record stops combine
@@ -59,7 +59,7 @@ ok   #104: CET_BF_TOL = 0.01 accepts |check| = 1e-3
 ok   #104: a cross.csv from before #104 (no checkChar) stops combine, naming b1g1_run2
 ok   #103: a complete run writes bayes-factors.csv, model-probabilities.csv, closure.txt, chains-used.csv
 ok   R103-3: a stop leaves none of the earlier outputs (before: all three, unchanged)
-R103-2 b0g1_run2 unfinished, exit 1: Expected chains (mkv pattern): 8 (/local/slurm.19473175/RtmpPfVSyz/review103e10f29347bc1/launch.csv); found 8; missing 0; not complete 1; not in the launch record 0
+R103-2 b0g1_run2 unfinished, exit 1: Expected chains (mkv pattern): 8 (C:\Users\pjjg18\AppData\Local\Temp\Rtmpovbzra\review10371306da3756d/launch.csv); found 8; missing 0; not complete 1; not in the launch record 0
 ok   R103-2: an unfinished chain stops combine
 ok   R103-2: CET_BF_ALLOW_INCOMPLETE=b0g1_run2 uses it and says so
 ok   R103-2: a segment added after eval stops combine
@@ -74,3 +74,10 @@ ok   R103-13: a cross.csv without the rung's column names it (before: 'missing v
 ok   R103-10: a record with no chain of the CET_MKV variant stops combine
 ok   R103-2: |check| 5e-5 within CET_BF_TOL 1e-4 but beyond the recorded evalTol 1e-5 stops combine
 ok   R103-2: the same check with evalTol 1e-4 passes
+ok   #159: combine writes logz-replicates.csv, one row per cell, neighbour and replicate
+ok   #159: with every replicate pooled, log Z(cell) - log Z(neighbour) is the edge's log BF
+#159 replicates of one posterior: max |deviation| 0.0055 nats, max SE 0.0050
+ok   #159: replicates that sample one posterior agree, and the spread is printed
+#159 b1g0_run2 shifted by 1 nat: log Z(b1g0) - log Z(b0g0) per replicate -3.9961 -3.7018 -3.9898 (before -3.9961 -3.9950 -3.9898)
+ok   #159: a replicate that disagrees shows in the spread of its cell, the others are unchanged
+ok   #159: a stopped combine leaves no logz-replicates.csv

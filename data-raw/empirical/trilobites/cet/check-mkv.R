@@ -44,7 +44,8 @@
 #    nodes without a sampled ancestor, the root included under an origin), so
 #    it is a constant only for a given tree (nBif changes with the number of
 #    sampled ancestors); each point's residual from it must be <= the same
-#    tolerance.  TempoMCMC() adds nBif ln 2 in every tree-move ratio
+#    tolerance, as must the difference between the default tolerances and
+#    atol = 1e-30 (#166).  TempoMCMC() adds nBif ln 2 in every tree-move ratio
 #    (.TreeMove()), so the sampled tree density is RevBayes's + ln(n!), the
 #    same constant for every tree; the samples' logPost does not include
 #    nBif ln 2.  (FBDTreeLikelihood(),
@@ -213,13 +214,15 @@ Shifted <- function(tree, by) {
   tree$range <- tree$range - by
   tree
 }
-# TreeLikelihood() integrates D rescaled to 1 at the start of each branch,
-# with absolute tolerance atol (default 1e-14).  On a long branch where D
-# decays below atol (grid case 6: psi 0.3 and a 100-Myr stem) the default
-# loses accuracy: there it is 9.3 nats too high, and the engines disagree
-# (column cetDefaultTol).  TempoMCMC() does not use TreeLikelihood() (its
-# target is .LogAugmented(), which integrates no D), so the check uses
-# atol = 1e-30, at which both engines agree with RevBayes.
+# TreeLikelihood() integrates D with absolute tolerance atol (default 1e-14).
+# Before #90 (PR #157) D was rescaled only at the start of each branch, so on
+# a long branch where D decays below atol (grid case 6: psi 0.3 and a 100-Myr
+# stem) the default lost accuracy: 9.3 nats too high, the engines disagreeing.
+# D is now renormalised within the branch, and the default (column
+# cetDefaultTol, C++ engine) is within 1.3e-10 of atol = 1e-30 on every case
+# (#166).  The check keeps atol = 1e-30, at which both engines agree with
+# RevBayes, so that its results stay comparable with runs before #90; it also
+# requires the default to agree with it.
 atol <- 1e-30
 ModelNone <- function() {
   m <- CetModel(0, 0)
@@ -258,6 +261,9 @@ if (max(abs(fbd$residual)) > tol || max(abs(fbd$revbayes - fbd$cetR - offset)) >
 }
 if (spread[["cet"]] > tol || spread[["cetR"]] > tol) {
   fail <- c(fail, "beta = 0 tree density is not RevBayes's dnFBDP up to a constant")
+}
+if (max(abs(fbd$cetDefaultTol - fbd$cet)) > tol) {
+  fail <- c(fail, "TreeLikelihood() at default tolerances differs from atol = 1e-30")
 }
 if (spread[["controlNone"]] < 1e-2 || spread[["controlYoungestTip"]] < 1e-2) {
   fail <- c(fail, "a negative control passed: the conditioning check has no power")

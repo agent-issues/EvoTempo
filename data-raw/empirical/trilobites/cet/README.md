@@ -150,9 +150,12 @@ and 3.16 nats).
 **Engine findings** (not used by `TempoMCMC()`, whose target is `.LogAugmented()` and whose frozen
 messages use eigendecomposed slice exponentials): `FBDTreeLikelihood()` returns NaN with rho = 0
 and no extant tip (it adds 0 x log 0); `TreeLikelihood()`'s default `atol = 1e-14` on the rescaled D
-is too loose on long branches where D decays far (grid case 6, psi 0.3 and a 100-Myr stem: 9.3
-nats too high, the engines disagree), so `check-mkv.R` uses `atol = 1e-30`, at which both engines
-agree with RevBayes.  An issue draft is with the lead.
+was too loose on long branches where D decays far (grid case 6, psi 0.3 and a 100-Myr stem: 9.3
+nats too high, the engines disagreed), so `check-mkv.R` uses `atol = 1e-30`, at which both engines
+agree with RevBayes.  #90 (PR #157) fixed this by renormalising D within the branch: the default is
+now within 1.3e-10 nats (C++) and 6.6e-7 (R) of `atol = 1e-30` on all six cases, and `check-mkv.R`
+requires that (#166).  The committed `smoke-results/` predate #90: their `cetDefaultTol` column for
+case 6 (-799.36) is `main` before the fix.
 
 ## Character model (`common.R`, `MkCharacters()`)
 

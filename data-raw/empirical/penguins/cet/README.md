@@ -185,7 +185,11 @@ implementation in the package (#47) would remove most of the extra cost.
 
 The total-evidence baseline found that random FBD starting trees trap the
 chains (crown 3-7 Ma, crown fossils outside the crown), so every chain starts
-from a tree of the RevBayes total-evidence posterior.  No MCC tree is used:
+from a tree of the RevBayes total-evidence posterior.  Starting young does
+not trap stage 1: chains of cells (0,0) and (1,1) started from young-crown
+trees leave the young region within a few hundred iterations and do not
+return, as does the morphology-only RevBayes comparator (#108; cells (0,1)
+and (1,0) untested; stage 2 still to be tested).  No MCC tree is used:
 
     Rscript data-raw/empirical/penguins/cet/select-start-tree.R <run root> <out dir> [burn-in] [clock]
     Rscript data-raw/empirical/penguins/cet/prepare.R <out dir>/start-tree-sample.nex $(cat <out dir>/start-tree-origin.txt)

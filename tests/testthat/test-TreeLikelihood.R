@@ -175,3 +175,71 @@ test_that("Trees incompatible with crown conditioning have zero likelihood", {
   expect_false(.Compatible(fossilsOnly, "extant", origin = TRUE))
   expect_true(.Compatible(tt, "extant", origin = TRUE))
 })
+
+test_that("D keeps relative accuracy on long decaying branches (#90)", {
+  # Two fossils on ~300-unit branches: D decays by ~e^-60, far below atol.
+  # Before #90 both engines were 65-68 nats too high here at default
+  # tolerances (data-raw/issue90-results/)
+  long <- TempoTree(Phylo(rbind(c(4, 5), c(5, 1), c(5, 2), c(4, 3)),
+                          c(10, 300, 290, 310), c("a", "b", "c")),
+                    tipType = c("fossil", "fossil", "extant"))
+  long$stem <- 20
+  par <- list(lambda = 0.2, mu = 0.15, psi = 0.05, theta = 0.1, s = 0.5)
+  model <- DCETModel(nBin = 11, zRange = c(-3, 3), beta = 0, rho = 0.5,
+                     condition = "survival", start = "origin")
+  fbd <- FBDTreeLikelihood(long, 0.2, 0.15, 0.05, 0.5, condition = "survival",
+                           start = "origin")
+  cpp <- TreeLikelihood(long, par, model, engine = "cpp")
+  r <- TreeLikelihood(long, par, model, engine = "R")
+  expect_lt(abs(cpp - fbd), 1e-6)
+  expect_lt(abs(r - fbd), 1e-6)
+  expect_equal(cpp, r, tolerance = 1e-8)
+  # Tempo-dependent: against the tight-tolerance value
+  model$beta <- 1
+  tight <- TreeLikelihood(long, par, model, atol = 1e-40, engine = "cpp")
+  cpp <- TreeLikelihood(long, par, model, engine = "cpp")
+  r <- TreeLikelihood(long, par, model, engine = "R")
+  expect_lt(abs(cpp - tight), 1e-6)
+  expect_lt(abs(r - tight), 1e-6)
+  expect_equal(cpp, r, tolerance = 1e-8)
+  # The branch solution: D, renormalised within the branch, and its log scale
+  D0 <- c(0.2, 1, 0.5)
+  Q <- matrix(c(-1, 1, 0, 0.5, -1, 0.5, 0, 1, -1), 3, byrow = TRUE)
+  Branch <- function(atol) {
+    d <- .BranchODE(D0 * 3, rep(0.4, 3), 200, Q, c(0.2, 0.3, 0.4), 0.15,
+                    c(0.4, 0.5, 0.6), 1e-10, atol)
+    log(as.vector(d)) + attr(d, "logScale")
+  }
+  branch <- Branch(1e-14)
+  expect_lt(max(branch), -30)
+  expect_equal(branch, Branch(1e-60), tolerance = 1e-8)
+  expect_equal(attr(.BranchODE(D0, rep(0.4, 3), 0, Q, 0.2, 0.15, 0.4, 1e-10,
+                               1e-14), "logScale"), 0)
+})
+
+test_that("FBDTreeLikelihood() handles rho = 0 (#90)", {
+  # All-fossil tree, sampling window ending before the present
+  fossils <- TempoTree(Phylo(rbind(c(4, 5), c(5, 1), c(5, 2), c(4, 3)),
+                             c(1, 2, 2.5, 3), c("a", "b", "c")),
+                       ages = c(1.5, 1, 0.5, 4.5, 3.5),
+                       tipType = rep("fossil", 3))
+  fossils$stem <- 1
+  par <- list(lambda = 0.5, mu = 0.3, psi = 0.2, theta = 0.4, s = 1)
+  model <- DCETModel(nBin = 11, zRange = c(-2, 2), beta = 0, rho = 0,
+                     condition = "survival", start = "origin")
+  fbd <- FBDTreeLikelihood(fossils, 0.5, 0.3, 0.2, rho = 0,
+                           condition = "survival", start = "origin")
+  expect_true(is.finite(fbd))
+  expect_equal(TreeLikelihood(fossils, par, model, engine = "cpp"), fbd,
+               tolerance = 1e-8)
+  expect_equal(TreeLikelihood(fossils, par, model, engine = "R"), fbd,
+               tolerance = 1e-8)
+  # An extant tip cannot be sampled with rho = 0
+  extant <- TempoTree(Phylo(rbind(c(4, 5), c(5, 1), c(5, 2), c(4, 3)),
+                            c(1, 2, 2, 3), c("a", "b", "c")),
+                      tipType = c("fossil", "extant", "extant"))
+  for (condition in c("none", "survival", "extant")) {
+    expect_equal(FBDTreeLikelihood(extant, 0.5, 0.3, 0.2, rho = 0,
+                                   condition = condition), -Inf)
+  }
+})

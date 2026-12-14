@@ -182,22 +182,38 @@ double PruneTreeCpp(List tree, NumericMatrix Q, NumericVector lambda,
   // One solver for every branch, so each starts from the last step size
   Radau5 solver(rtol, atol);
   std::vector<double> y(2 * K);
-  // D after integrating node v's D up to toAge
-  auto Branch = [&](int v, double toAge, std::vector<double>& out) {
+  // Below this max D the solver's error weight atol + rtol |D| would be
+  // dominated by atol, so D is renormalised (#90; .BranchODE())
+  const double floorD = std::min(atol / rtol, 1e-2);
+  // D after integrating node v's D up to toAge, scaled to max 1 if the
+  // branch was integrated; returns the log of the scale factor
+  auto Branch = [&](int v, double toAge, std::vector<double>& out) -> double {
     const double* d0 = Dv(v);
     out.assign(d0, d0 + K);
     const double span = toAge - tr.age[v];
     const double scale = *std::max_element(d0, d0 + K);
-    if (span <= 0 || !(scale > 0)) return;
+    if (span <= 0 || !(scale > 0)) return 0.0;
     const double* e0 = E(tr.age[v]);
     for (int k = 0; k < K; ++k) {
       y[k] = e0[k];
       y[K + k] = d0[k] / scale;
     }
-    if (!solver.Integrate(prob, y.data(), span)) {
+    double logD = std::log(scale);
+    // D is linear and homogeneous, so rescaling it within the branch is exact
+    const bool ok = solver.Integrate(prob, y.data(), span,
+                                     [&](double, double, double* yy) {
+      const double top = *std::max_element(yy + K, yy + 2 * K);
+      if (top < floorD && top > 0) {
+        for (int k = 0; k < K; ++k) yy[K + k] /= top;
+        solver.ScaleBlock(K, 2 * K, 1.0 / top);
+        logD += std::log(top);
+      }
+    });
+    if (!ok) {
       Rcpp::stop(kSolverFailed);  // # nocov
     }
-    for (int k = 0; k < K; ++k) out[k] = std::max(y[K + k], 0.0) * scale;
+    for (int k = 0; k < K; ++k) out[k] = std::max(y[K + k], 0.0);
+    return logD;
   };
 
   double logScale = 0.0;
@@ -207,13 +223,13 @@ double PruneTreeCpp(List tree, NumericMatrix Q, NumericVector lambda,
     if (tr.sampled[v - nTip]) {
       const bool sa1 = tr.IsAncestorTip(k1);
       const int cont = sa1 ? k2 : k1, sa = sa1 ? k1 : k2;
-      Branch(cont, tr.age[v], b1);
+      logScale += Branch(cont, tr.age[v], b1);
       for (int k = 0; k < K; ++k) {
         value[k] = ps[k] * (1.0 - removal) * b1[k] * (masked ? mask(sa, k) : 1.0);
       }
     } else {
-      Branch(k1, tr.age[v], b1);
-      Branch(k2, tr.age[v], b2);
+      logScale += Branch(k1, tr.age[v], b1);
+      logScale += Branch(k2, tr.age[v], b2);
       const bool noLambda = v == tr.root && !origin;
       for (int k = 0; k < K; ++k) {
         value[k] = b1[k] * b2[k] * (noLambda ? 1.0 : lam[k]);
@@ -226,7 +242,7 @@ double PruneTreeCpp(List tree, NumericMatrix Q, NumericVector lambda,
     logScale += std::log(scale);
   }
   std::vector<double> top(Dv(tr.root), Dv(tr.root) + K);
-  if (origin) Branch(tr.root, topAge, top);
+  if (origin) logScale += Branch(tr.root, topAge, top);
 
   std::vector<double> survive(K, 1.0);
   if (condition != "none") {

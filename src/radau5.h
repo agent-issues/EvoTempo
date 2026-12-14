@@ -77,7 +77,9 @@ class Radau5 {
   }
 
   // As above, calling onStep(t, h, y) after each accepted step, which ends at
-  // t with value y; Dense() then interpolates within the step.
+  // t with value y; Dense() then interpolates within the step.  onStep may
+  // rescale a block of y on which the problem is linear and homogeneous (such
+  // as D in EDProblem), provided it calls ScaleBlock() with the same factor.
   template <class P, class F>
   bool Integrate(P& prob, double* y, double span, F&& onStep) {
     if (!(span > 0)) return true;
@@ -215,7 +217,7 @@ class Radau5 {
           first = false;
           if (reject) hNew = std::min(hNew, h);
           reject = false;
-          onStep(t, h, static_cast<const double*>(y));
+          onStep(t, h, y);
           if (last) {
             h_ = std::max(hNew, h_ * 1e-3);
             return true;
@@ -231,6 +233,15 @@ class Radau5 {
       }
     }
     return true;
+  }
+
+  // Multiply components [from, to) of the stored collocation polynomial by a,
+  // after onStep has multiplied the same components of y by a: the Newton
+  // starting values of the next step then match the rescaled solution
+  void ScaleBlock(int from, int to, double a) {
+    for (std::vector<double>* v : {&cz1_, &cz2_, &cz3_}) {
+      for (int i = from; i < to; ++i) (*v)[i] *= a;
+    }
   }
 
   // Continuous output within the last accepted step [t - h, t] (RADAU5's

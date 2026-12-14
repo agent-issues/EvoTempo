@@ -14,6 +14,28 @@
 | **constructed, beta 1** | -160.2751933 | **+30.83** | **+35.15** | 3.2e-9 | 3.4e-7 | |
 
 Notes:
-- Trilobite case 6 is the example of #90. The issue's numbers (-777.6039354 tight, -768.26 / -766.26 at default tolerances) were measured on the start tree and age convention of 48e6bf7. `main` has since changed those, so the tight value here is -809.3894548 (as `cet` in `empirical/trilobites/cet/smoke-results/fbd-check.csv`).
+- Trilobite case 6 is the example of #90, run on `main`'s inputs. Its tight value (-809.3894548) and its default-tolerance value on `main` (-799.3556632, C++) match the committed `empirical/trilobites/cet/smoke-results/fbd-check.csv`, which ties the tight value to RevBayes `dnFBDP` (residual -1.1e-8). The issue's -777.6039354 (and -768.26 / -766.26 at default tolerances) were measured at 48e6bf7 and could not be reproduced from `main`'s inputs.
 - The R engine's remaining 2-7e-7 is lsode's error at rtol 1e-10: it falls tenfold at rtol 1e-11. It is also present on `main` in the cases that were not affected, and it is 1e-9 relative or less.
 - The `sec*` columns are single wall-clock timings on a shared, loaded machine and are not comparable between the two files. Repeated timings are in the PR.
+
+## Hymenoptera (`data-raw/issue90-hymenoptera.R`)
+
+This is the case from the 2026-11-11 comment on #90: the reference start tree (113 tips, root 323.8), beta = 0, rho 5e-4, condition "extant", start "root", theta 1/120, s 0.3, default tolerances. Values are TreeLikelihood() - FBDTreeLikelihood() in nats:
+
+| lambda, mu, psi | FBD | main C++ | main R | fix C++ | fix R |
+|---|---|---|---|---|---|
+| 0.2, 0.15, 0.05 | -1880.732531 | +37.1 | -Inf | 3.0e-8 | 2.2e-6 |
+| 0.5, 0.45, 0.05 | -2401.652506 | +142 | -Inf | 5.0e-8 | 3.7e-6 |
+| 1, 0.9, 0.01 | -1793.017548 | +49.4 | -Inf | 4.1e-8 | 2.2e-6 |
+
+## Stiff regime (#59; not tuned)
+
+Fixture: `stiffTree`/`stiffModel` of `tests/testthat/test-Paths.R` (K = 16, z in [-3, 3], `location = "bm"`).
+
+| s | main C++ | main R | fix C++ | fix R |
+|---|---|---|---|---|
+| 8 | -6.526686733 | -6.526686665 | -6.526686774 | -6.526686771 |
+| 12 | solver fails | -6.369497573 | solver fails | -6.369491519 |
+| 14 | solver fails | -44.028169765 | solver fails | -44.028169765 |
+
+At s = 12, #59 reports -6.369491114 as R's value at rtol 1e-13; the fix moves the default-tolerance R value towards it. The C++ failures are in the E solve, which this fix does not touch.

@@ -434,10 +434,13 @@ TreeLikelihood <- function(tree, par, model = DCETModel(), character = NULL,
 
 # Integrate (E, D) jointly over age span `span` from D0, E0.
 # Returns D scaled by exp(-logScale), with attribute `logScale`.
-# D is linear and homogeneous, so it can be rescaled within the branch: the
-# solve stops whenever max D falls to `floorD`, below which the error weight
-# atol + rtol |D| would be dominated by atol, and restarts from D / max D
-# (#90; PruneTreeCpp() rescales at the end of each solver step instead)
+# D is linear and homogeneous, so it can be rescaled within the branch (#90):
+# below max D = `floorD` the error weight atol + rtol |D| would be dominated by
+# atol.  A branch whose D ends below floorD is solved again, stopping whenever
+# max D falls to floorD and restarting from D / max D (PruneTreeCpp() rescales
+# at the end of each solver step instead).  Solving first without the stop
+# keeps ordinary branches as fast as before; it misses a D that dips below
+# floorD and recovers, which needs 2 lambda E > sigma late on the branch.
 .BranchODE <- function(D0, E0, span, Q, lambda, mu, sigma, rtol, atol) {
   scale <- max(D0)
   if (span <= 0 || !(scale > 0)) {
@@ -463,16 +466,25 @@ TreeLikelihood <- function(tree, par, model = DCETModel(), character = NULL,
     jac[cbind(dIdx, eIdx)] <- 2 * lambda * y[dIdx]
     jac
   }
-  y <- c(E0, D0 / scale)
-  logScale <- log(scale)
-  repeat {
+  y0 <- c(E0, D0 / scale)
+  Solve <- function(y, span, rootfunc = NULL) {
     sol <- lsode(y, c(0, span), Func, parms = NULL, jacfunc = Jac,
-                 jactype = "fullusr",
-                 rootfunc = function(t, y, p) max(y[dIdx]) - floorD,
-                 rtol = rtol, atol = atol, maxsteps = 1e6)
+                 jactype = "fullusr", rootfunc = rootfunc, rtol = rtol,
+                 atol = atol, maxsteps = 1e6)
     if (attr(sol, "istate")[[1]] < 0) {
       stop(.kSolverFailed)  # nocov
     }
+    sol
+  }
+  sol <- Solve(y0, span)
+  y <- unname(sol[nrow(sol), -1L])
+  if (max(y[dIdx]) >= floorD) {
+    return(structure(pmax(y[dIdx], 0), logScale = log(scale)))
+  }
+  y <- y0
+  logScale <- log(scale)
+  repeat {
+    sol <- Solve(y, span, function(t, y, p) max(y[dIdx]) - floorD)
     end <- nrow(sol)
     y <- unname(sol[end, -1L])
     span <- span - sol[end, 1L]

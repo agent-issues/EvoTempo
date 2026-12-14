@@ -206,7 +206,9 @@ number of bifurcations.
 
 The start age is fixed unless it has a prior in \code{agePriors}, and must then
 have a finite log prior density at the start.
-A sampled ancestor at the root is not supported, with either start.
+With \code{start = "origin"} the root may be a sampled ancestor, as in the
+fossilized birth-death model, and \code{saJump} moves a fossil child of the root
+to and from it; with \code{start = "root"} it may not.
 With \code{start = "root"}, \code{rootAge} scales the distance between the root and
 its older child by \eqn{e^{u}}, \eqn{u \sim U(-\epsilon/2, \epsilon/2)},
 rebuilds the frozen model at the new root age (its E grid and slices end

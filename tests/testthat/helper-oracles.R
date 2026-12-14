@@ -201,3 +201,50 @@ OracleMc3 <- function(seed = 1, nIter = 4000, nChain = 2, burnin = 200,
                      GridPosterior(logRate, postRate)),
        swaps = Reduce(`+`, lapply(runs, function(r) r$swaps$rate)) / nChain)
 }
+
+# A sampled ancestor at the root (#112): fossil f (range 1.2-2) and extant a
+# below an origin fixed at 3.  f either bears the root (root age = f's age) or
+# is a tip below a root at age r in (f, 3), so `saJump` at the root, and
+# `fossilAge` and `nodeAge` moving the root below the fixed origin, decide
+# P(root SA) and the root and fossil ages.  Exact target: TreeLikelihood()
+# integrated over the ages (x 2 for the root bifurcation's orientation).
+RootSATree <- function(root, fossil = root) {
+  TempoTree(structure(list(edge = rbind(c(3, 1), c(3, 2)),
+                           edge.length = c(root - fossil, root),
+                           tip.label = c("f", "a"), Nnode = 1, root.edge = 3 - root),
+                      class = "phylo"),
+            ranges = cbind(c(1.2, 0), c(2, 0)))
+}
+
+OracleRootSA <- function(seed = 1, nIter = 3000, nChain = 2, burnin = 200) {
+  par <- list(lambda = 0.8, mu = 0.3, psi = 0.4, theta = 1.5, s = 1.2)
+  model <- DCETModel(nBin = 11, zRange = c(-2.5, 2.5), rho = 0.6, beta = 1,
+                     start = "origin")
+  L <- function(root, fossil) exp(TreeLikelihood(RootSATree(root, fossil), par, model) + 2)
+  Int <- function(f, lo, hi) stats::integrate(f, lo, hi, rel.tol = 1e-6)$value
+  Tip <- function(fossil, g) {
+    vapply(fossil, function(f) {
+      Int(function(r) vapply(r, function(x) 2 * L(x, f) * g(x, f), 0), f, 3)
+    }, 0)
+  }
+  SA <- function(fossil) vapply(fossil, function(f) L(f, f), 0)
+  saMass <- Int(SA, 1.2, 2)
+  saAge <- Int(function(f) f * SA(f), 1.2, 2)
+  tipMass <- Int(function(f) Tip(f, function(r, f) 1), 1.2, 2)
+  total <- saMass + tipMass
+  exact <- c(pSA = saMass / total,
+             root = (saAge + Int(function(f) Tip(f, function(r, f) r), 1.2, 2)) / total,
+             fossil = (saAge + Int(function(f) f * Tip(f, function(r, f) 1), 1.2, 2)) / total)
+  runs <- lapply(seq_len(nChain), function(i) {
+    set.seed(1000 * seed + i)
+    TempoMCMC(RootSATree(1.8, 1.5), model, par, list(), nIter = nIter, burnin = burnin,
+              nSlice = 6, updateParameters = FALSE, minAcceptance = 0,
+              moves = c(tree = 1, saJump = 1, nodeAge = 1, fossilAge = 1))
+  })
+  s <- lapply(runs, `[[`, "samples")
+  list(z = c(pSA = PooledZ(lapply(s, function(x) as.numeric(x$nAncestor == 1)),
+                           exact[["pSA"]]),
+             root = PooledZ(lapply(s, `[[`, "rootAge"), exact[["root"]]),
+             fossil = PooledZ(lapply(s, `[[`, "oldestFossil"), exact[["fossil"]])),
+       saJump = mean(vapply(runs, function(r) r$acceptance[["saJump"]], 0)))
+}

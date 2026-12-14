@@ -32,3 +32,10 @@ test_that("The gamma = 0 default schedule is exact", {
   expect_gt(res$shift, 0.05)
   expect_lt(max(abs(res$z)), zMax)
 })
+
+test_that("A sampled ancestor at the root is sampled on the exact target (#112)", {
+  skip_on_cran()
+  res <- OracleRootSA(seed = 100)
+  expect_gt(res$saJump, 0.1)
+  expect_lt(max(abs(res$z)), zMax)
+})

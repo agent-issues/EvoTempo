@@ -263,9 +263,12 @@ test_that("Engines agree when D dips below the floor and recovers (#164)", {
   tight <- Lik("cpp", 1e-13, 1e-40)
   cpp <- Lik("cpp")
   r <- Lik("R")
-  expect_lt(abs(cpp - tight), 1e-5)
-  expect_lt(abs(r - tight), 1e-5)
-  expect_lt(abs(r - cpp), 1e-5)
+  # Both engines are ~1e-6 from tight (whose own rtol 1e-12 and 1e-13 values
+  # differ by 1e-6: E near 1 is ill-conditioned here); 1e-4 leaves margins of
+  # ~100 against that and ~50 against the error before #164
+  expect_lt(abs(cpp - tight), 1e-4)
+  expect_lt(abs(r - tight), 1e-4)
+  expect_lt(abs(r - cpp), 1e-4)
 })
 
 test_that("A failed branch solve in the C++ engine is an error (#64)", {

@@ -7,11 +7,12 @@
 #   Rscript data-raw/issue166-long-branch-oracles.R inputs <library> <out.rds>
 #     TreeLikelihood() (both engines, default tolerances) where rungs 4, 4b and
 #     7 use it: on the rung-4 and rung-4b fixtures (data-raw/rung4-results,
-#     data-raw/rung5-results) at 40 posterior draws each, and on the first 16
-#     rung-7 trees (data-raw/rung7-power.R's Simulate(), seeds 70000 + g) at
-#     the true parameters under cells (1, 0) and (1, 1).  Run once with a build
+#     data-raw/rung5-results) at 40 posterior draws each, and on 24 rung-7
+#     trees (data-raw/rung7-power.R's Simulate(), seeds 70000 + g) at the
+#     true parameters, four prior draws and the prior's +4 sd corner, under
+#     cells (1, 0) and (1, 1).  Run once with a build
 #     from before #157 and once with this branch; `compare` reports the largest
-#     difference.  No difference means those rungs' results stand as they are.
+#     difference.  This checks the rungs' inputs; it does not rerun their chains.
 #   Rscript data-raw/issue166-long-branch-oracles.R compare <before.rds> <after.rds>
 #   Rscript data-raw/issue166-long-branch-oracles.R oracles <library> [nDraw]
 #     Character oracles on a long-branch tree (three 270-300-unit branches,
@@ -89,13 +90,26 @@ if (mode == "inputs") {
           any(grepl("args", deparse(e[[2]])))) next
       eval(e)
     }
-    out$rung7 <<- unlist(lapply(1:16, function(g) {
+    # Trees 1-16 (every cell, psi level and size once) and the eight large
+    # trees with the highest true lambda + mu + psi (fastest decay of D)
+    runs <- utils::read.csv("data-raw/rung7-results/rung7-runs.csv")
+    runs <- unique(runs[runs$size == "large", c("tree", "lambda", "mu", "psi")])
+    fast <- runs$tree[order(-(runs$lambda + runs$mu + runs$psi))][1:8]
+    out$rung7 <<- unlist(lapply(union(1:16, fast), function(g) {
       cell <- (g - 1L) %% 4L + 1L
       combo <- combos[((g - 1L) %/% 4L) %% nrow(combos) + 1L, ]
+      meanlog <- Meanlog(combo$psi)
       set.seed(70000L + g)
-      sim <- Simulate(cell, Meanlog(combo$psi), sizeLevels[[combo$size]])
-      c(Both(sim$tt, sim$truth, Model(1, 0)),
-        Both(sim$tt, sim$truth, Model(1, 1), character = sim$chars[, 1]))
+      sim <- Simulate(cell, meanlog, sizeLevels[[combo$size]])
+      # The truth, four prior draws, and the prior's corner at +4 sdlog in
+      # every parameter (MarginalMCMC() draws range over the truncated prior)
+      set.seed(166L + g)
+      pars <- c(list(sim$truth), replicate(4, PriorDraw(meanlog), simplify = FALSE),
+                list(as.list(exp(meanlog + zTrunc * sdlog[names(meanlog)]))))
+      unlist(lapply(pars, function(par) {
+        c(Both(sim$tt, par, Model(1, 0)),
+          Both(sim$tt, par, Model(1, 1), character = sim$chars[, 1]))
+      }))
     }))
   })
   saveRDS(out, args[[3]])

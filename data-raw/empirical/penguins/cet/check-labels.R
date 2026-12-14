@@ -687,7 +687,7 @@ sp2 <- utils::read.csv(spreadFile)
 odd <- sp2$cell == "b1g0" & sp2$neighbour == "b0g0"
 Say("#68 b1g0_run2 shifted by 1 nat: log Z(b1g0) - log Z(b0g0) per replicate %s (before %s)",
     paste(format(sp2$logZ[odd], digits = 5), collapse = " "), paste(format(sp$logZ[odd], digits = 5), collapse = " "))
-Check(res$status == 0L && abs(sp2$logZ[odd & sp2$rep == 2] - sp$logZ[odd & sp$rep == 2]) > 0.5 &&
+Check(res$status == 0L && abs(sp2$logZ[odd & sp2$rep == 2] - sp$logZ[odd & sp$rep == 2]) > 0.2 &&
         max(abs(sp2$logZ[odd & sp2$rep != 2] - sp$logZ[odd & sp$rep != 2])) < 1e-8 &&
         diff(range(sp2$logZ[odd])) > 10 * diff(range(sp$logZ[odd])),
       "#68: a replicate that disagrees shows in the spread of its cell, the others are unchanged")

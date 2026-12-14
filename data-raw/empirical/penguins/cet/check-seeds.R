@@ -34,7 +34,7 @@ Sys.unsetenv(c("CET_SEED", "CET_CELL", "CET_POWER", "CET_MKV", "CET_NBIN", "CET_
 if (nzchar(Sys.getenv("CET_LOAD_ALL"))) {
   suppressMessages(pkgload::load_all(".", quiet = TRUE))
 } else {
-  suppressMessages(library(EvoTempo))
+  suppressMessages(library("EvoTempo"))
 }
 source("data-raw/empirical/penguins/cet/common.R")
 fail <- character()

@@ -436,11 +436,13 @@ TreeLikelihood <- function(tree, par, model = DCETModel(), character = NULL,
 # Returns D scaled by exp(-logScale), with attribute `logScale`.
 # D is linear and homogeneous, so it can be rescaled within the branch (#90):
 # below max D = `floorD` the error weight atol + rtol |D| would be dominated by
-# atol.  A branch whose D ends below floorD is solved again, stopping whenever
+# atol.  A branch whose D falls below floorD is solved again, stopping whenever
 # max D falls to floorD and restarting from D / max D (PruneTreeCpp() rescales
 # at the end of each solver step instead).  Solving first without the stop
-# keeps ordinary branches as fast as before; it misses a D that dips below
-# floorD and recovers, which needs 2 lambda E > sigma late on the branch.
+# keeps ordinary branches as fast as before.  A D that dips below floorD and
+# recovers (which needs 2 lambda E > sigma late on the branch) ends above
+# floorD, so the first solve also records the smallest max D at which the
+# solver evaluated the derivative: every step's end is among those points.
 .BranchODE <- function(D0, E0, span, Q, lambda, mu, sigma, rtol, atol) {
   scale <- max(D0)
   if (span <= 0 || !(scale > 0)) {
@@ -450,9 +452,11 @@ TreeLikelihood <- function(tree, par, model = DCETModel(), character = NULL,
   eIdx <- seq_len(nBin)
   dIdx <- nBin + eIdx
   floorD <- min(atol / rtol, 1e-2)
+  low <- Inf  # Smallest max D at which Func() was evaluated
   Func <- function(t, y, p) {
     e <- y[eIdx]
     d <- y[dIdx]
+    low <<- min(low, max(d))
     g <- 2 * lambda * e - sigma
     list(c(mu - sigma * e + lambda * e * e + as.vector(Q %*% e),
            g * d + as.vector(Q %*% d)))
@@ -478,7 +482,7 @@ TreeLikelihood <- function(tree, par, model = DCETModel(), character = NULL,
   }
   sol <- Solve(y0, span)
   y <- unname(sol[nrow(sol), -1L])
-  if (max(y[dIdx]) >= floorD) {
+  if (low >= floorD && max(y[dIdx]) >= floorD) {
     return(structure(pmax(y[dIdx], 0), logScale = log(scale)))
   }
   y <- y0

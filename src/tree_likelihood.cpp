@@ -205,12 +205,12 @@ double PruneTreeCpp(List tree, NumericMatrix Q, NumericVector lambda,
       const double top = *std::max_element(yy + K, yy + 2 * K);
       if (top < floorD && top > 0) {
         for (int k = 0; k < K; ++k) yy[K + k] /= top;
-        solver.ScaleBlock(K, 2 * K, 1.0 / top);
+        solver.ScaleBlock(K, 2 * K, top);
         logD += std::log(top);
       }
     });
     if (!ok) {
-      Rcpp::stop(kSolverFailed);  // # nocov
+      Rcpp::stop(kSolverFailed);
     }
     for (int k = 0; k < K; ++k) out[k] = std::max(y[K + k], 0.0);
     return logD;

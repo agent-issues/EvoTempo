@@ -78,8 +78,9 @@ class Radau5 {
 
   // As above, calling onStep(t, h, y) after each accepted step, which ends at
   // t with value y; Dense() then interpolates within the step.  onStep may
-  // rescale a block of y on which the problem is linear and homogeneous (such
-  // as D in EDProblem), provided it calls ScaleBlock() with the same factor.
+  // divide a block of y on which the problem is linear and homogeneous (such
+  // as D in EDProblem) by a factor, provided it calls ScaleBlock() with the
+  // same divisor.
   template <class P, class F>
   bool Integrate(P& prob, double* y, double span, F&& onStep) {
     if (!(span > 0)) return true;
@@ -102,7 +103,7 @@ class Radau5 {
       prob.Rhs(y, f0_.data());
       for (int i = 0; i < n; ++i) scal_[i] = atol_ + rtol_ * std::fabs(y[i]);
       while (true) {
-        if (++nLocal > maxSteps_ || h < 1e-14 * span) return false;  // # nocov
+        if (++nLocal > maxSteps_ || h < 1e-14 * span) return false;
         const double sr = radau::kGamma / h;
         const std::complex<double> sc(radau::kAlpha / h, -radau::kBeta / h);
         if (!prob.Factor(sr, sc)) {
@@ -235,12 +236,14 @@ class Radau5 {
     return true;
   }
 
-  // Multiply components [from, to) of the stored collocation polynomial by a,
-  // after onStep has multiplied the same components of y by a: the Newton
-  // starting values of the next step then match the rescaled solution
-  void ScaleBlock(int from, int to, double a) {
+  // Divide components [from, to) of the stored collocation polynomial by
+  // `divisor`, after onStep has divided the same components of y by it: the
+  // Newton starting values of the next step then match the rescaled solution.
+  // Dividing, rather than multiplying by 1 / divisor, stays finite for a
+  // divisor below 1 / DBL_MAX (#165)
+  void ScaleBlock(int from, int to, double divisor) {
     for (std::vector<double>* v : {&cz1_, &cz2_, &cz3_}) {
-      for (int i = from; i < to; ++i) (*v)[i] *= a;
+      for (int i = from; i < to; ++i) (*v)[i] /= divisor;
     }
   }
 

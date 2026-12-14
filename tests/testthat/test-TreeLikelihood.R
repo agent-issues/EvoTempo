@@ -243,3 +243,44 @@ test_that("FBDTreeLikelihood() handles rho = 0 (#90)", {
                                    condition = condition), -Inf)
   }
 })
+
+test_that("Engines agree when D dips below the floor and recovers (#164)", {
+  # D starts in bin 1, which decays at ~50 per unit time, and leaks at 1e-10
+  # into bin 2, where E ~ 1 - rho is close to 1, so 2 lambda E > sigma and D
+  # grows.  max D dips to ~1e-12, near atol, then recovers above the floor
+  # (atol / rtol = 1e-4) by the end of the branch.  Before #164 the R engine,
+  # which re-solved only branches whose D ended below the floor, was ~5e-3
+  # nats out here; the C++ engine rescales D at every step
+  tree <- TempoTree(Phylo(rbind(c(3, 1), c(3, 2)), c(20, 20), c("a", "b")))
+  Q <- matrix(c(-1e-10, 1e-10, 1e-10, -1e-10), 2, byrow = TRUE)
+  mask <- matrix(c(1, 0), 2, 2, byrow = TRUE)
+  Lik <- function(engine, rtol = 1e-10, atol = 1e-14) {
+    withr::with_options(list(EvoTempo.engine = engine), .PruneTree(
+      tree, Q, c(1, 1), c(50, 0), c(0, 0), 1e-10, 0, c(0.5, 0.5), "none",
+      FALSE, "root", rtol, atol, tipMask = mask
+    ))
+  }
+  tight <- Lik("cpp", 1e-13, 1e-40)
+  cpp <- Lik("cpp")
+  r <- Lik("R")
+  # Both engines are ~1e-6 from tight (whose own rtol 1e-12 and 1e-13 values
+  # differ by 1e-6: E near 1 is ill-conditioned here); 1e-4 leaves margins of
+  # ~100 against that and ~50 against the error before #164
+  expect_lt(abs(cpp - tight), 1e-4)
+  expect_lt(abs(r - tight), 1e-4)
+  expect_lt(abs(r - cpp), 1e-4)
+})
+
+test_that("A failed branch solve in the C++ engine is an error (#64)", {
+  # A non-finite D entry in a later bin keeps the branch's scale finite, so
+  # the E solve succeeds and only the ED solve fails
+  tree <- TempoTree(Phylo(rbind(c(3, 1), c(3, 2)), c(1, 1), c("a", "b")))
+  Q <- matrix(c(-1, 1, 1, -1), 2, byrow = TRUE)
+  withr::local_options(EvoTempo.engine = "cpp")
+  Lik <- function(mask) {
+    .PruneTree(tree, Q, c(1, 1), c(0.5, 0.5), c(0, 0), 0.5, 0, c(0.5, 0.5),
+               "none", FALSE, "root", tipMask = mask)
+  }
+  expect_true(is.finite(Lik(matrix(1, 2, 2))))
+  expect_error(Lik(matrix(c(1, NaN), 2, 2, byrow = TRUE)), "ODE solver failed")
+})

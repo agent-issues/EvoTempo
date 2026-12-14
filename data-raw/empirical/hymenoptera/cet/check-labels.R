@@ -48,6 +48,10 @@
 #    missing from the record (R103-9) and a record with no chain of the
 #    CET_MKV variant (R103-10) stop it; chains-used.csv lists the chains
 #    (R103-12); a cross.csv without a rung's column names it (R103-13).
+# 10. #159 (penguin #68): combine writes logz-replicates.csv (each cell's log Z
+#    relative to a neighbour, one replicate of the cell at a time): its pooled
+#    value is the edge's log BF, replicates of one posterior agree, a replicate
+#    that disagrees stands out, and a stopped combine leaves no such file.
 # Since #101 every synthetic root of checks 3-5 carries a launch.csv, and its
 # power-1 chains a cross.csv, as combine now requires; since #104 a cross.csv
 # has check and checkChar columns; since the #103 review every synthetic chain
@@ -174,10 +178,9 @@ Say("synthetic ladder: expected pattern %.3f, none %.3f; both variants pooled %.
     expected[["pattern"]], expected[["none"]], pooled)
 rscript <- file.path(R.home("bin"), "Rscript")
 Combine <- function(root, mkv = "pattern") {
-  out <- suppressWarnings(system2(rscript,
-                                  c(file.path(cetDir, "bayes-factors.R"), "combine", root),
-                                  env = c(paste0("CET_MKV=", mkv), "CET_BF_BURN=0.25"),
-                                  stdout = TRUE, stderr = TRUE))
+  # System2Env() (common.R): system2(env = ) does not reach Rscript on Windows (#158)
+  out <- System2Env(rscript, c(file.path(cetDir, "bayes-factors.R"), "combine", root),
+                    env = c(paste0("CET_MKV=", mkv), "CET_BF_BURN=0.25"))
   status <- attr(out, "status")
   list(out = as.character(out), status = if (is.null(status)) 0L else status)
 }
@@ -315,9 +318,9 @@ Check(res$status != 0L && any(grepl("does not exist", res$out)),
 # combine itself must remove any earlier outputs (#103 review, R103-3): this
 # helper does not
 CombineEnv <- function(root, env = character()) {
-  out <- suppressWarnings(system2(rscript, c(file.path(cetDir, "bayes-factors.R"), "combine", root),
-                                  env = c("CET_MKV=pattern", "CET_BF_BURN=0.25", env),
-                                  stdout = TRUE, stderr = TRUE))
+  # System2Env() (common.R): system2(env = ) does not reach Rscript on Windows (#158)
+  out <- System2Env(rscript, c(file.path(cetDir, "bayes-factors.R"), "combine", root),
+                    env = c("CET_MKV=pattern", "CET_BF_BURN=0.25", env))
   status <- attr(out, "status")
   list(out = as.character(out), status = if (is.null(status)) 0L else status,
        edges = EdgeRows(root))
@@ -501,6 +504,47 @@ utils::write.csv(x, g, row.names = FALSE)
 res <- CombineEnv(root9e)
 Check(res$status == 0L, "R103-2: the same check with evalTol 1e-4 passes")
 unlink(root9e, recursive = TRUE)
+
+# ---- 10. #159: the replicate spread of each cell's log Z (penguin #68) ------------
+root10s <- tempfile("spread")
+for (lab in cells4) for (rep in 1:3) MakeChain(root10s, lab, rep, cross = TRUE)
+Launch(root10s, cells4, 3)
+before <- CombineEnv(root10s)
+spreadFile <- file.path(root10s, "logz-replicates.csv")
+sp <- if (file.exists(spreadFile)) utils::read.csv(spreadFile)
+e <- before$edges
+Check(before$status == 0L && !is.null(sp) && nrow(sp) == 4L * 2L * 3L &&
+        identical(names(sp), c("cell", "neighbour", "rep", "logZ", "se", "pooled", "deviation")),
+      "#159: combine writes logz-replicates.csv, one row per cell, neighbour and replicate")
+Pooled <- function(cell, nbr) sp$pooled[sp$cell == cell & sp$neighbour == nbr][1]
+Check(abs(Pooled("b1g0", "b0g0") - e$logBF[e$from == "b0g0" & e$to == "b1g0"]) < 1e-8 &&
+        abs(Pooled("b0g0", "b1g0") + e$logBF[e$from == "b0g0" & e$to == "b1g0"]) < 1e-8 &&
+        abs(Pooled("b1g1", "b1g0") - e$logBF[e$from == "b1g0" & e$to == "b1g1"]) < 1e-8,
+      "#159: with every replicate pooled, log Z(cell) - log Z(neighbour) is the edge's log BF")
+Say("#159 replicates of one posterior: max |deviation| %.4f nats, max SE %.4f", max(abs(sp$deviation)),
+    max(sp$se))
+Check(max(abs(sp$deviation)) < 0.05 && any(grepl("^Replicate spread of each cell's log Z", before$out)),
+      "#159: replicates that sample one posterior agree, and the spread is printed")
+# One replicate of b1g0 whose draws score 1 nat higher under beta = 1 than the
+# others': its row stands out, the other replicates' rows do not
+crossFile <- file.path(root10s, "b1g0_run2", "cross.csv")
+x <- utils::read.csv(crossFile, check.names = FALSE)
+x$aug_b1 <- x$aug_b1 + 1
+utils::write.csv(x, crossFile, row.names = FALSE)
+res <- CombineEnv(root10s)
+sp2 <- utils::read.csv(spreadFile)
+odd <- sp2$cell == "b1g0" & sp2$neighbour == "b0g0"
+Say("#159 b1g0_run2 shifted by 1 nat: log Z(b1g0) - log Z(b0g0) per replicate %s (before %s)",
+    paste(format(sp2$logZ[odd], digits = 5), collapse = " "), paste(format(sp$logZ[odd], digits = 5), collapse = " "))
+Check(res$status == 0L && abs(sp2$logZ[odd & sp2$rep == 2] - sp$logZ[odd & sp$rep == 2]) > 0.2 &&
+        max(abs(sp2$logZ[odd & sp2$rep != 2] - sp$logZ[odd & sp$rep != 2])) < 1e-8 &&
+        diff(range(sp2$logZ[odd])) > 10 * diff(range(sp$logZ[odd])),
+      "#159: a replicate that disagrees shows in the spread of its cell, the others are unchanged")
+# The replicate spread is one of combine's outputs: a stop leaves none
+utils::write.csv(x[, 1:3], crossFile, row.names = FALSE)
+res <- CombineEnv(root10s)
+Check(res$status != 0L && !file.exists(spreadFile), "#159: a stopped combine leaves no logz-replicates.csv")
+unlink(root10s, recursive = TRUE)
 
 if (!is.null(outFile)) writeLines(lines, outFile)
 if (length(fail)) stop("check-labels.R FAILED: ", paste(fail, collapse = "; "))

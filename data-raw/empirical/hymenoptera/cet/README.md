@@ -127,7 +127,7 @@ change of character model does not touch it.  Production is not launched.
 | `smoke.sh`, `check-smoke.R` | Smoke run (five tasks; `test` partition) and its checks (timing, acceptance, start trees, step sizes, exact resume) |
 | `pilot-summary.R` | ESS per 1000 iterations of a pilot, for the cost projection |
 | `bayes-factors.R` | Cross-model evaluation of recorded states (`eval`) and bridge-sampling Bayes factors (`combine`), as the penguin pipeline |
-| `check-labels.R`, `check-segcap.R`, `check-eval.sh` | Checks of labels, the expected chain set and `combine`'s refusals (synthetic roots), of the segment caps, and of `eval`'s gate on a real chain (ports of the penguin scripts) |
+| `check-labels.R`, `check-segcap.R`, `check-eval.sh` | Checks of labels, the expected chain set and `combine`'s refusals (synthetic roots), of the replicate spread of each cell's log Z (#159), of the segment caps, and of `eval`'s gate on a real chain (ports of the penguin scripts) |
 | `diag-ridge.R`, `diag-atol.R`, `diag-rootage.R`, `diag-clock.R`, `summarise-rbstrict.R` | Diagnosis of the pilot's two problems (**Diagnosis of the pilot's two problems**); outputs in `smoke-results/diagnostics/` (**historical, pre-#116**).  The pre-#116 `diag-prior-scale.R` and `check-prior-scale.R` are gone: under the mean-rate model (#116) the `CET_FBD_SCALE = "lineage"` option they checked is a no-op (V115-1) and is retired. |
 | `smoke-results/` | `prior-check*.csv`; `mkv-check-*.csv`, `revbayes-check-mkv-fd807d10-*.txt`, `revbayes-data-check.txt`; smoke and pilot outputs; check outputs |
 
@@ -440,6 +440,21 @@ Hymenoptera: the tree term, the root age prior and the alpha prior are the
 same at every model point and cancel; `eval` adds them to its check, and
 evaluates each gamma's character likelihood at the state's alpha.
 
+Replicates per cell (#159, as penguin #68).  The square closure checks the
+four bridges against each other, not the cells: each cell's log Z enters two
+edges with opposite signs, so an error in one cell's log Z cancels exactly.
+`combine` therefore also estimates each cell's log Z relative to a neighbour
+(the cell at the other end of an edge, or the nearest ladder rung) from one
+replicate chain of the cell at a time, against the pooled chains of the
+neighbour.  It prints the sd and range over the cell's replicates and writes
+every value to `logz-replicates.csv` (`cell`, `neighbour`, `rep`, `logZ` =
+log Z(cell) - log Z(neighbour), its bridge `se`, the `pooled` value from all
+replicates, and `deviation` = `logZ` - `pooled`), which it deletes first with
+its other outputs.  Replicates that sample one posterior agree within their
+SEs; a replicate that stands apart points to that cell.  An error common to
+every replicate of a cell is invisible here too.  `check-labels.R` section 10
+checks it.
+
 ## Convergence summaries
 
 Not part of this PR (no chains yet).  The project uses MkPrime's
@@ -494,7 +509,7 @@ segment.  Each cell is replicate 1, so cells 1-4 start from draws 1-4.
   its numbers mean nothing).  `check-eval.sh` on a copy of the (0, 1) chain:
   with CET_BF_TOL = 1e-15 eval exits 1 and leaves no `cross.csv`; with the
   default it writes one with both check columns and no temporary file.
-- `check-labels.R` (57 checks) and `check-segcap.R` pass
+- `check-labels.R` (57 checks; 62 since #159) and `check-segcap.R` pass
   (`smoke-results/check-labels.txt`, `check-segcap.txt`).
 
 **Pilot** (for the cost projection): one chain per cell (chains 1-4, draws

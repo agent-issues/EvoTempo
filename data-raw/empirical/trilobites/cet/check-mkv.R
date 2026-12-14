@@ -214,15 +214,21 @@ Shifted <- function(tree, by) {
   tree$range <- tree$range - by
   tree
 }
-# TreeLikelihood() integrates D with absolute tolerance atol (default 1e-14).
-# Before #90 (PR #157) D was rescaled only at the start of each branch, so on
-# a long branch where D decays below atol (grid case 6: psi 0.3 and a 100-Myr
-# stem) the default lost accuracy: 9.3 nats too high, the engines disagreeing.
-# D is now renormalised within the branch, and the default (column
-# cetDefaultTol, C++ engine) is within 1.3e-10 of atol = 1e-30 on every case
-# (#166).  The check keeps atol = 1e-30, at which both engines agree with
-# RevBayes, so that its results stay comparable with runs before #90; it also
-# requires the default to agree with it.
+# TreeLikelihood() integrates D rescaled to 1 at the start of each branch and,
+# since #157 (#90), again within a branch whenever its maximum falls below
+# min(atol / rtol, 0.01), so that at the default tolerances (rtol 1e-10, atol
+# 1e-14) its error is relative to D's size however far D decays.  Before #157
+# the default lost accuracy on a long branch where D decays below atol (grid
+# case 6: psi 0.3 and a 100-Myr stem): there it was 10.03 nats too high in
+# C++ and 8.94 in R.  Since #157 it agrees with atol = 1e-30 to 1.3e-10 nats
+# (C++) and 6.6e-7 (R) on case 6 (data-raw/issue90-results/README.md).  Column cetDefaultTol records the
+# default; the committed smoke-results/fbd-check.csv predates #157 and still
+# shows the old value (-799.36 against -809.39), until
+# revbayes/check-oracle.sh is rerun (#163).  The check itself keeps
+# atol = 1e-30, at which both engines agree with RevBayes; TempoMCMC() does
+# not use TreeLikelihood() (its target is .LogAugmented(), which integrates
+# no D).
+# The check also requires the default to agree with atol = 1e-30 (#166).
 atol <- 1e-30
 ModelNone <- function() {
   m <- CetModel(0, 0)

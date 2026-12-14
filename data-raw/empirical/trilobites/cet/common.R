@@ -57,6 +57,32 @@ if (!exists(".mkOriginal")) {
 }
 triDir <- "data-raw/empirical/trilobites"
 cetDir <- file.path(triDir, "cet")
+
+# A child process (Rscript) with environment variables set for the call, for
+# the pipeline's checks.  system2(env = ) does not reach the child on Windows:
+# R puts the "NAME=value" strings on the command line, where Rscript takes the
+# first as an argument and exits with status 5 (#158).  So the variables are set
+# in this process for the call, and on exit each is restored to its earlier
+# value, or unset again if it was unset.  `env`: a named vector or "NAME=value"
+# strings (split at the first "="); `unset`: names the child must not see.
+# Returns system2()'s output (stdout and stderr, with attribute "status").
+System2Env <- function(command, args = character(), env = character(), unset = character()) {
+  if (length(env) && is.null(names(env))) {
+    env <- stats::setNames(sub("^[^=]*=", "", env), sub("=.*$", "", env))
+  }
+  keys <- union(names(env), unset)
+  if (length(keys)) {
+    old <- Sys.getenv(keys, unset = NA, names = TRUE)
+    on.exit({
+      was <- !is.na(old)
+      if (any(was)) do.call(Sys.setenv, as.list(old[was]))
+      if (any(!was)) Sys.unsetenv(names(old)[!was])
+    }, add = TRUE)
+  }
+  if (length(env)) do.call(Sys.setenv, as.list(env))
+  if (length(unset)) Sys.unsetenv(unset)
+  suppressWarnings(system2(command, args, stdout = TRUE, stderr = TRUE))
+}
 windowEnd <- 485.4
 
 # ---- Character likelihood -----------------------------------------------------

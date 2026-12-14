@@ -30,7 +30,7 @@ reproduced by the package (`check-mkv.R`).
 | `smoke.sh`, `check-smoke.R`, `check-pilot.R` | Smoke run on the `test` partition and its checks (timing, acceptance, peak memory, exact resume in one process and in a second process, the predictive stop under a fake wall limit, a kill between `acceptance.csv` and the checkpoint, `bayes-factors.R eval` on every smoke chain including two replicate-2 chains); pilot summary for the cost projection |
 | `check-guards.sh` | The checkpoint's build, data and prior guards: a resume under another build, changed characters, a changed alpha prior or a pre-Gamma checkpoint stops, naming the field; under an identical copy of the install it continues |
 | `bayes-factors.R` | Cross-model evaluation of recorded states (`eval`) and bridge-sampling Bayes factors (`combine`), also reweighted to the comparator's joint FBD prior |
-| `check-labels.R` | Label and `combine` checks on synthetic chains, no MCMC (#100, #101, #103 review): plain-decimal labels, rung columns, the expected chain set and its opt-outs, power ladders, stale outputs, freshness (`smoke-results/check-labels.txt`; `smoke-results/mutation-check.txt`: mutants M4 and M5 of the #103 review fail it) |
+| `check-labels.R` | Label and `combine` checks on synthetic chains, no MCMC (#100, #101, #103 review): plain-decimal labels, rung columns, the expected chain set and its opt-outs, power ladders, stale outputs, freshness, the replicate spread of each cell's log Z (#159) (`smoke-results/check-labels.txt`; `smoke-results/mutation-check.txt`: mutants M4 and M5 of the #103 review fail it) |
 | `check-combine.sh`, `check-combine.R` | `eval` and `combine` on tiny real chains with a ladder rung (b0.5g0) present, `combine` stopping on a missing `cross.csv`, the old (pre-#100) script reproducing both faults, and the md5 resume guard (#100-#102) (`smoke-results/check-combine.txt`) |
 | `summarise.R` | Convergence (MkPrime R-hat and ESS), parameters, ages in Ma, clade and sampled-ancestor frequencies; CET and RevBayes side by side |
 | `smoke-results/`, `window-check/`, `sbc-check/` | Outputs quoted below |
@@ -155,7 +155,7 @@ nats too high, the engines disagreed), so `check-mkv.R` uses `atol = 1e-30`, at 
 agree with RevBayes.  #90 (PR #157) fixed this by renormalising D within the branch: the default is
 now within 1.3e-10 nats (C++) and 6.6e-7 (R) of `atol = 1e-30` on all six cases, and `check-mkv.R`
 requires that (#166).  The committed `smoke-results/` predate #90: their `cetDefaultTol` column for
-case 6 (-799.36) is `main` before the fix.
+case 6 (-799.36) is `main` before the fix, until `revbayes/check-oracle.sh` is rerun (#163).
 
 ## Character model (`common.R`, `MkCharacters()`)
 
@@ -404,6 +404,20 @@ character-power stepping-stone now uses only chains of the `CET_MKV` variant (as
 - **Resume guard.** A checkpoint written before #102 has no md5; a resume from another path then
   stops saying so, and a resume from the original absolute path continues (R103-11).
 `check-labels.R` sections 6-11 and `check-combine.R` test each of these.
+
+Replicates per cell (#159, as penguin #68).  The square closure checks the four bridges against
+each other, not the cells: each cell's log Z enters two edges with opposite signs, so an error in
+one cell's log Z cancels exactly.  `combine` therefore also estimates each cell's log Z relative to
+a neighbour (the cell at the other end of an edge, or the nearest ladder rung) from one replicate
+chain of the cell at a time, against the pooled chains of the neighbour.  It prints the sd and
+range over the cell's replicates and writes every value to `logz-replicates.csv` (`cell`,
+`neighbour`, `rep`, `logZ` = log Z(cell) - log Z(neighbour), its bridge `se`, the `pooled` value
+from all replicates, and `deviation` = `logZ` - `pooled`), which it deletes first with its other
+outputs.  Replicates that sample one posterior agree within their SEs; a replicate that stands
+apart points to that cell.  An error common to every replicate of a cell is invisible here too.
+Unlike `bayes-factors.csv`, the spread is not reweighted to the comparator's joint prior
+(`logBFjointPrior`): it checks the chains under the CET priors that they sample.
+`check-labels.R` section 13 checks it.
 
 Before these fixes, eval on a replicate-2 chain scored tree-01 character rows against another tip
 order (3 of 107 positions shared): the self-check stopped it, but only after it had written a

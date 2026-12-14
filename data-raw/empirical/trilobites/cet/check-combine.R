@@ -54,7 +54,8 @@ Check <- function(ok, what) {
 }
 rscript <- file.path(R.home("bin"), "Rscript")
 Run <- function(script, args, env = character()) {
-  out <- suppressWarnings(system2(rscript, c(script, args), env = env, stdout = TRUE, stderr = TRUE))
+  # System2Env() (common.R): system2(env = ) does not reach Rscript on Windows (#158)
+  out <- System2Env(rscript, c(script, args), env = env)
   status <- attr(out, "status")
   list(out = as.character(out), status = if (is.null(status)) 0L else status)
 }

@@ -136,7 +136,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // SliceRowCpp
-NumericVector SliceRowCpp(List set, int s, double span, int i);
+NumericVector SliceRowCpp(List set, int s, double span, SEXP i);
 RcppExport SEXP _EvoTempo_SliceRowCpp(SEXP setSEXP, SEXP sSEXP, SEXP spanSEXP, SEXP iSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -144,13 +144,13 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< int >::type s(sSEXP);
     Rcpp::traits::input_parameter< double >::type span(spanSEXP);
-    Rcpp::traits::input_parameter< int >::type i(iSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type i(iSEXP);
     rcpp_result_gen = Rcpp::wrap(SliceRowCpp(set, s, span, i));
     return rcpp_result_gen;
 END_RCPP
 }
 // SliceColCpp
-NumericVector SliceColCpp(List set, int s, double span, int j);
+NumericVector SliceColCpp(List set, int s, double span, SEXP j);
 RcppExport SEXP _EvoTempo_SliceColCpp(SEXP setSEXP, SEXP sSEXP, SEXP spanSEXP, SEXP jSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -158,7 +158,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< int >::type s(sSEXP);
     Rcpp::traits::input_parameter< double >::type span(spanSEXP);
-    Rcpp::traits::input_parameter< int >::type j(jSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type j(jSEXP);
     rcpp_result_gen = Rcpp::wrap(SliceColCpp(set, s, span, j));
     return rcpp_result_gen;
 END_RCPP
@@ -215,7 +215,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // BridgeCpp
-List BridgeCpp(List set, int s, double span, int i, int j);
+List BridgeCpp(List set, int s, double span, SEXP i, SEXP j);
 RcppExport SEXP _EvoTempo_BridgeCpp(SEXP setSEXP, SEXP sSEXP, SEXP spanSEXP, SEXP iSEXP, SEXP jSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -223,14 +223,14 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< int >::type s(sSEXP);
     Rcpp::traits::input_parameter< double >::type span(spanSEXP);
-    Rcpp::traits::input_parameter< int >::type i(iSEXP);
-    Rcpp::traits::input_parameter< int >::type j(jSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type i(iSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type j(jSEXP);
     rcpp_result_gen = Rcpp::wrap(BridgeCpp(set, s, span, i, j));
     return rcpp_result_gen;
 END_RCPP
 }
 // SampleBranchCpp
-List SampleBranchCpp(List set, List pc, SEXP beta, int kTop, SEXP end);
+List SampleBranchCpp(List set, List pc, SEXP beta, SEXP kTop, SEXP end);
 RcppExport SEXP _EvoTempo_SampleBranchCpp(SEXP setSEXP, SEXP pcSEXP, SEXP betaSEXP, SEXP kTopSEXP, SEXP endSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -238,14 +238,14 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< List >::type pc(pcSEXP);
     Rcpp::traits::input_parameter< SEXP >::type beta(betaSEXP);
-    Rcpp::traits::input_parameter< int >::type kTop(kTopSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type kTop(kTopSEXP);
     Rcpp::traits::input_parameter< SEXP >::type end(endSEXP);
     rcpp_result_gen = Rcpp::wrap(SampleBranchCpp(set, pc, beta, kTop, end));
     return rcpp_result_gen;
 END_RCPP
 }
 // SampleTipCpp
-List SampleTipCpp(List tree, List set, int v, int kTop);
+List SampleTipCpp(List tree, List set, int v, SEXP kTop);
 RcppExport SEXP _EvoTempo_SampleTipCpp(SEXP treeSEXP, SEXP setSEXP, SEXP vSEXP, SEXP kTopSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -253,7 +253,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type tree(treeSEXP);
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< int >::type v(vSEXP);
-    Rcpp::traits::input_parameter< int >::type kTop(kTopSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type kTop(kTopSEXP);
     rcpp_result_gen = Rcpp::wrap(SampleTipCpp(tree, set, v, kTop));
     return rcpp_result_gen;
 END_RCPP
@@ -272,7 +272,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // SampleCladeCpp
-List SampleCladeCpp(List tree, List set, List msg, List paths, IntegerVector bin, int v, int kTop);
+List SampleCladeCpp(List tree, List set, List msg, List paths, SEXP bin, int v, SEXP kTop);
 RcppExport SEXP _EvoTempo_SampleCladeCpp(SEXP treeSEXP, SEXP setSEXP, SEXP msgSEXP, SEXP pathsSEXP, SEXP binSEXP, SEXP vSEXP, SEXP kTopSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -281,9 +281,9 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< List >::type msg(msgSEXP);
     Rcpp::traits::input_parameter< List >::type paths(pathsSEXP);
-    Rcpp::traits::input_parameter< IntegerVector >::type bin(binSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type bin(binSEXP);
     Rcpp::traits::input_parameter< int >::type v(vSEXP);
-    Rcpp::traits::input_parameter< int >::type kTop(kTopSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type kTop(kTopSEXP);
     rcpp_result_gen = Rcpp::wrap(SampleCladeCpp(tree, set, msg, paths, bin, v, kTop));
     return rcpp_result_gen;
 END_RCPP
@@ -316,7 +316,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // LogAugmentedCpp
-double LogAugmentedCpp(List tree, List set, List paths, IntegerVector bin);
+double LogAugmentedCpp(List tree, List set, List paths, SEXP bin);
 RcppExport SEXP _EvoTempo_LogAugmentedCpp(SEXP treeSEXP, SEXP setSEXP, SEXP pathsSEXP, SEXP binSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -324,7 +324,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type tree(treeSEXP);
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< List >::type paths(pathsSEXP);
-    Rcpp::traits::input_parameter< IntegerVector >::type bin(binSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type bin(binSEXP);
     rcpp_result_gen = Rcpp::wrap(LogAugmentedCpp(tree, set, paths, bin));
     return rcpp_result_gen;
 END_RCPP
@@ -429,28 +429,28 @@ BEGIN_RCPP
 END_RCPP
 }
 // LogTransferCpp
-NumericVector LogTransferCpp(List set, List pc, int k, bool row);
+NumericVector LogTransferCpp(List set, List pc, SEXP k, bool row);
 RcppExport SEXP _EvoTempo_LogTransferCpp(SEXP setSEXP, SEXP pcSEXP, SEXP kSEXP, SEXP rowSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< List >::type pc(pcSEXP);
-    Rcpp::traits::input_parameter< int >::type k(kSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type k(kSEXP);
     Rcpp::traits::input_parameter< bool >::type row(rowSEXP);
     rcpp_result_gen = Rcpp::wrap(LogTransferCpp(set, pc, k, row));
     return rcpp_result_gen;
 END_RCPP
 }
 // TransferCpp
-NumericVector TransferCpp(List set, List pc, int k, bool row);
+NumericVector TransferCpp(List set, List pc, SEXP k, bool row);
 RcppExport SEXP _EvoTempo_TransferCpp(SEXP setSEXP, SEXP pcSEXP, SEXP kSEXP, SEXP rowSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< List >::type pc(pcSEXP);
-    Rcpp::traits::input_parameter< int >::type k(kSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type k(kSEXP);
     Rcpp::traits::input_parameter< bool >::type row(rowSEXP);
     rcpp_result_gen = Rcpp::wrap(TransferCpp(set, pc, k, row));
     return rcpp_result_gen;
@@ -471,7 +471,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // TipLogWeightsCpp
-NumericVector TipLogWeightsCpp(List tree, List set, int v, int kTop, List pc);
+NumericVector TipLogWeightsCpp(List tree, List set, int v, SEXP kTop, List pc);
 RcppExport SEXP _EvoTempo_TipLogWeightsCpp(SEXP treeSEXP, SEXP setSEXP, SEXP vSEXP, SEXP kTopSEXP, SEXP pcSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -479,14 +479,14 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type tree(treeSEXP);
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< int >::type v(vSEXP);
-    Rcpp::traits::input_parameter< int >::type kTop(kTopSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type kTop(kTopSEXP);
     Rcpp::traits::input_parameter< List >::type pc(pcSEXP);
     rcpp_result_gen = Rcpp::wrap(TipLogWeightsCpp(tree, set, v, kTop, pc));
     return rcpp_result_gen;
 END_RCPP
 }
 // NodeLogWeightsCpp
-NumericVector NodeLogWeightsCpp(List tree, List set, int v, NumericVector factor, int kTop, IntegerVector kids, NumericVector ends);
+NumericVector NodeLogWeightsCpp(List tree, List set, int v, NumericVector factor, SEXP kTop, IntegerVector kids, NumericVector ends);
 RcppExport SEXP _EvoTempo_NodeLogWeightsCpp(SEXP treeSEXP, SEXP setSEXP, SEXP vSEXP, SEXP factorSEXP, SEXP kTopSEXP, SEXP kidsSEXP, SEXP endsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -495,7 +495,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< int >::type v(vSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type factor(factorSEXP);
-    Rcpp::traits::input_parameter< int >::type kTop(kTopSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type kTop(kTopSEXP);
     Rcpp::traits::input_parameter< IntegerVector >::type kids(kidsSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type ends(endsSEXP);
     rcpp_result_gen = Rcpp::wrap(NodeLogWeightsCpp(tree, set, v, factor, kTop, kids, ends));
@@ -503,7 +503,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // DrawBridgesCpp
-List DrawBridgesCpp(List tree, List set, IntegerVector nodes, IntegerVector bin, List paths);
+List DrawBridgesCpp(List tree, List set, IntegerVector nodes, SEXP bin, List paths);
 RcppExport SEXP _EvoTempo_DrawBridgesCpp(SEXP treeSEXP, SEXP setSEXP, SEXP nodesSEXP, SEXP binSEXP, SEXP pathsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -511,7 +511,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type tree(treeSEXP);
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< IntegerVector >::type nodes(nodesSEXP);
-    Rcpp::traits::input_parameter< IntegerVector >::type bin(binSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type bin(binSEXP);
     Rcpp::traits::input_parameter< List >::type paths(pathsSEXP);
     rcpp_result_gen = Rcpp::wrap(DrawBridgesCpp(tree, set, nodes, bin, paths));
     return rcpp_result_gen;
@@ -532,7 +532,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // DrawTipCpp
-List DrawTipCpp(List tree, List set, int v, int kTop);
+List DrawTipCpp(List tree, List set, int v, SEXP kTop);
 RcppExport SEXP _EvoTempo_DrawTipCpp(SEXP treeSEXP, SEXP setSEXP, SEXP vSEXP, SEXP kTopSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -540,7 +540,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type tree(treeSEXP);
     Rcpp::traits::input_parameter< List >::type set(setSEXP);
     Rcpp::traits::input_parameter< int >::type v(vSEXP);
-    Rcpp::traits::input_parameter< int >::type kTop(kTopSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type kTop(kTopSEXP);
     rcpp_result_gen = Rcpp::wrap(DrawTipCpp(tree, set, v, kTop));
     return rcpp_result_gen;
 END_RCPP

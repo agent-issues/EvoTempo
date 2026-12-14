@@ -122,11 +122,17 @@ LoadSamples <- function(dir) {
 LoadStates <- function(dir) {
   unlist(lapply(SegFiles(dir, "states.rds"), readRDS), recursive = FALSE)
 }
+# A state that the model at (beta, gamma) cannot score numerically (a failed
+# solve signals `infeasibleProposal`) has density 0; any other error stops
 LogAugAt <- function(state, beta, gamma) {
   model <- CetModel(beta, gamma)
-  tryCatch(get(".LogAugmented", .ns)(state$tree, get(".Precompute", .ns)(state$tree, state$par, model),
-                                     state$paths, state$bin),
-           error = function(e) -Inf)
+  tryCatch(
+    get(".LogAugmented", .ns)(
+      state$tree, get(".Precompute", .ns)(state$tree, state$par, model),
+      state$paths, state$bin
+    ),
+    infeasibleProposal = function(e) -Inf
+  )
 }
 CharLLAt <- function(state, gamma, characters) {
   model <- CetModel(0, gamma)

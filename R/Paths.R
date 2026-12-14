@@ -271,6 +271,8 @@
   if (.UseCpp()) {
     return(.SliceRowCpp(set, s, span, i))
   }
+  .CheckBin1(i)
+  .CheckBins(i, nrow(set[["Q"]]))
   sl <- .Slice(set, s)
   hp <- set[["halfPi"]]
   v <- sl[["vectors"]]
@@ -282,6 +284,8 @@
   if (.UseCpp()) {
     return(.SliceColCpp(set, s, span, j))
   }
+  .CheckBin1(j)
+  .CheckBins(j, nrow(set[["Q"]]))
   sl <- .Slice(set, s)
   hp <- set[["halfPi"]]
   v <- sl[["vectors"]]
@@ -455,7 +459,7 @@
 # A failed stiff solve as an infeasible proposal; other errors pass unchanged
 .SolverInfeasible <- function(expr) {
   tryCatch(expr, error = function(e) {
-    if (identical(conditionMessage(e), "ODE solver failed")) {
+    if (identical(conditionMessage(e), .kSolverFailed)) {
       .Infeasible(conditionMessage(e))
     }
     stop(e)
@@ -499,6 +503,8 @@
   if (.UseCpp()) {
     return(.CheckInfeasible(.BridgeCpp(set, s, span, i, j)))
   }
+  .CheckBin1(i, j)
+  .CheckBins(c(i, j), nrow(set[["Q"]]))
   sl <- set[["slices"]][[s]]
   if (is.null(sl)) {
     stop("Slice ", s, " has not been computed")
@@ -563,6 +569,11 @@
   if (.UseCpp()) {
     return(.CheckInfeasible(.SampleBranchCpp(set, pc, beta, kTop, end)))
   }
+  if (!is.null(end)) {
+    .CheckBin1(end)
+  }
+  .CheckBin1(kTop)
+  .CheckBins(c(end, kTop), nrow(set[["Q"]]))
   slice <- pc[["slice"]]
   edges <- pc[["edges"]]
   m <- length(slice)
@@ -605,6 +616,10 @@
     return(.CheckInfeasible(.SampleCladeCpp(tree, set, msg, paths, bin, v, kTop)))
   }
   nTip <- tree[["nTip"]]
+  if (is.na(v) || v < 1L || v > nTip + tree[["nNode"]]) {
+    stop("Node ", v, " out of range")
+  }
+  .CheckWhole(bin)
   path <- .SampleBranch(set, msg[["pieces"]][[v]], msg[["beta"]][[v]], kTop)
   paths[[v]] <- path
   bin[v] <- path[["k"]][[length(path[["k"]])]]
@@ -632,6 +647,10 @@
   origin <- .Origin(tree)
   paths <- vector("list", nAll)
   bin <- integer(nAll + origin)
+  if (origin && is.null(msg[["top"]])) {
+    stop("Messages of a tree with an origin need `top`, the message at the ",
+         "origin")
+  }
   w <- set[["prior"]] * .StartMessage(tree, msg)
   if (set[["joint"]]) {
     w <- w / set[["survive"]]
@@ -662,6 +681,7 @@
   if (.UseCpp()) {
     return(.PathWeightCpp(set, pc, path))
   }
+  .CheckPath(path, nrow(set[["Q"]]))
   b <- set[["bounds"]]
   edges <- pc[["edges"]]
   cuts <- sort(unique(c(edges, path[["t"]])), decreasing = TRUE)
@@ -686,12 +706,54 @@
 }
 
 # Stops unless every bin of a stored state is one of the nBin bins of the
-# model: a state from a finer grid would index past the model's arrays
+# model: a state from a finer grid would index past the model's arrays.  The
+# messages, and the order of the checks, are those of the C++ engine.
 .CheckBins <- function(bins, nBin) {
+  .CheckWhole(bins)
   bad <- bins[is.na(bins) | bins < 1L | bins > nBin]
   if (length(bad)) {
     stop("Bin ", bad[[1]], " out of range for a model with K = ", nBin, " bins")
   }
+}
+
+# R indexing would truncate a fractional bin silently.  Messages and their
+# order are those of WholeBin() and BinsFromR() in src/paths.cpp.
+.CheckWhole <- function(bins) {
+  if (is.null(bins)) {
+    return(invisible())
+  }
+  if (!is.numeric(bins)) {
+    stop("Bins must be numbers")
+  }
+  if (is.double(bins)) {
+    bad <- which(!is.na(bins) &
+                   (bins != trunc(bins) | abs(bins) > .Machine$integer.max))
+    if (length(bad)) {
+      b <- bins[[bad[[1]]]]
+      what <- if (is.finite(b) && b != trunc(b)) " is not a whole number" else
+        " out of range"
+      stop("Bin ", sprintf("%.15g", b), what)
+    }
+  }
+}
+
+# Bin arguments: one number each, read in turn as the C++ engine reads them
+.CheckBin1 <- function(...) {
+  for (k in list(...)) {
+    if (length(k) != 1L) {
+      stop("A bin must be a single value")
+    }
+    .CheckWhole(k)
+  }
+}
+
+# A stored path: whole bins, one more than jump times, each in the model
+.CheckPath <- function(path, nBin) {
+  .CheckWhole(path[["k"]])
+  if (length(path[["k"]]) != length(path[["t"]]) + 1L) {
+    stop("A path needs one more bin than jump times")
+  }
+  .CheckBins(path[["k"]], nBin)
 }
 
 # Exact log augmented density (spec equation 3.4), start at the root or, with
@@ -705,6 +767,10 @@
     return(-Inf)
   }
   nTip <- tree[["nTip"]]
+  .CheckWhole(bin)
+  if (length(bin) < nTip + tree[["nNode"]] + origin) {
+    stop("Need one bin per node")
+  }
   age <- tree[["age"]]
   nodes <- .PathNodes(tree)
   top <- .TopAge(tree, nodes)
@@ -732,7 +798,8 @@
   bif <- internal[!tree[["sampled"]][internal - nTip] &
                     (internal != tree[["root"]] | origin)]
   sa <- internal[tree[["sampled"]][internal - nTip]]
-  tipPart <- sum(log(.TipValues(tree, set)[cbind(tips, bin[tips])][tree[["tipType"]] != "ancestor"]))
+  scoredTips <- tips[tree[["tipType"]] != "ancestor"]
+  tipPart <- sum(log(.TipValues(tree, set)[cbind(scoredTips, bin[scoredTips])]))
   survive <- set[["survive"]]
   prior <- set[["prior"]]
   condition <- if (set[["joint"]]) {

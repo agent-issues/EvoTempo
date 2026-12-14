@@ -110,3 +110,186 @@ test_that("Messages at the origin must match the model", {
   expect_error(.SampleTreeCpp(oTree, set, msg),
                "do not match the tree and the model")
 })
+
+test_that("An origin tree needs the message at the origin (#151)", {
+  oTree <- .ForModel(brTree, DCETModel(nBin = 11, start = "origin"))
+  set <- BrSet(brTree, 11, "origin")
+  msg <- .Messages(oTree, set)
+  noTop <- msg
+  noTop$top <- NULL
+  set.seed(3)
+  d <- .SampleTree(oTree, set, msg)
+  for (engine in c("cpp", "R")) {
+    WithEngineB(engine, {
+      expect_error(.SampleTree(oTree, set, noTop), "need `top`, the message at")
+      for (v in c(0L, 10L)) {
+        expect_error(.SampleClade(oTree, set, msg, d$paths, d$bin, v, 1L),
+                     paste0("^Node ", v, " out of range$"))
+      }
+    })
+  }
+})
+
+test_that("Both engines check bins with the same messages (#151)", {
+  tr <- brTree
+  set <- BrSet(tr, 11)
+  msg <- .Messages(tr, set)
+  set.seed(2)
+  d <- .SampleTree(tr, set, msg)
+  p <- d$paths
+  b <- d$bin
+  pc <- .Pieces(tr, set, 1)
+  beta <- msg$beta[[1]]
+  far <- p
+  far[[1]]$k[[1]] <- 12L
+  ragged <- p
+  ragged[[1]]$t <- c(ragged[[1]]$t, 0.5)
+  frac <- p
+  frac[[1]]$k[[1]] <- 2.5
+  ones <- rep(1, 11)
+  kids <- c(4L, 5L)
+  Oor <- function(k) paste0("^Bin ", k, " out of range for a model with K = 11")
+  Frac <- function(k) paste0("^Bin ", k, " is not a whole number$")
+  shape <- "^A path needs one more bin than jump times$"
+  perNode <- "^Need one bin per node$"
+  cases <- list(
+    list(quote(.Bridge(set, 1L, 0.1, 0L, 1L)), Oor(0)),
+    list(quote(.Bridge(set, 1L, 0.1, 1L, 12L)), Oor(12)),
+    list(quote(.Bridge(set, 1L, 0.1, 1.5, 1L)), Frac(1.5)),
+    list(quote(.SliceRow(set, 1L, 0.1, 12L)), Oor(12)),
+    list(quote(.SliceCol(set, 1L, 0.1, 0L)), Oor(0)),
+    list(quote(.SampleBranch(set, pc, NULL, 1L, 12L)), Oor(12)),
+    list(quote(.SampleBranch(set, pc, NULL, 12L, 0L)), Oor(0)),
+    list(quote(.SampleBranch(set, pc, beta, 12L)), Oor(12)),
+    list(quote(.SampleBranch(set, pc, beta, 1.5)), Frac(1.5)),
+    list(quote(.SampleBranch(set, pc, NULL, 1L, NA_integer_)), Oor(NA)),
+    list(quote(.SampleTip(tr, set, 1L, 12L)), Oor(12)),
+    list(quote(.SampleClade(tr, set, msg, p, b, 7L, 12L)), Oor(12)),
+    list(quote(.SampleClade(tr, set, msg, p, replace(b, 2, 0.5), 7L, 1L)),
+         Frac(0.5)),
+    list(quote(.LogTransferRow(set, pc, 12L)), Oor(12)),
+    list(quote(.LogTransferCol(set, pc, 0L)), Oor(0)),
+    list(quote(.PathWeight(set, pc, far[[1]])), Oor(12)),
+    list(quote(.PathWeight(set, pc, ragged[[1]])), shape),
+    list(quote(.PathWeight(set, pc, frac[[1]])), Frac(2.5)),
+    list(quote(.LogWeight(tr, set, NULL, far, 1L)), Oor(12)),
+    list(quote(.LogPathExact(tr, set, 1L, far[[1]])), Oor(12)),
+    list(quote(.LogPathExact(tr, set, 1L, ragged[[1]])), shape),
+    list(quote(.LogBridges(tr, set, 1L, far)), Oor(12)),
+    list(quote(.LogTipQ(tr, set, 1L, far[[1]])), Oor(12)),
+    list(quote(.TipLogWeights(tr, set, 1L, 12L)), Oor(12)),
+    list(quote(.DrawTip(tr, set, 1L, 0L)), Oor(0)),
+    list(quote(.NodeLogWeights(tr, set, 9L, ones, 12L, kids, c(1, NA))),
+         Oor(12)),
+    list(quote(.NodeLogWeights(tr, set, 9L, ones, 1L, kids, c(NA, 12))),
+         Oor(12)),
+    list(quote(.NodeLogWeights(tr, set, 9L, ones, 1L, kids, c(1.5, NA))),
+         Frac(1.5)),
+    list(quote(.DrawBridges(tr, set, 1L, replace(b, 1, 0L), p)), Oor(0)),
+    list(quote(.DrawBridges(tr, set, 1L, b[1:3], p)), perNode),
+    list(quote(.DrawBridges(tr, set, 1L, replace(b, 4, 1.5), p)), Frac(1.5)),
+    list(quote(.LogAugmented(tr, set, p, b[1:3])), perNode),
+    list(quote(.LogAugmented(tr, set, p, replace(b, 2, 2.5))), Frac(2.5)),
+    list(quote(.LogAugmented(tr, set, frac, b)), Frac(2.5)),
+    list(quote(.LogAugmented(tr, set, p, replace(b, 2, NA))), Oor(NA))
+  )
+  for (case in cases) {
+    for (engine in c("cpp", "R")) {
+      what <- paste(engine, deparse(case[[1]]))
+      WithEngineB(engine, expect_error(eval(case[[1]]), case[[2]], info = what))
+    }
+  }
+  # Bins that are not finite whole numbers in integer range, or not one value
+  single <- "^A bin must be a single value$"
+  numbers <- "^Bins must be numbers$"
+  edge <- list(
+    list(quote(.Bridge(set, 1L, 0.1, Inf, 1L)), "^Bin Inf out of range$"),
+    list(quote(.Bridge(set, 1L, 0.1, 1L, -Inf)), "^Bin -Inf out of range$"),
+    list(quote(.Bridge(set, 1L, 0.1, 1e10, 1L)), "^Bin 10000000000 out of"),
+    list(quote(.Bridge(set, 1L, 0.1, -3e9, 1L)), "^Bin -3000000000 out of"),
+    list(quote(.Bridge(set, 1L, 0.1, TRUE, 1L)), numbers),
+    list(quote(.Bridge(set, 1L, 0.1, "3", 1L)), numbers),
+    list(quote(.Bridge(set, 1L, 0.1, NULL, 1L)), single),
+    list(quote(.Bridge(set, 1L, 0.1, 1:2, 1L)), single),
+    list(quote(.SampleBranch(set, pc, NULL, TRUE)), numbers),
+    list(quote(.SampleBranch(set, pc, NULL, 1L, 1:2)), single),
+    list(quote(.LogTransferRow(set, pc, NULL)), single),
+    list(quote(.SampleClade(tr, set, msg, p, b, NA_integer_, 1L)),
+         "^Node NA out of range$"),
+    list(quote(.SampleClade(tr, set, msg, p, as.character(b), 7L, 1L)),
+         numbers),
+    list(quote(.LogAugmented(tr, set, p, replace(as.double(b), 2, Inf))),
+         "^Bin Inf out of range$"),
+    list(quote(.LogAugmented(tr, set, p, as.character(b))), numbers),
+    list(quote(.LogAugmented(tr, set, p, NULL)), perNode),
+    list(quote(.LogAugmented(tr, set, p, c(2.5, 1e10, b[-(1:2)]))), Frac(2.5)),
+    list(quote(.LogAugmented(tr, set, p, c(1e10, 2.5, b[-(1:2)]))),
+         "^Bin 10000000000 out of range$")
+  )
+  for (case in edge) {
+    for (engine in c("cpp", "R")) {
+      what <- paste(engine, deparse(case[[1]]))
+      WithEngineB(engine, expect_error(eval(case[[1]]), case[[2]], info = what))
+    }
+  }
+  # Whole numbers stored as doubles are bins
+  dbl <- lapply(p, function(x) {
+    if (!is.null(x)) list(t = x$t, k = as.double(x$k))
+  })
+  nodes <- .PathNodes(tr)
+  for (engine in c("cpp", "R")) {
+    WithEngineB(engine, {
+      expect_identical(.LogAugmented(tr, set, p, as.double(b)),
+                       .LogAugmented(tr, set, p, b))
+      expect_identical(.LogWeight(tr, set, NULL, dbl, nodes),
+                       .LogWeight(tr, set, NULL, p, nodes))
+    })
+  }
+})
+
+test_that("Neither engine reads the bin of a sampled-ancestor tip (#151)", {
+  set <- BrSet(brTree, 11)
+  set.seed(4)
+  d <- .SampleTree(brTree, set, .Messages(brTree, set))
+  expect_identical(brTree$tipType[[3]], "ancestor")
+  ref <- WithEngineB("cpp", .LogAugmented(brTree, set, d$paths, d$bin))
+  for (engine in c("cpp", "R")) {
+    for (b in c(0L, 99L)) {
+      bin <- replace(d$bin, 3, b)
+      value <- WithEngineB(engine, .LogAugmented(brTree, set, d$paths, bin))
+      expect_equal(value, ref, tolerance = 1e-10)
+    }
+  }
+})
+
+test_that("LogAugAt() scores only an infeasible state as -Inf (#151)", {
+  infeasible <- FALSE
+  stub <- new.env()
+  stub$.Precompute <- function(tree, par, model) NULL
+  stub$.LogAugmented <- function(tree, set, paths, bin) {
+    if (infeasible) .Infeasible("ODE solver failed")
+    if (is.null(bin)) stop("Bin 27 out of range for a model with K = 26 bins")
+    -12.5
+  }
+  IsDef <- function(e) {
+    is.call(e) && identical(e[[1]], as.name("<-")) &&
+      identical(e[[2]], as.name("LogAugAt"))
+  }
+  for (dataset in c("penguins", "trilobites", "hymenoptera")) {
+    file <- test_path("..", "..", "data-raw", "empirical", dataset, "cet",
+                      "bayes-factors.R")
+    skip_if_not(file.exists(file), "data-raw is not in the built package")
+    def <- Filter(IsDef, as.list(parse(file, keep.source = FALSE)))
+    expect_length(def, 1)
+    env <- new.env(parent = asNamespace("EvoTempo"))
+    env$.ns <- stub
+    env$CetModel <- function(beta, gamma) list(beta = beta, gamma = gamma)
+    eval(def[[1]], env)
+    infeasible <- FALSE
+    expect_identical(env$LogAugAt(list(bin = 1L), 0, 1), -12.5, info = dataset)
+    expect_error(env$LogAugAt(list(bin = NULL), 0, 1), "Bin 27 out of range",
+                 info = dataset)
+    infeasible <- TRUE
+    expect_identical(env$LogAugAt(list(bin = 1L), 0, 1), -Inf, info = dataset)
+  }
+})

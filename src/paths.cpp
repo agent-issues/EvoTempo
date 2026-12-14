@@ -10,6 +10,7 @@
 #include "paths.h"
 #include "tree.h"
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -62,10 +63,41 @@ List PathToR(const Path& p) {
                       _["k"] = IntegerVector(p.k.begin(), p.k.end()));
 }
 
+// Rcpp would truncate a fractional bin to an integer silently.  Messages and
+// their order are those of .CheckWhole() in R/Paths.R.
+int WholeBin(double v) {
+  if (ISNAN(v)) return NA_INTEGER;
+  if (std::isinf(v)) Rcpp::stop("Bin %s out of range", v > 0 ? "Inf" : "-Inf");
+  if (v != std::floor(v)) Rcpp::stop("Bin %.15g is not a whole number", v);
+  if (std::fabs(v) > INT_MAX) Rcpp::stop("Bin %.15g out of range", v);
+  return static_cast<int>(v);
+}
+
+void CheckBinType(SEXP x) {
+  if (TYPEOF(x) != INTSXP && TYPEOF(x) != REALSXP) Rcpp::stop("Bins must be numbers");
+}
+
+int BinFromR(SEXP x) {
+  if (Rf_length(x) != 1) Rcpp::stop("A bin must be a single value");
+  CheckBinType(x);
+  if (TYPEOF(x) == REALSXP) return WholeBin(REAL(x)[0]);
+  return INTEGER(x)[0];
+}
+
+IntegerVector BinsFromR(SEXP x) {
+  if (Rf_isNull(x)) return IntegerVector(0);
+  CheckBinType(x);
+  if (TYPEOF(x) == INTSXP) return IntegerVector(x);
+  const R_xlen_t n = XLENGTH(x);
+  IntegerVector out(n);
+  for (R_xlen_t i = 0; i < n; ++i) out[i] = WholeBin(REAL(x)[i]);
+  return out;
+}
+
 Path PathFromR(SEXP x) {
   List l(x);
   const NumericVector t = l["t"];
-  const IntegerVector k = l["k"];
+  const IntegerVector k = BinsFromR(l["k"]);
   Path p;
   p.t.assign(t.begin(), t.end());
   p.k.assign(k.begin(), k.end());
@@ -75,6 +107,9 @@ Path PathFromR(SEXP x) {
 // A state from a grid with more bins than the model it is scored on would
 // read past the model's arrays
 void CheckBin(int k, int K) {
+  if (k == NA_INTEGER) {
+    Rcpp::stop("Bin NA out of range for a model with K = %d bins", K);
+  }
   if (k < 1 || k > K) {
     Rcpp::stop("Bin %d out of range for a model with K = %d bins", k, K);
   }
@@ -532,7 +567,7 @@ NumericVector SliceKernel(List set, int s, double span, int what, int i,
   const FrozenSet fs(set);
   const int K = fs.K;
   if (s < 1 || s > fs.nSlice) Rcpp::stop("Slice %d out of range", s);
-  if (what < 2 && (i < 1 || i > K)) Rcpp::stop("Bin %d out of range", i);
+  if (what < 2) CheckBin(i, K);
   if (what >= 2 && x->size() != K) Rcpp::stop("Need one value per bin");
   std::vector<double> ex(K), scratch(2 * static_cast<std::size_t>(K));
   fs.Exp(s - 1, span, ex.data());
@@ -549,13 +584,13 @@ NumericVector SliceKernel(List set, int s, double span, int what, int i,
 }  // namespace
 
 // [[Rcpp::export(name = ".SliceRowCpp")]]
-NumericVector SliceRowCpp(List set, int s, double span, int i) {
-  return SliceKernel(set, s, span, 0, i, nullptr);
+NumericVector SliceRowCpp(List set, int s, double span, SEXP i) {
+  return SliceKernel(set, s, span, 0, BinFromR(i), nullptr);
 }
 
 // [[Rcpp::export(name = ".SliceColCpp")]]
-NumericVector SliceColCpp(List set, int s, double span, int j) {
-  return SliceKernel(set, s, span, 1, j, nullptr);
+NumericVector SliceColCpp(List set, int s, double span, SEXP j) {
+  return SliceKernel(set, s, span, 1, BinFromR(j), nullptr);
 }
 
 // [[Rcpp::export(name = ".SliceMatVecCpp")]]
@@ -628,22 +663,24 @@ int Sample1Cpp(Rcpp::NumericVector w) {
 }
 
 // [[Rcpp::export(name = ".BridgeCpp")]]
-List BridgeCpp(List set, int s, double span, int i, int j) {
+List BridgeCpp(List set, int s, double span, SEXP i, SEXP j) {
   const FrozenSet fs(set);
-  CheckBin(i, fs.K);
-  CheckBin(j, fs.K);
+  const int from = BinFromR(i), to = BinFromR(j);
+  CheckBin(from, fs.K);
+  CheckBin(to, fs.K);
   try {
-    return PathToR(Bridge(fs, s - 1, span, i, j));
+    return PathToR(Bridge(fs, s - 1, span, from, to));
   } catch (const InfeasibleProposal& e) {
     return Infeasible(e);
   }
 }
 
 // [[Rcpp::export(name = ".SampleBranchCpp")]]
-List SampleBranchCpp(List set, List pc, SEXP beta, int kTop, SEXP end) {
+List SampleBranchCpp(List set, List pc, SEXP beta, SEXP kTop, SEXP end) {
   const FrozenSet fs(set);
   const Pieces pieces = PiecesFromR(pc, fs);
-  const int e = Rf_isNull(end) ? 0 : as<int>(end);
+  const int e = Rf_isNull(end) ? 0 : BinFromR(end);
+  const int topBin = BinFromR(kTop);
   Beta b;
   if (Rf_isNull(end)) {
     b = BetaFromR(beta, fs.K);
@@ -651,7 +688,7 @@ List SampleBranchCpp(List set, List pc, SEXP beta, int kTop, SEXP end) {
     CheckBin(e, fs.K);
   }
   try {
-    return PathToR(SampleBranch(fs, pieces, &b, kTop, e));
+    return PathToR(SampleBranch(fs, pieces, &b, topBin, e));
   } catch (const InfeasibleProposal& ex) {
     return Infeasible(ex);
   }
@@ -660,9 +697,10 @@ List SampleBranchCpp(List set, List pc, SEXP beta, int kTop, SEXP end) {
 // .SampleTip(): the path on the branch above tip v (one-based) from the bin
 // at its top, with backward messages from the tip's values
 // [[Rcpp::export(name = ".SampleTipCpp")]]
-List SampleTipCpp(List tree, List set, int v, int kTop) {
+List SampleTipCpp(List tree, List set, int v, SEXP kTop) {
   const TreeView tr(tree);
   const FrozenSet fs(set);
+  const int topBin = BinFromR(kTop);
   if (v < 1 || v > tr.nTip) Rcpp::stop("Tip %d out of range", v);
   const int K = fs.K, tip = v - 1;
   const Pieces pc = MakePieces(tr, fs, tip);
@@ -672,7 +710,7 @@ List SampleTipCpp(List tree, List set, int v, int kTop) {
   for (int k = 0; k < K; ++k) b[m][k] = fs.TipValue(tr.tipType[tip], tr.age[tip], k);
   Backward(fs, pc, ex, b, 0, nullptr);
   try {
-    return PathToR(Forward(fs, pc, ex, b, kTop));
+    return PathToR(Forward(fs, pc, ex, b, topBin));
   } catch (const InfeasibleProposal& e) {
     // As in BridgeCpp() and SampleBranchCpp(); no test fixture makes a tip
     // draw infeasible, since its end bin comes from its own messages.
@@ -686,6 +724,10 @@ List SampleTreeCpp(List tree, List set, List msg) {
   const FrozenSet fs(set);
   const Msg m = MsgFromR(msg, tr.nAll, fs);
   const int K = fs.K;
+  if (tr.origin && m.top.empty()) {
+    Rcpp::stop("Messages of a tree with an origin need `top`, the message at the "
+               "origin");
+  }
   Draw d;
   d.paths.resize(tr.nAll);
   d.hasPath.assign(tr.nAll, 0);
@@ -715,18 +757,22 @@ List SampleTreeCpp(List tree, List set, List msg) {
 }
 
 // [[Rcpp::export(name = ".SampleCladeCpp")]]
-List SampleCladeCpp(List tree, List set, List msg, List paths, IntegerVector bin,
-                    int v, int kTop) {
+List SampleCladeCpp(List tree, List set, List msg, List paths, SEXP bin,
+                    int v, SEXP kTop) {
   const TreeView tr(tree);
   const FrozenSet fs(set);
+  if (v == NA_INTEGER) Rcpp::stop("Node NA out of range");
+  if (v < 1 || v > tr.nAll) Rcpp::stop("Node %d out of range", v);
+  const IntegerVector bins = BinsFromR(bin);
+  const int topBin = BinFromR(kTop);
   const Msg m = MsgFromR(msg, tr.nAll, fs);
   Draw d;
   d.paths.resize(tr.nAll);
   d.hasPath.assign(tr.nAll, 0);
-  d.bin.assign(bin.begin(), bin.end());
-  d.bin.resize(std::max<int>(bin.size(), tr.nAll + tr.origin), 0);
+  d.bin.assign(bins.begin(), bins.end());
+  d.bin.resize(std::max<int>(bins.size(), tr.nAll + tr.origin), 0);
   try {
-    SampleClade(tr, fs, m, d, v - 1, kTop);
+    SampleClade(tr, fs, m, d, v - 1, topBin);
   } catch (const InfeasibleProposal& e) {
     return Infeasible(e);
   }
@@ -754,14 +800,15 @@ double LogWeightCpp(List tree, List set, List paths, IntegerVector nodes) {
 
 // .LogAugmented(): exact log augmented density, start at the root or origin
 // [[Rcpp::export(name = ".LogAugmentedCpp")]]
-double LogAugmentedCpp(List tree, List set, List paths, IntegerVector bin) {
+double LogAugmentedCpp(List tree, List set, List paths, SEXP bin) {
   const TreeView tr(tree);
   const FrozenSet fs(set, false);
   if (fs.condition == "extant" && !tr.Compatible()) {
     return -std::numeric_limits<double>::infinity();
   }
+  const IntegerVector bins = BinsFromR(bin);
   const int nTip = tr.nTip;
-  if (bin.size() < tr.nAll + tr.origin) Rcpp::stop("Need one bin per node");
+  if (bins.size() < tr.nAll + tr.origin) Rcpp::stop("Need one bin per node");
   std::vector<double> part;
   long double jumpSum = 0.0;
   bool anyJump = false;
@@ -784,8 +831,8 @@ double LogAugmentedCpp(List tree, List set, List paths, IntegerVector bin) {
   const double pathPart = LongSum(part) + (anyJump ? static_cast<double>(jumpSum) : 0.0);
   std::vector<double> lamTerms, psiTerms, tipTerms;
   for (int v : tr.postorder) {
-    CheckBin(bin[v], fs.K);
-    const int b = bin[v] - 1;
+    CheckBin(bins[v], fs.K);
+    const int b = bins[v] - 1;
     if (tr.sampled[v - nTip]) {
       psiTerms.push_back(std::log(fs.psi[b] * (1 - fs.removal)));
     } else if (v != tr.root || tr.origin) {
@@ -794,10 +841,10 @@ double LogAugmentedCpp(List tree, List set, List paths, IntegerVector bin) {
   }
   for (int i = 0; i < nTip; ++i) {
     if (tr.tipType[i] == EvoTempo::kAncestor) continue;
-    CheckBin(bin[i], fs.K);
-    tipTerms.push_back(std::log(fs.TipValue(tr.tipType[i], tr.age[i], bin[i] - 1)));
+    CheckBin(bins[i], fs.K);
+    tipTerms.push_back(std::log(fs.TipValue(tr.tipType[i], tr.age[i], bins[i] - 1)));
   }
-  const int startBin = bin[tr.origin ? tr.nAll : tr.root];
+  const int startBin = bins[tr.origin ? tr.nAll : tr.root];
   CheckBin(startBin, fs.K);
   const int rootBin = startBin - 1;
   double condition;

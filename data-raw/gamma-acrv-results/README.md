@@ -34,7 +34,7 @@ The check is `gamma-acrv-identity.R`. Four seeded chains (C++ and R engine x gam
 ### Unit tests (`test-MkCharacters.R`)
 
 - `GammaRates()` against Yang (1994) Table 1 (alpha 0.5) to 1e-7, with mean 1; errors for an invalid `nCat`.
-- Parsing of states, multi-digit states, sets (`01`, `0/12`) and unknowns. A full set equals a gap. Input errors. Tips are matched to the tree by row name.
+- Parsing of states, multi-digit states, sets (`{01}`, `0/12`) and unknowns. A full set equals a gap. Input errors. Tips are matched to the tree by row name.
 - Transition probabilities. Ordered characters use uniformization (P(0) = I exactly). Unordered characters use the closed form of the JC model, as in MkPrime. The tests compare both with a direct Poisson sum for K = 3 to 10 and t = 1e-300 to 100, and check that a sampled ancestor (zero-length branch) gives the same value as its parent node.
 - `MkCharacters()` with one state count, no correction and no Gamma equals `MkLikelihood()` on the matrix to 1e-12, in both engines.
 - An independent reference likelihood (`RefLogLik()`: its own pruning, mixture and correction) agrees with both engines on a 30-tip random tree for K = 3, 5, 7, 10, alpha 1e-3, 1 and 1e3, and rates 1e-6 to 10. The C++ engine is compared only where every site lnL is above -690, because it does not rescale (Limitations).

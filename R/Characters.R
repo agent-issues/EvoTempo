@@ -57,6 +57,7 @@ MkLikelihood <- function(tree, characters, lengths, nState = 2L,
   if (TempoEngine(engine) == "cpp") {
     return(.MkSiteLogLik(tree, characters, lengths, nState, sites = FALSE))
   }
+  .CheckLengths(tree, lengths)
   nChar <- ncol(characters)
   partial <- vector("list", nTip + tree[["nNode"]])
   for (i in seq_len(nTip)) {
@@ -83,6 +84,15 @@ MkLikelihood <- function(tree, characters, lengths, nState = 2L,
   }
   sum(log(colSums(partial[[tree[["root"]]]]) / nState)) + logScale
 }
+
+# Package-scoped slot for the per-chain MkCharacters handle.  TempoMCMC()
+# installs the env and restores it on exit; .MkCharactersLogLik() consults
+# the slot and, when a handle is present, uses the persistent-pruner path
+# (.MkCharsSetCpp / .MkCharsSetLogLikCpp).  The slot design (not a function
+# argument) keeps the cache alive when a caller replaces MkLikelihood via
+# assignInNamespace() and then delegates through .mkOriginal().
+.mkCharsCache <- new.env(parent = emptyenv())
+.mkCharsCache[["env"]] <- NULL
 
 #' Characters for the Mk model
 #'
@@ -128,9 +138,12 @@ MkLikelihood <- function(tree, characters, lengths, nState = 2L,
 #' The shape is the argument `alpha` of [MkLikelihood()], and a parameter of
 #' [TempoMCMC()] (`start$alpha`, with prior `charPriors$alpha`).
 #'
-#' The row names of `characters`, if any (other than `1, 2, ...`), are kept
-#' and must equal the tip labels of the tree that the characters are scored
-#' on.
+#' The row names of `characters`, if any, are kept as tip labels.
+#' When the characters are scored on a tree, rows whose names are the tree's
+#' tip labels, in any order, are matched to the tips by name.
+#' On a tree whose tip labels are not all whole numbers, rows whose names are
+#' all whole numbers, such as those left by subsetting a data frame, are taken
+#' in the order of the tree's tips; any other mismatch is an error.
 #'
 #' A character's likelihood is computed without rescaling in the C++ engine,
 #' so a single character with likelihood below about \eqn{10^{-308}} (log
@@ -140,8 +153,9 @@ MkLikelihood <- function(tree, characters, lengths, nState = 2L,
 #' @param characters Matrix with one row per tip (in the order of the tree's
 #' tips) and one column per character: either integer states `0` to
 #' \eqn{K - 1}, with `NA` where unknown, or character cells holding a state
-#' (`"0"`, `"12"`), a set of states (such as `"{01}"`, `"(012)"` or `"0/12"`),
-#' or `"?"`, `"-"`, `""` or `NA` where unknown.
+#' (`"0"`, `"12"`; a number with a leading zero, such as `"01"`, is an error),
+#' a set of states (such as `"{01}"`, `"(012)"` or `"0/12"`), or `"?"`, `"-"`,
+#' `""` or `NA` where unknown.
 #' @param nState Integer giving the number of states \eqn{K} of each
 #' character: one value, or one per character.
 #' By default, one more than the largest state of the character, and at
@@ -174,15 +188,6 @@ MkLikelihood <- function(tree, characters, lengths, nState = 2L,
 #'                    coding = "variable", nRateCat = 4)
 #' mk$nState
 #' @family dCET inference
-# Package-scoped slot for the per-chain MkCharacters handle.  TempoMCMC()
-# installs the env and restores it on exit; .MkCharactersLogLik() consults
-# the slot and, when a handle is present, uses the persistent-pruner path
-# (.MkCharsSetCpp / .MkCharsSetLogLikCpp).  The slot design (not a function
-# argument) keeps the cache alive when a caller replaces MkLikelihood via
-# assignInNamespace() and then delegates through .mkOriginal().
-.mkCharsCache <- new.env(parent = emptyenv())
-.mkCharsCache[["env"]] <- NULL
-
 #' @export
 MkCharacters <- function(characters, nState = NULL, ordered = FALSE,
                          coding = c("all", "variable"), nRateCat = 1L) {
@@ -194,9 +199,6 @@ MkCharacters <- function(characters, nState = NULL, ordered = FALSE,
     stop("`characters` needs at least two rows (tips) and one column")
   }
   tipLabel <- rownames(characters)
-  if (identical(tipLabel, as.character(seq_len(nTip)))) {
-    tipLabel <- NULL
-  }
   maxState <- apply(sets, 2, function(col) {
     states <- unlist(col)
     if (length(states)) max(states) else 0L
@@ -341,6 +343,9 @@ GammaRates <- function(alpha, nCat = 4L) {
       if (is.na(x)) integer(0) else as.integer(x)
     })
   } else {
+    state <- "(0|[1-9][0-9]*)"  # a leading zero would hide a set such as 01
+    one <- paste0("^", state, "$")
+    slash <- paste0("^", state, "(/", state, ")+$")
     cells <- lapply(as.vector(characters), function(x) {
       if (is.na(x)) {
         return(integer(0))
@@ -349,14 +354,15 @@ GammaRates <- function(alpha, nCat = 4L) {
       if (x %in% c("", "?", "-")) {
         return(integer(0))
       }
-      if (grepl("^[0-9]+$", x)) {
+      if (grepl(one, x)) {
         return(as.integer(x))  # one state, possibly of several digits
       }
-      if (grepl("^[0-9]+(/[0-9]+)+$", x)) {
+      if (grepl(slash, x)) {
         return(sort(unique(as.integer(strsplit(x, "/")[[1]]))))  # "0/12"
       }
       if (!grepl("^[\\{\\(][0-9]+[\\}\\)]$", x)) {
-        stop("Cannot read character cell \"", x, "\"")
+        stop("Cannot read character cell \"", x, "\": write one state as ",
+             "\"0\" or \"12\", and a set as \"{01}\", \"(01)\" or \"0/1\"")
       }
       sort(unique(as.integer(strsplit(gsub("[^0-9]", "", x), "")[[1]])))  # "{01}"
     })
@@ -390,7 +396,7 @@ GammaRates <- function(alpha, nCat = 4L) {
 # UniformizedTransition() in src/characters.cpp.
 .MkTransition <- function(Q, t) {
   K <- nrow(Q)
-  if (!(t > 0)) {
+  if (t == 0) {
     return(diag(K))
   }
   mu <- max(-diag(Q))
@@ -411,6 +417,50 @@ GammaRates <- function(alpha, nCat = 4L) {
   P
 }
 
+# MkCharacters whose rows follow the tree's tips: row names that are the tip
+# labels in another order are put in the tree's order; row names that are all
+# whole numbers, on a tree whose labels are not (as left by subsetting a data
+# frame), are ignored, and the rows taken in the tree's order; any other
+# mismatch stops.  A different number of rows is left to the caller's check
+.MatchTips <- function(characters, tipLabel) {
+  labels <- characters[["tipLabel"]]
+  if (is.null(labels) || is.null(tipLabel) || identical(labels, tipLabel) ||
+        length(labels) != length(tipLabel)) {
+    return(characters)
+  }
+  order <- match(tipLabel, labels)
+  if (!anyNA(order) && !anyDuplicated(labels)) {
+    nTip <- characters[["nTip"]]
+    Reorder <- function(g) {
+      tip <- array(g[["tip"]], c(g[["nState"]], g[["nCol"]], nTip))
+      g[["tip"]] <- as.vector(tip[, , order, drop = FALSE])
+      g
+    }
+    characters[["partitions"]] <- lapply(characters[["partitions"]], Reorder)
+    characters[["tipLabel"]] <- tipLabel
+    return(characters)
+  }
+  integer <- "^[0-9]+$"
+  if (all(grepl(integer, labels)) && !all(grepl(integer, tipLabel))) {
+    # Rows already in the tree's order: label them so, and later calls match
+    characters[["tipLabel"]] <- tipLabel
+    return(characters)
+  }
+  stop("The row names of `characters` do not match the tree's tip labels")
+}
+
+# Lengths of the branches below the root, as the C++ engine checks them
+.CheckLengths <- function(tree, lengths) {
+  if (length(lengths) < tree[["nTip"]] + tree[["nNode"]]) {
+    stop("`lengths` needs one value per node")
+  }
+  below <- which(tree[["parent"]] >= 1L)
+  bad <- below[!(is.finite(lengths[below]) & lengths[below] >= 0)]
+  if (length(bad)) {
+    stop("Branch length above node ", bad[[1]], " is not a finite number >= 0")
+  }
+}
+
 # log(1 - exp(lp)) for lp < 0, without cancellation (Maechler 2012)
 .Log1mExp <- function(lp) {
   ifelse(lp > -log(2), log(-expm1(lp)), log1p(-exp(lp)))
@@ -425,12 +475,7 @@ GammaRates <- function(alpha, nCat = 4L) {
   if (characters[["nTip"]] != tree[["nTip"]]) {
     stop("`characters` needs one row per tip")
   }
-  labels <- characters[["tipLabel"]]
-  if (!is.null(labels) && !is.null(tree[["tipLabel"]]) &&
-      !identical(labels, tree[["tipLabel"]])) {
-    stop("The row names of `characters` do not match the tree's tip labels ",
-         "(in the tree's order)")
-  }
+  characters <- .MatchTips(characters, tree[["tipLabel"]])
   if (is.null(rates)) {
     rates <- if (characters[["nRateCat"]] > 1L) {
       if (is.null(alpha)) {
@@ -445,6 +490,11 @@ GammaRates <- function(alpha, nCat = 4L) {
   if (TempoEngine(engine) == "cpp") {
     ce <- .mkCharsCache[["env"]]
     if (!is.null(ce) && !isFALSE(getOption("EvoTempo.mkCharCache", TRUE))) {
+      # The handle's tip partials follow the row order it was built with
+      if (!identical(ce[["tipLabel"]], characters[["tipLabel"]])) {
+        ce[["ptr"]] <- NULL
+      }
+      ce[["tipLabel"]] <- characters[["tipLabel"]]
       if (is.null(ce[["ptr"]])) {
         ce[["ptr"]] <- .MkCharsSetCpp(characters[["nTip"]],
                                       characters[["partitions"]])
@@ -470,6 +520,7 @@ GammaRates <- function(alpha, nCat = 4L) {
     return(.MkCharactersCpp(tree, characters[["partitions"]], as.double(lengths),
                             as.double(rates), variable))
   }
+  .CheckLengths(tree, lengths)
   total <- 0
   for (g in characters[["partitions"]]) {
     # Site likelihoods (log), characters x categories

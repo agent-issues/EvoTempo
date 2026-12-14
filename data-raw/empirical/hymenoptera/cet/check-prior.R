@@ -81,6 +81,12 @@ Derived <- function(lambda, mu, psi) {
              logitSampling = log(psi) - log(mu), logLambda = log(lambda),
              turnover = mu / lambda, sampling = psi / (mu + psi))
 }
+# TreeLikelihood() reports a failed stiff solve as a plain error: only that
+# one is a zero likelihood; any other error stops
+SolverFailed <- function(e) {
+  if (!identical(conditionMessage(e), EvoTempo:::.kSolverFailed)) stop(e)
+  -Inf
+}
 Oracle <- function(beta, seed) {
   set.seed(seed)
   m <- MakeModel(beta)
@@ -89,7 +95,11 @@ Oracle <- function(beta, seed) {
     r <- stats::plogis(u[2])
     sp <- stats::plogis(u[3])
     prior <- log(100) - 100 * d + u[1] + log(r) + log1p(-r) + log(sp) + log1p(-sp)
-    ll <- tryCatch(TreeLikelihood(tree, c(FromU(u), fixed), m), error = function(e) -Inf)
+    # A boundary draw (d, r or sp rounded to 0 or 1) has prior -Inf and may be
+    # refused by TreeLikelihood() (e.g. psi = 0)
+    if (!is.finite(prior)) return(-Inf)
+    ll <- tryCatch(TreeLikelihood(tree, c(FromU(u), fixed), m),
+                   error = SolverFailed)
     prior + ll
   }
   u <- c(log(0.01), stats::qlogis(0.9), stats::qlogis(0.1))

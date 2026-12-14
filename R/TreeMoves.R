@@ -32,6 +32,8 @@
 # bin k), as a chain of slice kernels, scaled to a maximum of 1 after each
 # piece; `logScale` is the sum of the logs of the scales
 .Transfer <- function(set, pc, k, row) {
+  .CheckBin1(k)
+  .CheckBins(k, nrow(set[["Q"]]))
   slice <- pc[["slice"]]
   edges <- pc[["edges"]]
   m <- length(slice)
@@ -83,6 +85,7 @@
   if (.UseCpp()) {
     return(.LogPathExactCpp(tree, set, v, path))
   }
+  .CheckPath(path, nrow(set[["Q"]]))
   int <- .Intervals(path, .TopAge(tree, v), tree[["age"]][[v]])
   k <- int[["bin"]]
   Q <- set[["Q"]]
@@ -112,6 +115,10 @@
 .DrawBridges <- function(tree, set, nodes, bin, paths) {
   if (.UseCpp()) {
     return(.CheckInfeasible(.DrawBridgesCpp(tree, set, nodes, bin, paths)))
+  }
+  .CheckWhole(bin)
+  if (length(bin) < tree[["nTip"]] + tree[["nNode"]] + .Origin(tree)) {
+    stop("Need one bin per node")
   }
   logQ <- 0
   for (u in nodes) {
@@ -154,6 +161,7 @@
   if (.UseCpp()) {
     return(.LogTipQCpp(tree, set, v, path))
   }
+  .CheckPath(path, nrow(set[["Q"]]))
   pc <- .Pieces(tree, set, v)
   k <- path[["k"]]
   lw <- .TipLogWeights(tree, set, v, k[[1]], pc)

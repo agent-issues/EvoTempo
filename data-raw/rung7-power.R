@@ -471,10 +471,11 @@ TemperedChain <- function(tt, model, chars, start, priors, power, nIter, burnin,
 }
 
 # Log augmented tree density log p(T, paths | Theta) of a recorded state under
-# `model`; -Inf where the model's E equations cannot be solved
+# `model`; -Inf where the model's E equations cannot be solved (.Precompute()
+# signals `infeasibleProposal`); any other error stops
 LogTreeDensity <- function(tt, model, state) {
   tryCatch(.LogAugmented(tt, .Precompute(tt, state$par, model), state$paths,
-                         state$bin), error = function(e) -Inf)
+                         state$bin), infeasibleProposal = function(e) -Inf)
 }
 
 # Two-sample bridge sampling for log(Z1 / Z0) from l = log(q1 / q0) at draws

@@ -461,9 +461,165 @@ test_that("MkCharacters() keeps row names and checks them against the tree", {
   expect_equal(mk$tipLabel, mkTree$tipLabel)
   expect_equal(MkLikelihood(mkTree, mk, mkLengths),
                MkLikelihood(mkTree, unname(x), mkLengths))
-  shuffled <- MkCharacters(x[c(2, 1, 3:5), , drop = FALSE])
-  expect_error(MkLikelihood(mkTree, shuffled, mkLengths), "row names")
-  # Default row names 1..n are not labels
-  expect_null(MkCharacters(matrix(c(0, 1, 1, 0, 1), 5,
-                                  dimnames = list(as.character(1:5), NULL)))$tipLabel)
+  # Default row names 1..n are kept, and scored by position (not tip labels)
+  numbered <- MkCharacters(`rownames<-`(unname(x), as.character(1:5)))
+  expect_identical(numbered$tipLabel, as.character(1:5))
+  expect_identical(MkLikelihood(mkTree, numbered, mkLengths),
+                   MkLikelihood(mkTree, mk, mkLengths))
+})
+
+test_that("Invalid branch lengths are one error in both engines (#113)", {
+  mk <- MkCharacters(mkCells, nState = 4, ordered = mkOrdered,
+                     coding = "variable", nRateCat = 4)
+  plain <- matrix(c(0, 1, 1, 0, 1), 5)
+  for (bad in c(NaN, NA, Inf, -0.1)) {
+    len <- replace(mkLengths, 2, bad)
+    for (engine in c("cpp", "R")) {
+      expect_error(MkLikelihood(mkTree, mk, len, alpha = 1, engine = engine),
+                   "Branch length above node 2 is not a finite number >= 0")
+      expect_error(MkLikelihood(mkTree, plain, len, engine = engine),
+                   "Branch length above node 2 is not a finite number >= 0")
+    }
+  }
+  # The root's length is ignored; a too-short vector is an error
+  rootNaN <- replace(mkLengths, mkTree$root, NaN)
+  for (engine in c("cpp", "R")) {
+    Lik <- function(len) {
+      MkLikelihood(mkTree, mk, len, alpha = 1, engine = engine)
+    }
+    expect_identical(Lik(rootNaN), Lik(mkLengths))
+    expect_error(Lik(mkLengths[-1]), "one value per node")
+  }
+  expect_error(.MkCharactersCpp(mkTree, mk$partitions, mkLengths[-1], 1, FALSE),
+               "one value per node")
+  # A refused call leaves the per-chain handle as it was
+  old <- .mkCharsCache[["env"]]
+  on.exit(.mkCharsCache[["env"]] <- old)
+  .mkCharsCache[["env"]] <- new.env()
+  other <- mkLengths * 1.5
+  first <- MkLikelihood(mkTree, mk, mkLengths, alpha = 1)
+  expect_error(MkLikelihood(mkTree, mk, replace(other, 4, NaN), alpha = 1),
+               "above node 4")
+  expect_identical(MkLikelihood(mkTree, mk, mkLengths, alpha = 1), first)
+  fresh <- .MkCharactersCpp(mkTree, mk$partitions, other, GammaRates(1), TRUE)
+  expect_equal(MkLikelihood(mkTree, mk, other, alpha = 1), fresh,
+               tolerance = 1e-12)
+  # ... its rates and coding included: a refused call with other rates, then
+  # the earlier call again, recomputes nothing
+  MkLikelihood(mkTree, mk, other, alpha = 1)
+  before <- .MkCache()$recomputed
+  expect_error(MkLikelihood(mkTree, mk, replace(other, 4, -1), alpha = 5),
+               "above node 4")
+  expect_identical(MkLikelihood(mkTree, mk, other, alpha = 1), fresh)
+  expect_identical(.MkCache()$recomputed, before)
+})
+
+test_that("A number with a leading zero is not a cell (#113)", {
+  expect_error(MkCharacters(matrix(c("01", "1", "0"), 3)),
+               "Cannot read character cell \"01\": .*\"\\{01\\}\"")
+  expect_error(MkCharacters(matrix(c("0/01", "1", "0"), 3)), "\"0/01\"")
+  expect_error(MkCharacters(matrix(c("00", "1", "0"), 3)), "\"00\"")
+  ten <- MkCharacters(matrix(c("10", "0", "1/10"), 3), nState = 11)
+  tip <- array(ten$partitions[[1]]$tip, c(11, 1, 3))
+  expect_equal(which(tip[, 1, 1] == 1), 11)
+  expect_equal(which(tip[, 1, 3] == 1), c(2, 11))
+})
+
+test_that("Row names are matched to the tree's tips when scored (#113)", {
+  numPhylo <- mkPhylo
+  numPhylo$tip.label <- as.character(1:5)
+  numTree <- TempoTree(numPhylo)
+  x <- matrix(c(0, 1, 1, 0, 1, 2, 0, 1, 1, 0), 5,
+              dimnames = list(as.character(1:5), NULL))
+  Mk <- function(m) {
+    MkCharacters(m, nState = 3, ordered = c(FALSE, TRUE), coding = "variable",
+                 nRateCat = 4)
+  }
+  mk <- Mk(x)
+  perm <- c(3, 1, 2, 5, 4)
+  permuted <- Mk(x[perm, , drop = FALSE])  # rows "3", "1", "2", "5", "4"
+  expect_identical(rownames(x)[perm], c("3", "1", "2", "5", "4"))
+  # Left by subsetting a data frame: whole numbers, not the tip labels
+  subset <- Mk(`rownames<-`(x, c("17", "3", "5", "9", "2")))
+  repeated <- Mk(`rownames<-`(x, c("1", "2", "3", "4", "4")))
+  # On a tree labelled with whole numbers, near misses are errors (D1)
+  typo <- Mk(`rownames<-`(x, c("3", "1", "2", "5", "6")))
+  dup <- Mk(`rownames<-`(x, c("3", "1", "2", "5", "5")))
+  padded <- Mk(`rownames<-`(x, c("03", "01", "02", "05", "04")))
+  letters5 <- Mk(`rownames<-`(x, c("a", "b", "c", "d", "e")))
+  twice <- Mk(`rownames<-`(x, c("a", "b", "f", "c", "c")))
+  # Tip labels that are not numbers, in another order
+  byName <- Mk(`rownames<-`(x, mkTree$tipLabel))
+  byNameShuffled <- Mk(`rownames<-`(x, mkTree$tipLabel)[perm, , drop = FALSE])
+  old <- .mkCharsCache[["env"]]
+  on.exit(.mkCharsCache[["env"]] <- old)
+  for (cache in c(FALSE, TRUE)) {
+    for (engine in c("cpp", "R")) {
+      Lik <- function(tree, m) {
+        # A handle serves one MkCharacters object: a fresh one per call
+        .mkCharsCache[["env"]] <- if (cache) new.env()
+        MkLikelihood(tree, m, mkLengths, alpha = 0.7, engine = engine)
+      }
+      ref <- Lik(numTree, mk)
+      what <- paste(engine, cache)
+      expect_equal(Lik(numTree, permuted), ref, tolerance = 1e-14, info = what)
+      expect_equal(Lik(mkTree, subset), ref, tolerance = 1e-14, info = what)
+      expect_equal(Lik(mkTree, repeated), ref, tolerance = 1e-14, info = what)
+      for (m in list(subset, repeated, typo, dup, padded, letters5)) {
+        expect_error(Lik(numTree, m), "do not match the tree's tip labels",
+                     info = what)
+      }
+      expect_error(Lik(mkTree, twice), "do not match", info = what)
+      expect_equal(Lik(mkTree, byNameShuffled), Lik(mkTree, byName),
+                   tolerance = 1e-14, info = what)
+      expect_equal(Lik(mkTree, byName), ref, tolerance = 1e-14, info = what)
+    }
+  }
+  # One handle, two trees of one shape whose tip labels are permuted: the
+  # handle is rebuilt for the second order (D3)
+  relabelled <- mkTree
+  relabelled$tipLabel <- mkTree$tipLabel[perm]
+  for (m in list(byName, byNameShuffled)) {
+    .mkCharsCache[["env"]] <- NULL
+    want <- vapply(list(mkTree, relabelled, mkTree), MkLikelihood, 0,
+                   characters = m, lengths = mkLengths, alpha = 0.7)
+    .mkCharsCache[["env"]] <- new.env()
+    got <- vapply(list(mkTree, relabelled, mkTree), MkLikelihood, 0,
+                  characters = m, lengths = mkLengths, alpha = 0.7)
+    expect_equal(got, want, tolerance = 1e-14)
+    expect_false(isTRUE(all.equal(want[[1]], want[[2]])))
+  }
+  # Scrambling the rows of a matrix without names changes the likelihood, so
+  # the matches above are not vacuous
+  .mkCharsCache[["env"]] <- old
+  expect_false(isTRUE(all.equal(
+    MkLikelihood(numTree, Mk(unname(x)[perm, , drop = FALSE]), mkLengths,
+                 alpha = 0.7),
+    MkLikelihood(numTree, mk, mkLengths, alpha = 0.7)
+  )))
+})
+
+test_that("TempoMCMC() matches rows to tips once, at the start (#113)", {
+  named <- `rownames<-`(mkCells, mkTree$tipLabel)
+  priors <- c(TempoPriors()["theta"],
+              rate = function(x) stats::dlnorm(x, log(0.3), 0.5, log = TRUE))
+  Run <- function(cells) {
+    set.seed(6)
+    TempoMCMC(mkTree, mkModel, mkPar, priors, nIter = 4, nSlice = 4,
+              characters = MkCharacters(cells, ordered = mkOrdered),
+              moves = c(node = 1, tip = 1, branch = 1, shift = 1, nodeAge = 1),
+              minAcceptance = 0)
+  }
+  ordered <- Run(named)
+  inOrder <- logical(0)
+  original <- .MatchTips
+  local_mocked_bindings(.MatchTips = function(characters, tipLabel) {
+    inOrder <<- c(inOrder, identical(characters[["tipLabel"]], tipLabel))
+    original(characters, tipLabel)
+  })
+  shuffled <- Run(named[c(3, 1, 2, 5, 4), , drop = FALSE])
+  expect_equal(shuffled$samples, ordered$samples, tolerance = 1e-12)
+  # Reordered once, at entry; every likelihood call then finds the rows in order
+  expect_equal(sum(!inOrder), 1)
+  expect_gt(length(inOrder), 10)
 })

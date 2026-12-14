@@ -482,6 +482,11 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   ageStep <- c(rootAge = 1, originAge = 1)
   ageHits <- 0 * ageStep
   par <- as.list(start)
+  # Rows matched to the tips once, rather than on every likelihood call (#113);
+  # tree moves keep each tip's label
+  if (inherits(characters, "MkCharacters")) {
+    characters <- .MatchTips(characters, tree[["tipLabel"]])
+  }
   # Gamma rates among characters (#97): shape `alpha` in `par`, outside the
   # parameter sweep, the joint and shift moves and the frozen model
   gammaRates <- inherits(characters, "MkCharacters") &&
@@ -1073,6 +1078,9 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
     return(list(state = st, accepted = FALSE))
   }
   newTree <- prop[["tree"]]
+  # Outside the handler: a proposal's character lengths are finite and >= 0
+  # (rate x exp(gamma x) x non-negative dwell times), so MkLikelihood()'s
+  # branch-length error would signal a defect, not an infeasible proposal
   newChar <- CharLL(newTree, prop[["paths"]], st[["par"]], set)
   nBif <- function(tr) sum(!tr[["sampled"]])
   newAug <- .LogAugmented(newTree, set, prop[["paths"]], prop[["bin"]])
@@ -1145,6 +1153,7 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   }
   set <- prop[["set"]]
   newPaths <- prop[["fwd"]][["paths"]]
+  # Outside the handler for the reason given in .TreeMove()
   newChar <- CharLL(newTree, newPaths, par, set)
   # Reuse cached oldAugLL when oldSet is identical to st$set (the SameSet case;
   # otherwise oldSet was rebuilt afresh at the same par/tree and matches

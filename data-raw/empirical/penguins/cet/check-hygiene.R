@@ -63,8 +63,8 @@ Run <- function(script, args, env = character(), out = root, unset = character()
   e <- c(base, CET_OUT = out)
   e[names(env)] <- env
   e <- e[!names(e) %in% unset]
-  res <- suppressWarnings(system2(rscript, c(file.path(cetDir, script), args),
-                                  env = paste0(names(e), "=", e), stdout = TRUE, stderr = TRUE))
+  # System2Env() (common.R): system2(env = ) does not reach Rscript on Windows (#158)
+  res <- System2Env(rscript, c(file.path(cetDir, script), args), env = e, unset = unset)
   st <- attr(res, "status")
   list(out = as.character(res), status = if (is.null(st)) 0L else st)
 }

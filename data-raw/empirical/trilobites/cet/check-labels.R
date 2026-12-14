@@ -154,10 +154,9 @@ Launch <- function(root, cells, reps = 2, power = 1, mkv = "pattern") {
 rscript <- file.path(R.home("bin"), "Rscript")
 # combine itself must remove any earlier outputs (R103-3): this helper does not
 Combine <- function(root, env = character()) {
-  out <- suppressWarnings(system2(rscript,
-                                  c(file.path(cetDir, "bayes-factors.R"), "combine", root),
-                                  env = c("CET_MKV=pattern", "CET_BF_BURN=0.25", env),
-                                  stdout = TRUE, stderr = TRUE))
+  # System2Env() (common.R): system2(env = ) does not reach Rscript on Windows (#158)
+  out <- System2Env(rscript, c(file.path(cetDir, "bayes-factors.R"), "combine", root),
+                    env = c("CET_MKV=pattern", "CET_BF_BURN=0.25", env))
   status <- attr(out, "status")
   list(out = as.character(out), status = if (is.null(status)) 0L else status,
        edges = if (file.exists(file.path(root, "bayes-factors.csv"))) {

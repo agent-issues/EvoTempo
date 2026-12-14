@@ -162,12 +162,9 @@ rscript <- file.path(R.home("bin"), "Rscript")
 Run <- function(args, env = character()) {
   e <- c(CET_BURNIN = "4", CET_THIN = "5", CET_SEG = "10", CET_NITER = "10", CET_NBIN = "11",
          CET_NSLICE = "4", CET_OUT = root, env)
-  # Set in this process for the call, not through system2(env = ), which on
-  # Windows does not reach Rscript
-  do.call(Sys.setenv, as.list(e))
-  on.exit(Sys.unsetenv(names(e)))
-  res <- suppressWarnings(system2(rscript, c(file.path(cetDir, "run-chain.R"), args),
-                                  stdout = TRUE, stderr = TRUE))
+  # System2Env() (common.R) sets these in this process for the call and restores
+  # them: system2(env = ) does not reach Rscript on Windows (#158)
+  res <- System2Env(rscript, c(file.path(cetDir, "run-chain.R"), args), env = e)
   st <- attr(res, "status")
   if (is.null(st)) 0L else st
 }

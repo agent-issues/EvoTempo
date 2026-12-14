@@ -225,17 +225,36 @@ test_that("Every solve in .Precompute() can signal an infeasible proposal", {
     on.exit(options(old))
     expr
   }
-  local_mocked_bindings(.Integrate = function(...) stop("ODE solver failed"))
-  expect_error(
-    WithR(.Precompute(stiffTree, okPar, stiffModel)),
-    "ODE solver failed", class = "infeasibleProposal"
+  with_mocked_bindings(
+    expect_error(
+      WithR(.Precompute(stiffTree, okPar, stiffModel)),
+      "ODE solver failed", class = "infeasibleProposal"
+    ),
+    .Integrate = function(...) stop("ODE solver failed")
   )
-  # Extant conditioning with fossils solves for E once more
-  local_mocked_bindings(
-    ExtinctionProbability = function(...) stop("ODE solver failed")
-  )
+  # Extant conditioning with fossils solves for E once more; the .Integrate
+  # mock is gone, so the R engine reaches this solve too
+  calls <- 0
+  local_mocked_bindings(ExtinctionProbability = function(...) {
+    calls <<- calls + 1
+    stop("ODE solver failed")
+  })
+  for (engine in c("cpp", "R")) {
+    withr::with_options(list(EvoTempo.engine = engine), expect_error(
+      .Precompute(stiffTree, okPar, stiffModel),
+      "ODE solver failed", class = "infeasibleProposal"
+    ))
+  }
+  expect_equal(calls, 2)
+})
+
+test_that("A real failed R-engine solve is an infeasible proposal", {
+  # Unmocked, so a change to the solver's message cannot pass unnoticed
+  set <- withr::with_options(list(EvoTempo.engine = "R"),
+                             .Precompute(stiffTree, okPar, stiffModel))
+  withr::local_options(EvoTempo.engine = "R")
   expect_error(
-    .Precompute(stiffTree, okPar, stiffModel),
+    suppressWarnings(.EGrid(set$Q, set$lambda * NaN, set$mu, set$psi, 0.5, 8)),
     "ODE solver failed", class = "infeasibleProposal"
   )
 })

@@ -223,7 +223,7 @@ Shifted <- function(tree, by) {
 # (C++) and 6.6e-7 (R) on case 6 (data-raw/issue90-results/README.md).  Column cetDefaultTol records the
 # default; the committed smoke-results/fbd-check.csv predates #157 and still
 # shows the old value (-799.36 against -809.39), until
-# revbayes/check-oracle.sh is rerun (#161).  The check itself keeps
+# revbayes/check-oracle.sh is rerun (#163).  The check itself keeps
 # atol = 1e-30, at which both engines agree with RevBayes; TempoMCMC() does
 # not use TreeLikelihood() (its target is .LogAugmented(), which integrates
 # no D).

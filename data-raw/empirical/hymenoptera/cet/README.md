@@ -509,7 +509,7 @@ segment.  Each cell is replicate 1, so cells 1-4 start from draws 1-4.
   its numbers mean nothing).  `check-eval.sh` on a copy of the (0, 1) chain:
   with CET_BF_TOL = 1e-15 eval exits 1 and leaves no `cross.csv`; with the
   default it writes one with both check columns and no temporary file.
-- `check-labels.R` (57 checks) and `check-segcap.R` pass
+- `check-labels.R` (57 checks; 62 since #159) and `check-segcap.R` pass
   (`smoke-results/check-labels.txt`, `check-segcap.txt`).
 
 **Pilot** (for the cost projection): one chain per cell (chains 1-4, draws

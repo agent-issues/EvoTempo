@@ -163,9 +163,27 @@ TempoTree <- function(tree, ages = NULL, tipType = NULL, present = NULL,
 #' Mann's parameterization, with rates at log-tempo 0 (see [TempoGrid()] and
 #' `dev/spec/tempo-location.md`).
 #'
+#' With `grid = "z"` (default) the bins are fixed in units of `s`, so that the
+#' log-tempo of every bin moves with `s`.  With `grid = "x"` (#146;
+#' `dev/plans/xgrid.md`) they are fixed in log-tempo, on `xRange`, and `s`
+#' enters only through the generator and the start-bin prior; the generator
+#' is that of a `z` grid with the same bins (see [TempoGrid()]).  A value of
+#' `s` is then admissible only if the window holds the law that a `z` grid is
+#' centred on (\eqn{N(-s^2/2, s^2)} under `location = "mean"`,
+#' \eqn{N(0, s^2)} under `"bm"`) to `cover` standard deviations either side;
+#' others are rejected as infeasible proposals inside MCMC moves, and are an
+#' error in a direct call.
+#'
 #' @param nBin Integer giving the number of tempo bins.
 #' @param zRange Numeric vector giving the range of bin centres in units of
-#' `s`.
+#' `s` (with `grid = "z"`).
+#' @param grid Character string: `z` (bins fixed in units of `s`) or `x`
+#' (bins fixed in log-tempo; see Details).
+#' @param xRange Numeric vector giving the range of bin centres in log-tempo
+#' (with `grid = "x"`, where it is required).
+#' @param cover Non-negative numeric giving the number of standard deviations
+#' of the tempo law that the window must hold on either side (with
+#' `grid = "x"`; see Details).
 #' @inheritParams TempoGenerator
 #' @inheritParams TempoGrid
 #' @param beta,gamma,delta Numerics giving the coupling to tempo of
@@ -200,34 +218,74 @@ DCETModel <- function(nBin = 26, zRange = c(-5, 5),
                       rootPrior = "equilibrium",
                       condition = c("extant", "survival", "none"),
                       joint = FALSE, start = c("root", "origin"),
-                      location = c("mean", "bm")) {
+                      location = c("mean", "bm"), grid = c("z", "x"),
+                      xRange = NULL, cover = 5) {
   location <- match.arg(location)
+  grid <- match.arg(grid)
+  if (grid == "x") {
+    if (is.null(xRange)) {
+      stop("`grid = \"x\"` needs `xRange`")
+    }
+    .CheckRange(xRange, "xRange")
+    if (!is.numeric(cover) || length(cover) != 1L || !isTRUE(cover >= 0)) {
+      stop("`cover` must be a single non-negative number")
+    }
+  }
   if (is.character(rootPrior)) {
     rootPrior <- match.arg(rootPrior, c("equilibrium", "stationary", "uniform"))
   } else if (length(rootPrior) != nBin || any(rootPrior < 0)) {
     stop("A numeric `rootPrior` needs one non-negative weight per bin")
   }
   structure(
-    list(nBin = as.integer(nBin), zRange = zRange, scheme = .Scheme(scheme, location),
-         alpha = alpha, beta = beta, gamma = gamma, delta = delta, rho = rho,
-         removal = removal, rootPrior = rootPrior,
-         condition = match.arg(condition), joint = joint,
-         start = match.arg(start), location = location),
+    c(list(nBin = as.integer(nBin), zRange = zRange, scheme = .Scheme(scheme, location),
+           alpha = alpha, beta = beta, gamma = gamma, delta = delta, rho = rho,
+           removal = removal, rootPrior = rootPrior,
+           condition = match.arg(condition), joint = joint,
+           start = match.arg(start), location = location, grid = grid),
+      if (grid == "x") list(xRange = xRange, cover = cover)),
     class = "DCETModel"
   )
+}
+
+# Grid space of a model: "z", or "x" (#146); models saved before #146 are "z"
+.GridSpace <- function(model) {
+  if (is.null(model[["grid"]])) "z" else model[["grid"]]
 }
 
 # Grid, generator, per-bin rates and start prior at parameters `par`
 .Setup <- function(par, model) {
   # Models saved before #116 carry no location: Budd & Mann's, with a warning
   location <- if (is.null(model[["location"]])) .LegacyLocation("model") else model[["location"]]
-  grid <- TempoGrid(model[["nBin"]], model[["zRange"]], par[["s"]], location)
+  grid <- if (.GridSpace(model) == "x") {
+    .XGrid(model, par[["s"]], location)
+  } else {
+    TempoGrid(model[["nBin"]], model[["zRange"]], par[["s"]], location)
+  }
   Q <- TempoGenerator(grid, par[["theta"]], model[["alpha"]], model[["scheme"]])
   rates <- BinRates(grid, par[["lambda"]], par[["mu"]],
                     if (is.null(par[["psi"]])) 0 else par[["psi"]],
                     model[["beta"]], model[["delta"]])
   prior <- .RootPrior(model[["rootPrior"]], Q, rates, model[["removal"]])
   c(list(grid = grid, Q = Q, prior = prior), rates)
+}
+
+# The fixed log-tempo grid of a `grid = "x"` model at `s`; an infeasible
+# proposal if the window does not hold the law that a z grid is centred on to
+# `cover` sd either side (dev/plans/xgrid.md)
+.XGrid <- function(model, s, location) {
+  grid <- TempoGrid(model[["nBin"]], s = s, location = location,
+                    xRange = model[["xRange"]])
+  cover <- model[["cover"]]
+  z <- grid[["z"]]
+  tol <- 1e-9 * max(1, cover)
+  if (z[[1]] > -cover + tol || z[[length(z)]] < cover - tol) {
+    .Infeasible(paste0(
+      "The x window [", signif(grid[["x"]][[1]], 6), ", ",
+      signif(grid[["x"]][[length(z)]], 6), "] does not hold the tempo law to ",
+      cover, " sd at s = ", signif(s, 6), " (z from ", signif(z[[1]], 4), " to ",
+      signif(z[[length(z)]], 4), ")"))
+  }
+  grid
 }
 
 .RootPrior <- function(rootPrior, Q, rates, removal = 0) {

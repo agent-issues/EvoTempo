@@ -31,6 +31,8 @@
 #   CET_TREE_MOVES   scale of the tree-move counts (default 1)
 #   CET_FBD_BLOCK    rounds of FBD block moves per iteration (default 1)
 #   CET_NBIN, CET_ZMAX   tempo grid (default 26 bins, z in [-5, 5])
+#   CET_GRID, CET_XMIN, CET_XMAX  "x": grid fixed on log tempo over
+#                        [CET_XMIN, CET_XMAX] (default [-20, 11]; #146)
 #   CET_NRATECAT     Gamma rate categories among characters (default 4; 1 is a
 #                    diagnostic variant without rate variation)
 #   CET_HOLO_CAL     "true" (default) or "false": Holometabola calibration on
@@ -126,6 +128,14 @@ Progress <- function(...) {
 ckpFile <- file.path(outDir, "checkpoint.rds")
 if (file.exists(ckpFile)) {
   ckp <- readRDS(ckpFile)
+  # A checkpoint on another tempo grid must not be continued (#146); one
+  # written before #146 records none and was on the z grid of CET_NBIN, CET_ZMAX
+  ckpGrid <- if (is.null(ckp$gridSpec)) "unrecorded (z grid)" else ckp$gridSpec
+  if (!identical(ckpGrid, GridSpec(model)) &&
+      !(is.null(ckp$gridSpec) && identical(model$grid, "z"))) {
+    stop(sprintf("%s holds a chain on grid %s; this run's grid is %s",
+                 ckpFile, ckpGrid, GridSpec(model)))
+  }
   # A checkpoint of another target must not be continued (#74)
   ckpMkv <- if (is.null(ckp$mkv)) "unrecorded (checkpoint from before #74)" else ckp$mkv
   if (!identical(ckp$mkv, mkv) || !identical(ckp$power, power) ||
@@ -233,6 +243,7 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
   utils::write.table(acc, accFile, sep = ",", row.names = FALSE, col.names = !file.exists(accFile),
                      append = file.exists(accFile))
   ckp <- list(segment = k, captured = .cet$captured, label = label, beta = beta, gamma = gamma,
+              gridSpec = GridSpec(model),
               power = power, mkv = mkv, nRateCat = .cet$nRateCat, holoCal = .cet$holoCal,
               fbdScale = .cet$fbdScale, sMax = .cet$sMax,
               rep = rep, thin = thin,

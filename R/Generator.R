@@ -12,6 +12,13 @@
 #'  - `bm`: \eqn{x = s z}, Budd & Mann's parameterization (Ornstein-Uhlenbeck
 #'    mean 0), whose lineage-stationary law is \eqn{N(-\alpha s^2, s^2)}.
 #'
+#' With `xRange` the grid is instead centred on log-tempo itself (#146): the
+#' bin centres \eqn{x_k} are equally spaced on `xRange` whatever \eqn{s}, and
+#' \eqn{z_k} and the spacing \eqn{h} in \eqn{z} follow by the change of
+#' variable (\eqn{z = (x + s^2/2)/s} under `mean`, \eqn{z = x/s} under `bm`;
+#' \eqn{h = \Delta x / s}), so that [TempoGenerator()] builds the same
+#' generator as on a `z` grid with those bins.
+#'
 #' @param nBin Integer giving the number of bins, \eqn{K}.
 #' @param zRange Numeric vector giving the lowest and highest bin centres, in
 #' units of `s`.
@@ -19,26 +26,41 @@
 #' log-tempo.
 #' @param location Character string specifying the tempo location: `mean` or
 #' `bm` (see Details).
+#' @param xRange Optional numeric vector giving the lowest and highest bin
+#' centres in log-tempo; if given, `zRange` is ignored (see Details).
 #' @returns `TempoGrid()` returns an object of class `TempoGrid`: a list with
 #' elements `z` (bin centres in units of `s`), `x` (log-tempo), `h`
-#' (spacing in `z`), `s` and `location`.
+#' (spacing in `z`), `s` and `location`; with `xRange`, also `space`
+#' (`"x"`) and `dx` (spacing in `x`).
 #' @examples
 #' grid <- TempoGrid(51, c(-5, 5))
 #' range(grid$x)
 #' @family dCET numerics
 #' @export
 TempoGrid <- function(nBin, zRange = c(-5, 5), s = 1,
-                      location = c("mean", "bm")) {
+                      location = c("mean", "bm"), xRange = NULL) {
   location <- match.arg(location)
   nBin <- as.integer(nBin)
   if (length(nBin) != 1L || is.na(nBin) || nBin < 2L) {
     stop("`nBin` must be a single integer >= 2")
   }
-  if (length(zRange) != 2L || !isTRUE(zRange[[2]] > zRange[[1]])) {
-    stop("`zRange` must be an increasing pair")
-  }
   if (length(s) != 1L || !isTRUE(s > 0)) {
     stop("`s` must be a single positive number")
+  }
+  if (!is.null(xRange)) {
+    .CheckRange(xRange, "xRange")
+    # Fixed log-tempo bins (#146); z and h by the change of variable
+    x <- seq(xRange[[1]], xRange[[2]], length.out = nBin)
+    dx <- (xRange[[2]] - xRange[[1]]) / (nBin - 1L)
+    offset <- if (location == "mean") s * s / 2 else 0
+    return(structure(
+      list(z = (x + offset) / s, x = x, h = dx / s, s = s, location = location,
+           space = "x", dx = dx),
+      class = "TempoGrid"
+    ))
+  }
+  if (length(zRange) != 2L || !isTRUE(zRange[[2]] > zRange[[1]])) {
+    stop("`zRange` must be an increasing pair")
   }
   z <- seq(zRange[[1]], zRange[[2]], length.out = nBin)
   structure(
@@ -101,6 +123,14 @@ TempoGenerator <- function(grid, theta, alpha = 1, scheme = NULL) {
   centre <- if (location == "mean") alpha * grid[["s"]] else 0
   .OUBlock(grid[["z"]], grid[["h"]], theta, scheme, centre) *
     exp(alpha * grid[["x"]])
+}
+
+# An increasing pair of finite numbers
+.CheckRange <- function(range, name) {
+  if (!is.numeric(range) || length(range) != 2L || !all(is.finite(range)) ||
+      !isTRUE(range[[2]] > range[[1]])) {
+    stop("`", name, "` must be an increasing pair")
+  }
 }
 
 # Location of a grid; grids built before #116 carry none and are "bm"

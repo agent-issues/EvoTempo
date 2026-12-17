@@ -38,6 +38,12 @@ never for an empirical analysis. Models and grids saved before #116 carry no loc
 [a - alpha s, b - alpha s] with every rate multiplied by exp(exponent * (alpha - 1/2) s^2)
 (`tests/testthat/test-Location.R`).
 
+**Grid space (#146; `dev/plans/xgrid.md`).** `DCETModel(grid = "x", xRange = , cover = )` fixes the bins in
+log-tempo instead of in z, so `s` enters only through `Q` and the start prior (and character lengths do not depend
+on `s`: `st$charLenAffected` drops it). The grid object then carries z_k and h = dx/s by the change of variable, so
+`TempoGenerator()` is unchanged; an `s` whose law the window does not hold to `cover` sd is an infeasible proposal.
+The default `grid = "z"` is the model above, unchanged.
+
 Inference has two layers:
 
 - **Marginal likelihood** (`TreeLikelihood()`): tempo integrated out exactly by solving the

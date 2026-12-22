@@ -421,10 +421,10 @@ names(cross) <- ch$label
 # Stop on a mix (CetRestricted(), ml-helpers.R; CET_BF_MODEL=restricted or full
 # decides for chains that record no model), and record the model for
 # ml-summary.R
-cetRestricted <- CetRestricted(unique(ch$dir), Sys.getenv("CET_BF_MODEL"))
-if (!is.na(cetRestricted)) {
-  writeLines(if (cetRestricted) "restricted" else "full", Out("cet-model", ".txt"))
-}
+# Every chain used, ladder stones included: those have no cross.csv, so `ch`
+# alone would miss them (#177 review, D3)
+cetRestricted <- CetRestricted(unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut]),
+                               Sys.getenv("CET_BF_MODEL"))
 # Refuse a cross.csv whose chain has changed since eval read it, or that does
 # not record what eval read (#103 review, R103-2), or that did not pass eval's
 # checks at the stricter of combine's and eval's tolerances, or predates them
@@ -438,6 +438,10 @@ problems <- c(CrossProblems(ch, cross, tol, tolChar), if (length(cross)) {
 if (length(problems)) {
   stop("combine: cross.csv refused; no Bayes factor is reported.\n  ",
        paste(problems, collapse = "\n  "), call. = FALSE)
+}
+# Written only once the cross.csv checks pass (#177 review)
+if (!is.na(cetRestricted)) {
+  writeLines(if (cetRestricted) "restricted" else "full", Out("cet-model", ".txt"))
 }
 used <- ChainsUsed(chAll, leftOut, cross)
 used$role[used$power != 1 & CellKey(used) %in% CellKey(skipped)] <- "ladder skipped (incomplete)"

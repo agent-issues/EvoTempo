@@ -281,10 +281,10 @@ names(cross) <- ch$label
 # show the state: the trilobite posterior puts almost no mass on it, so trees
 # cannot tell the models apart (CetRestricted(), penguin ml-helpers.R).  Every
 # chain of #134 predates the record and used a build before #170.
-cetRestricted <- CetRestricted(unique(ch$dir), Sys.getenv("CET_BF_MODEL"), inferRestricted = FALSE)
-if (!is.na(cetRestricted)) {
-  writeLines(if (cetRestricted) "restricted" else "full", file.path(root, "cet-model.txt"))
-}
+# Every chain used, ladder stones included: those have no cross.csv, so `ch`
+# alone would miss them (#177 review, D3)
+cetRestricted <- CetRestricted(unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut]),
+                               Sys.getenv("CET_BF_MODEL"), inferRestricted = FALSE)
 # Refuse any cross.csv that did not pass eval's checks at the stricter of its
 # recorded and this tolerance (review of #91, A2), or whose chain has changed
 # since eval read it, or that does not record what eval read (R103-2)
@@ -292,6 +292,10 @@ problems <- CrossProblems(ch, cross, tol)
 if (length(problems)) {
   stop("combine: cross.csv refused; no Bayes factor is reported.\n  ",
        paste(problems, collapse = "\n  "), call. = FALSE)
+}
+# Written only once the cross.csv checks pass (#177 review)
+if (!is.na(cetRestricted)) {
+  writeLines(if (cetRestricted) "restricted" else "full", file.path(root, "cet-model.txt"))
 }
 utils::write.csv(ChainsUsed(chAll, leftOut, cross), file.path(root, "chains-used.csv"), row.names = FALSE)
 LogQ <- function(x, beta, gamma) {

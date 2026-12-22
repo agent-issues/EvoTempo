@@ -56,6 +56,9 @@
 #    relative to a neighbour, one replicate of the cell at a time): its pooled
 #    value is the edge's log BF, replicates of one posterior agree, a replicate
 #    that disagrees stands out, and a stopped combine leaves no such file.
+# 14. #175: combine records the chains' model in cet-model.txt, and stops on a
+#    mix of models, a power-ladder stone included; an override cannot pass it.
+#    The other fixtures record no model and run with CET_BF_MODEL=restricted.
 # Stops with an error if a check fails.
 if (nzchar(Sys.getenv("CET_LOAD_ALL"))) {
   suppressMessages(pkgload::load_all(".", quiet = TRUE))
@@ -160,7 +163,9 @@ rscript <- file.path(R.home("bin"), "Rscript")
 Combine <- function(root, env = character()) {
   # System2Env() (common.R): system2(env = ) does not reach Rscript on Windows (#158)
   out <- System2Env(rscript, c(file.path(cetDir, "bayes-factors.R"), "combine", root),
-                    env = c("CET_MKV=pattern", "CET_BF_BURN=0.25", env))
+                    # The fixtures record no model (#175): restricted unless a check says otherwise
+                    env = c("CET_MKV=pattern", "CET_BF_BURN=0.25",
+                            if (!any(grepl("^CET_BF_MODEL=", env))) "CET_BF_MODEL=restricted", env))
   status <- attr(out, "status")
   list(out = as.character(out), status = if (is.null(status)) 0L else status,
        edges = if (file.exists(file.path(root, "bayes-factors.csv"))) {
@@ -487,6 +492,29 @@ utils::write.csv(x[, 1:3], crossFile, row.names = FALSE)
 res <- Combine(root13)
 Check(res$status != 0L && !file.exists(spreadFile), "#159: a stopped combine leaves no logz-replicates.csv")
 unlink(root13, recursive = TRUE)
+
+# 14. #175: combine refuses chains of both models, ladder stones included
+# (they have no cross.csv; #177 review, D3), and records the model otherwise
+root14 <- tempfile("models")
+Ladder(root14)
+SetModel <- function(dir, rootSA) {
+  f <- file.path(root14, dir, "checkpoint.rds")
+  x <- if (file.exists(f)) readRDS(f) else list(segment = 0)
+  x$rootSA <- rootSA
+  saveRDS(x, f)
+}
+res <- Combine(root14)
+Check(res$status == 0L && identical(readLines(file.path(root14, "cet-model.txt")), "restricted"),
+      "#175: combine records the model it bridged (cet-model.txt)")
+for (d in basename(list.dirs(root14, recursive = FALSE))) SetModel(d, FALSE)
+SetModel("b1g1_t0.3_run2", TRUE)
+res <- Combine(root14, "CET_BF_MODEL=")
+Check(res$status != 0L && any(grepl("mix", res$out)) && !file.exists(file.path(root14, "cet-model.txt")),
+      "#175: a full-model power-ladder stone among restricted chains stops combine, leaving no cet-model.txt")
+res <- Combine(root14, "CET_BF_MODEL=full")
+Check(res$status != 0L && any(grepl("contradicts", res$out)),
+      "#175: an override cannot make a mixed chain set pass")
+unlink(root14, recursive = TRUE)
 
 if (!is.null(outFile)) writeLines(lines, outFile)
 if (length(fail)) stop("check-labels.R FAILED: ", paste(fail, collapse = "; "))

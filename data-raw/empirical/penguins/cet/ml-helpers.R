@@ -107,16 +107,42 @@ TreeRootSA <- function(tr, tol = 1e-8) {
   any(tr$edge.length[tipEdge] < tol & tr$edge[tipEdge, 1] == nTip + 1L)
 }
 
+# TreeZeroTips(): number of zero-length tips (sampled ancestors, as written).
+TreeZeroTips <- function(tr, tol = 1e-8) {
+  nTip <- length(tr$tip.label)
+  sum(tr$edge.length[match(seq_len(nTip), tr$edge[, 2])] < tol)
+}
+
 # ChainRootSADraws(): trees written by the chain in `dir` (seg*_trees.nwk), and
-# how many of them have a sampled ancestor at the root.
+# how many of them have a sampled ancestor at the root.  Trees are written to 6
+# decimals, so a fossil tip on a branch shorter than 5e-7 is written as length
+# 0 (#177 review, D2).  A tree counts only if its number of zero-length tips
+# equals the sample's nAncestor (seg*_samples.csv, row for row); a tree where
+# they differ has a rounded branch and is not counted.  A segment without a
+# matching samples file counts its trees unchecked, and says so.
 ChainRootSADraws <- function(dir) {
   f <- sort(Sys.glob(file.path(dir, "seg*_trees.nwk")))
-  nwk <- unlist(lapply(f, readLines))
-  nwk <- nwk[nzchar(nwk)]
-  if (!length(nwk)) return(c(n = 0, rootSA = 0))
-  tr <- ape::read.tree(text = nwk)
-  if (inherits(tr, "phylo")) tr <- list(tr)
-  c(n = length(tr), rootSA = sum(vapply(tr, TreeRootSA, NA)))
+  n <- 0
+  rootSA <- 0
+  for (tf in f) {
+    nwk <- readLines(tf)
+    nwk <- nwk[nzchar(nwk)]
+    if (!length(nwk)) next
+    tr <- ape::read.tree(text = nwk)
+    if (inherits(tr, "phylo")) tr <- list(tr)
+    root <- vapply(tr, TreeRootSA, NA)
+    sf <- sub("_trees\\.nwk$", "_samples.csv", tf)
+    nAnc <- if (file.exists(sf)) utils::read.csv(sf)[["nAncestor"]]
+    if (length(nAnc) == length(tr)) {
+      root <- root & vapply(tr, TreeZeroTips, 0) == nAnc
+    } else if (any(root)) {
+      message(basename(dir), "/", basename(tf), ": no samples to check zero-length tips against; ",
+              "trees counted unchecked")
+    }
+    n <- n + length(tr)
+    rootSA <- rootSA + sum(root)
+  }
+  c(n = n, rootSA = rootSA)
 }
 
 # ChainRootSA(): TRUE if the checkpoint in `dir` records the full model, FALSE
@@ -135,7 +161,8 @@ ChainRootSA <- function(dir) {
 # otherwise its trees do: any tree with a sampled ancestor at the root means
 # the full model, none means the restricted model (a full-model chain that
 # never visits the state in all its draws puts no posterior mass there, so the
-# two models then agree).  Stops if the chains did not all sample one model,
+# two models then agree).  That inference needs many draws: a full-model chain
+# with few trees may show none and be judged restricted.  Stops if the chains did not all sample one model,
 # if a chain taken as restricted has a tree with the state, or if the override
 # contradicts a recorded model.  With `inferRestricted = FALSE` (trilobites,
 # whose posterior puts almost no mass on the state, so that trees cannot tell

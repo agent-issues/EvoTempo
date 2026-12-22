@@ -194,7 +194,7 @@ separate choice (#127).
 
 The scripts now record the model rather than assume it, and refuse to mix the two:
 
-- `run-chain.R` probes the installed build (`RootSAAllowed()`, `common.R`) and records the
+- `run-chain.R` probes the installed build (`RootSAAllowed()`, `ml-helpers.R`) and records the
   result in the checkpoint as `rootSA`, together with the build (`PenguinBuild()`). Both also go
   to `progress.txt`. The probe returns FALSE only for the samplers' own refusal; any other
   error stops.
@@ -205,7 +205,10 @@ The scripts now record the model rather than assume it, and refuse to mix the tw
     without a build record keeps "unrecorded" as its build, not the resuming build.
 - `CetRestricted()` (`ml-helpers.R`) decides the model of a set of chains. A recorded `rootSA`
   is used as is. For a chain without one, an override (below) decides if given, otherwise its
-  trees: any tree with a sampled ancestor at the root means the full model. It stops if the
+  trees: any tree with a sampled ancestor at the root means the full model. Trees are written
+  to 6 decimals, so a tree counts only if its number of zero-length tips equals the sample's
+  `nAncestor`. The inference needs many draws: a full-model chain with few trees may show none
+  and be judged restricted. It stops if the
   chains do not all share one model, if a chain taken as restricted has a tree with the state,
   or if the override contradicts a record.
 - `bayes-factors.R combine` applies it to every chain it bridges and stops on a mix: a bridge

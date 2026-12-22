@@ -64,8 +64,9 @@ with code from #170 on.)
   trees cannot tell the models apart.
 - `summarise.R` has no root-sampled-ancestor filter and does not report P(root SA): the
   comparator's posterior puts no mass there (deviation 4), so the two programs' posteriors
-  agree on either support. The marginal likelihoods differ by log P(no root SA) under each
-  prior, which is why combine refuses a mix.
+  agree on either support. The marginal likelihoods of the two models differ by
+  log P(A | characters) - log P(A), A = {no sampled ancestor at the root}; that term differs
+  between cells, which is why combine refuses a mix.
 
 ## Time origin and conditioning
 

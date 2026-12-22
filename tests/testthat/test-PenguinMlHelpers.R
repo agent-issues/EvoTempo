@@ -60,6 +60,7 @@ test_that("EvenPowers() keeps t = 1 when a power is missing", {
 })
 
 test_that("TreeRootSA() and ChainRootSADraws() find a sampled ancestor at the root (#175)", {
+  skip_if_not_installed("ape")
   env <- LoadMlHelpers()
   withRoot <- ape::read.tree(text = "(f:0,(a:1,b:1):2);")
   inside <- ape::read.tree(text = "(c:3,((f:0,a:1):1,b:2):1);")
@@ -68,8 +69,23 @@ test_that("TreeRootSA() and ChainRootSADraws() find a sampled ancestor at the ro
   d <- withr::local_tempdir()
   writeLines(c(ape::write.tree(withRoot), ape::write.tree(inside)), file.path(d, "seg0001_trees.nwk"))
   writeLines(ape::write.tree(inside), file.path(d, "seg0002_trees.nwk"))
-  expect_equal(env$ChainRootSADraws(d), c(n = 3, rootSA = 1))
+  expect_equal(suppressMessages(env$ChainRootSADraws(d)), c(n = 3, rootSA = 1))
   expect_equal(env$ChainRootSADraws(withr::local_tempdir()), c(n = 0, rootSA = 0))
+  # nAncestor confirms the zero-length tips; a fossil on a branch written as 0
+  # (6 decimals, #177 review D2) does not count
+  writeLines(c("\"nAncestor\"", "1", "1"), file.path(d, "seg0001_samples.csv"))
+  writeLines(c("\"nAncestor\"", "1"), file.path(d, "seg0002_samples.csv"))
+  expect_equal(env$ChainRootSADraws(d), c(n = 3, rootSA = 1))
+  rounded <- ape::read.tree(text = "(f:0.000000,((a:1,b:1):1,(g:0,c:1):1):1);")
+  expect_true(env$TreeRootSA(rounded))
+  expect_equal(env$TreeZeroTips(rounded), 2)
+  writeLines(ape::write.tree(rounded), file.path(d, "seg0001_trees.nwk"))
+  writeLines(c("\"nAncestor\"", "1"), file.path(d, "seg0001_samples.csv"))
+  expect_equal(env$ChainRootSADraws(d), c(n = 2, rootSA = 0))
+  # Without samples, trees are counted unchecked, with a message
+  unlink(file.path(d, "seg0001_samples.csv"))
+  expect_message(r <- env$ChainRootSADraws(d), "unchecked")
+  expect_equal(r, c(n = 2, rootSA = 1))
 })
 
 test_that("CetRestricted() takes the model from the record, else the override, else the trees (#175)", {

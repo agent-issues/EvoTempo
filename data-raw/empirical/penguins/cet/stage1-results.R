@@ -231,7 +231,7 @@ rungDirs <- rungDirs[grepl("^b[0-9.]+g[0-9.]+_run[0-9]+$", basename(rungDirs)) &
 # CetRestricted() stops on a mix
 cetAll <- CetRestricted(c(unlist(cellDirs), rungDirs), Sys.getenv("STAGE1_CET_MODEL"))
 cetRestricted <- lapply(Filter(length, cellDirs), function(d) cetAll)
-cetModelNote <- sprintf("CET chains (cells and rungs): %s (#175)", if (isTRUE(cetAll)) {
+cetModelNote <- sprintf("CET chains (cells and rungs): %s (#175)", if (is.na(cetAll)) "none" else if (cetAll) {
   "no sampled ancestor at the root (EvoTempo before #170)" } else "full model, root sampled ancestor allowed")
 for (cell in sort(unique(sub("_run[0-9]+$", "", basename(rungDirs))))) {
   dirs <- sort(rungDirs[sub("_run[0-9]+$", "", basename(rungDirs)) == cell])

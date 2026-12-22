@@ -357,7 +357,7 @@ e01 <- Edge("b0g0", "b0g1"); e11 <- Edge("b1g0", "b1g1")
 pred <- Corr("strict")
 obs <- c00[1] - rs[1]
 anchor <- c(
-  sprintf("CET chains: %s (#175)", if (isTRUE(cetRestricted)) {
+  sprintf("CET chains: %s (#175)", if (is.na(cetRestricted)) "none" else if (cetRestricted) {
     "no sampled ancestor at the root (builds before #170); RevBayes is corrected to CET's support"
   } else {
     "full model, sampled ancestor at the root allowed (#170 on); no correction"

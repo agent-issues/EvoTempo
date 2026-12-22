@@ -225,7 +225,7 @@ if (any(abs(zc) >= 3.5)) fail <- c(fail, "CET differs from oracle")
 if (!any(abs(zx) >= 3.5)) fail <- c(fail, "control not rejected")
 if (!any(abs(zu) >= 3.5)) fail <- c(fail, "breakUprior not rejected")
 if (length(fail)) {
-  cat("PRIOR CHECK FAILED:", paste(fail, collapse="; "), "\n")
+  stop("PRIOR CHECK FAILED: ", paste(fail, collapse = "; "))
 } else {
   cat("PRIOR CHECK: all passed (CET z within 3.5, control rejected)\n")
 }

@@ -34,9 +34,10 @@
 #    constraint, which makes the chain target the posterior restricted to
 #    constrained trees (the proposal kernel is unchanged, so the Hastings
 #    ratio of every allowed move is unchanged).
-# 4. .LogPrior() and .ShiftMove(): the joint FBD prior, whose conditionals
-#    the package's independent priors cannot express (CET_FNPR,
-#    CET_FBD_BLOCK).
+# 4. .LogPrior() and .ShiftMove(): the joint FBD prior, which the package's
+#    independent priors cannot express, and the FBD block moves, which run
+#    in the shift slot (CET_FBD_BLOCK; CET_JOINT_FBD for the prior alone).
+#    Otherwise both call the package's versions.
 suppressMessages(library(ape))
 .ns <- asNamespace("EvoTempo")
 

@@ -105,7 +105,9 @@ bifurcations), \code{cherries}, \code{oldestFossil}, \code{youngestFossil}, \cod
 (\eqn{\sum_e \int_e e^{-x} dt}), over the branches below the root,
 \code{rootAge}, and with \code{start = "origin"}, \code{originAge} and \code{originBin}
 (the bin at the origin, whose prior is the start-bin prior; \code{rootBin}
-is then the bin at the end of the stem).
+is then the bin at the end of the stem).  With \code{characters}, the last
+column is \code{charLL}, their log-likelihood (with \code{nChain > 1}, the cold
+chain's, unheated).
 With an origin, \code{meanX} (like \code{occupancy} and \code{branchX}) includes the
 stem, while \code{treeLength}, \code{clock} and \code{inverseClock} do not;
 \item \code{occupancy}: matrix of time spent in each bin (columns), per sample,
@@ -130,9 +132,7 @@ Acceptance rates, move counts and the state are those of the cold level.
 \code{logPost} includes the density of the sampled tempo paths, which changes with
 their number of jumps, so it can rise by thousands without a better fit. Use
 it to check mixing, not to compare samples or models. The fit to the
-characters is their log-likelihood alone: \code{\link[=MkLikelihood]{MkLikelihood()}} evaluates it, given
-branch lengths in expected changes, which depend on the tempo paths and are not
-stored in \code{samples}.
+characters is their log-likelihood alone, \code{charLL}.
 }
 \description{
 Samples parameters jointly with the tempo path on every branch of a time

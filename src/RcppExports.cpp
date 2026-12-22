@@ -109,6 +109,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// EquilibriumCpp
+List EquilibriumCpp(NumericVector up, NumericVector down, NumericVector r);
+RcppExport SEXP _EvoTempo_EquilibriumCpp(SEXP upSEXP, SEXP downSEXP, SEXP rSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< NumericVector >::type up(upSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type down(downSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type r(rSEXP);
+    rcpp_result_gen = Rcpp::wrap(EquilibriumCpp(up, down, r));
+    return rcpp_result_gen;
+END_RCPP
+}
 // PiecesCpp
 List PiecesCpp(List tree, List set, int v);
 RcppExport SEXP _EvoTempo_PiecesCpp(SEXP treeSEXP, SEXP setSEXP, SEXP vSEXP) {
@@ -579,6 +592,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_EvoTempo_MkCacheCpp", (DL_FUNC) &_EvoTempo_MkCacheCpp, 2},
     {"_EvoTempo_MkCharsSetCpp", (DL_FUNC) &_EvoTempo_MkCharsSetCpp, 2},
     {"_EvoTempo_MkCharsSetLogLikCpp", (DL_FUNC) &_EvoTempo_MkCharsSetLogLikCpp, 5},
+    {"_EvoTempo_EquilibriumCpp", (DL_FUNC) &_EvoTempo_EquilibriumCpp, 3},
     {"_EvoTempo_PiecesCpp", (DL_FUNC) &_EvoTempo_PiecesCpp, 3},
     {"_EvoTempo_SliceExpCpp", (DL_FUNC) &_EvoTempo_SliceExpCpp, 3},
     {"_EvoTempo_SliceRowCpp", (DL_FUNC) &_EvoTempo_SliceRowCpp, 4},

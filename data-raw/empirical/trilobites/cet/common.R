@@ -888,10 +888,9 @@ FbdBlockMoves <- function(st, model, nSlice, burn) {
     prop <- st[["par"]]
     prop[fbdNames] <- FbdFromU(v)
     .cet$blockTry[[j]] <- .cet$blockTry[[j]] + 1
-    # Guard against proposals that make .Precompute() / TempoEquilibrium()
-    # throw numerical errors (eigen failure near lambda == mu, log of a
-    # non-positive quantity).  Any thrown error rejects the proposal as if
-    # the generator were infeasible.
+    # Only an infeasible generator rejects the proposal: .Precompute() and
+    # TempoEquilibrium() signal it with class `infeasibleProposal` (#141).
+    # Any other error is a bug and stops the chain.
     set <- tryCatch(get(".Precompute", .ns)(tree, prop, model),
                     infeasibleProposal = function(e) NULL)
     if (is.null(set)) next
@@ -1020,33 +1019,19 @@ CetPriors <- function() {
 }
 
 
-# ---- TempoEquilibrium NaN guard (package defect fix via assignInNamespace) ---
-# TempoEquilibrium(Q, lambda, mu) builds r = lambda - mu componentwise, then
-# does `if (all(r == 0))`.  If any Q, lambda or mu is non-finite (e.g., from a
-# block move whose FbdToU hits log(negative) when a resumed state sits at
-# lambda <= mu), that comparison returns NA and the error that surfaces is
-# `missing value where TRUE/FALSE needed`.  Classify the failure as
-# `infeasibleProposal` so the sampler's existing handler rejects the move.
-.tempoEquilibriumOriginal <- get("TempoEquilibrium", envir = .ns)
-TempoEquilibriumGuarded <- function(Q, lambda = 0, mu = 0) {
-  bad <- !all(is.finite(Q)) || !all(is.finite(lambda)) || !all(is.finite(mu))
-  if (bad) {
-    e <- structure(class = c("infeasibleProposal", "error", "condition"),
-                   list(message = "TempoEquilibrium: non-finite Q, lambda or mu",
-                        call = sys.call()))
-    stop(e)
+# ---- TempoEquilibrium() must reject non-finite input (#141, #142) ----------
+# Builds before #141 failed with `missing value where TRUE/FALSE needed` when a
+# block move produced a non-finite generator, and this file patched the package
+# to classify that as `infeasibleProposal`.  #141 does so in the package; the
+# patch is gone, and a build without it is refused rather than run unguarded.
+local({
+  e <- tryCatch(get("TempoEquilibrium", envir = .ns)(matrix(NaN, 1, 1), NaN, 0),
+                infeasibleProposal = function(e) e, error = function(e) NULL)
+  if (!inherits(e, "infeasibleProposal")) {
+    stop("this EvoTempo build predates #141: TempoEquilibrium() does not raise ",
+         "infeasibleProposal on non-finite input; install a build from main", call. = FALSE)
   }
-  .tempoEquilibriumOriginal(Q, lambda, mu)
-}
-utils::assignInNamespace("TempoEquilibrium", TempoEquilibriumGuarded, ns = "EvoTempo")
-if ("package:EvoTempo" %in% search()) {
-  .pkgEnv <- as.environment("package:EvoTempo")
-  if ("TempoEquilibrium" %in% ls(.pkgEnv)) {
-    unlockBinding("TempoEquilibrium", .pkgEnv)
-    assign("TempoEquilibrium", TempoEquilibriumGuarded, envir = .pkgEnv)
-    lockBinding("TempoEquilibrium", .pkgEnv)
-  }
-}
+})
 
 # ---- Keep resumed start inside the joint-prior support ----------------------
 # When CET_FBD_BLOCK > 0 the chain targets JointFbdLogPrior, which is -Inf on

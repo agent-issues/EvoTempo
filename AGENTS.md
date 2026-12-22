@@ -294,7 +294,9 @@ implementation. Rules for any change to either side:
   `Rcpp::compileAttributes()` and the docs with `roxygen2::roxygenise()`.
 - `LinkingTo: MkPrime` uses the header-only API in MkPrime's `inst/include/MkPrime/`
   (`Pruner<Model>`, edge-aware transitions). MkPrime is installed from `agent-issues/MkPrime`
-  (`Remotes:`). Engine-agnostic MkPrime improvements belong in MkPrime, not here.
+  (`Remotes:`, pinned to a commit). Engine-agnostic MkPrime improvements belong in MkPrime, not here.
+  To use a newer MkPrime, move the pin in a PR of its own; if EvoTempo needs its new header API,
+  also raise the `MKPRIME_HEADER_API_VERSION` floor in `src/characters.cpp`.
 - Profile before optimising. As first measured, the C++ kernels ran 8-70x faster than R while a full
   `TempoMCMC()` iteration gained only 6-8x, because the loop, the tree moves and the slice
   eigendecompositions still run in R (issue #26).

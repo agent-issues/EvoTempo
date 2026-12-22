@@ -14,6 +14,10 @@
 
 #include <Rcpp.h>
 #include <MkPrime/MkPrime.h>
+// MkPrime's package version is not bumped with its headers; this number is (#58)
+#if !defined(MKPRIME_HEADER_API_VERSION) || MKPRIME_HEADER_API_VERSION < 2
+#error "EvoTempo needs MkPrime header API 2 or later: install the MkPrime commit named under Remotes in DESCRIPTION"
+#endif
 #include "tree.h"
 #include <algorithm>
 #include <climits>

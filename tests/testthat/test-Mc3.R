@@ -34,8 +34,8 @@ test_that("One chain draws the numbers of an uncoupled chain", {
 test_that("Coupled chains match between engines", {
   moves <- c(node = 1.5, tip = 1, branch = 1, shift = 1, nodeAge = 1, slide = 1,
              fnpr = 1, saJump = 1)
-  Run <- function(engine) {
-    Mc3Run(engine, nIter = 12, burnin = 20, thin = 2, nChain = 3, deltaHeat = 0.5,
+  Run <- function(engine, nIter = 12) {
+    Mc3Run(engine, nIter = nIter, burnin = 20, thin = 2, nChain = 3, deltaHeat = 0.5,
            moves = moves)
   }
   cpp <- Run("cpp")
@@ -60,6 +60,11 @@ test_that("Coupled chains match between engines", {
                  .CharacterLengths(st$tree, st$set$grid$x, st$paths, st$par$rate,
                                    mc3Model$gamma))
   )
+  # Each sample records it: a shorter run ends at an earlier sample
+  expect_identical(cpp$samples$charLL[[6]], st$charLL)
+  for (i in c(1, 4)) {
+    expect_identical(cpp$samples$charLL[[i]], Run("cpp", nIter = 2 * i)$state$charLL)
+  }
   expect_identical(sum(Mc3Run(nIter = 12, nChain = 2, swapInterval = 5)$swaps$tries), 2)
 })
 

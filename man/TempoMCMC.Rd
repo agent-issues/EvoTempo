@@ -106,7 +106,8 @@ bifurcations), \code{cherries}, \code{oldestFossil}, \code{youngestFossil}, \cod
 \code{rootAge}, and with \code{start = "origin"}, \code{originAge} and \code{originBin}
 (the bin at the origin, whose prior is the start-bin prior; \code{rootBin}
 is then the bin at the end of the stem).  With \code{characters}, the last
-column is \code{charLL}, their log-likelihood.
+column is \code{charLL}, their log-likelihood (with \code{nChain > 1}, the cold
+chain's, unheated).
 With an origin, \code{meanX} (like \code{occupancy} and \code{branchX}) includes the
 stem, while \code{treeLength}, \code{clock} and \code{inverseClock} do not;
 \item \code{occupancy}: matrix of time spent in each bin (columns), per sample,

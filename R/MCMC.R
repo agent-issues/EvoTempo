@@ -383,7 +383,8 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #'   `rootAge`, and with `start = "origin"`, `originAge` and `originBin`
 #'   (the bin at the origin, whose prior is the start-bin prior; `rootBin`
 #'   is then the bin at the end of the stem).  With `characters`, the last
-#'   column is `charLL`, their log-likelihood.
+#'   column is `charLL`, their log-likelihood (with `nChain > 1`, the cold
+#'   chain's, unheated).
 #'   With an origin, `meanX` (like `occupancy` and `branchX`) includes the
 #'   stem, while `treeLength`, `clock` and `inverseClock` do not;
 #' - `occupancy`: matrix of time spent in each bin (columns), per sample,

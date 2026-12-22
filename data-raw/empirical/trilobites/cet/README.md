@@ -112,6 +112,13 @@ was checked here before being relied on:
    conditioning, and it does not block production.  The `.rds` outputs (41 MB of raw draws) stay
    in the Hamilton work directory.  The exact beta = 0 check (item 1) does not depend on this.
 
+   **Rerun with a sampled ancestor at the root (#112)**: replicates 1 and 2 predate #112, when
+   `TempoMCMC()` did not sample that state and the simulator rejected it.  With the state kept in
+   both (package code of 126fbd2, the design of replicate 1; `window-check/window-verdict-root-sa.csv`,
+   `window-check-root-sa.csv`, `window-log-root-sa.txt`), both own-target runs pass (max |z| 2.32 for
+   survival, 2.15 for none; bar 3.5) and both negative controls clear the power bar (6.00 and 6.85).
+   The SBC of item 3 has the same history: its committed result is for the restricted model.
+
    **Decision rule for replicate 2** (written at 15:25 GMT on 11 November (commit 8c6959a), while Slurm 19430059
    was still PENDING and before any of its output existed; review of #91, F5):
    - replicate 2 is judged **on its own**, against the same bars as replicate 1 (own target: every
@@ -645,8 +652,8 @@ R-hat as -Inf for the single-chain pilot cells; fixed since, display only.).
    ingroup's stem leaves the ingroup monophyletic below it, so it is allowed here; how RevBayes's
    clade check treats that state was not examined.  None of the three fallotaspidoids is a sampled
    ancestor in the 16 starting samples (`data/start-tree-log.txt`).
-4. **A sampled ancestor at the root** (a fossil on the stem ancestral to all other samples) is
-   excluded by EvoTempo's samplers (rung 5 README) but allowed by RevBayes in origin mode; the
+4. **A sampled ancestor at the root** (a fossil on the stem ancestral to all other samples) was
+   excluded by EvoTempo's samplers until #112 but allowed by RevBayes in origin mode; the
    comparator's root HPD (lower bound 524.5 Ma, older than the oldest tip, 519.0 Ma) shows it carries
    no posterior mass there (#85, F10).
 5. Starting trees: one random RevBayes posterior sample per chain (rule above), not an MCC tree.

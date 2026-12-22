@@ -1,0 +1,28 @@
+Survival of the stem at origin age 3 / 6.5 / 10: 0.3349 / 0.4409 / 0.4594
+simulated 8000 trees (survival) in 0.462486 mins
+simulated 8000 trees (none) in 0.4399338 mins
+ran 32 chains (survival) in 11.84905 mins
+ran 32 chains (none) in 12.00129 mins
+     mcmc simulation tests maxAbsZ              at             role
+     none       none    57    2.15 meanNodeAge q05       own target
+     none   survival    57    6.00  originAge mean negative control
+ survival       none    57    6.85   originAge q25 negative control
+ survival   survival    57    2.32 nAncestor P(=2)       own target
+     criterion pass
+ max |z| < 3.5 TRUE
+  max |z| >= 5 TRUE
+  max |z| >= 5 TRUE
+ max |z| < 3.5 TRUE
+$survival
+     tree      node       tip    branch   nodeAge fossilAge     slide    saJump 
+    0.999     1.000     1.000     1.000     0.603     0.708     0.487     0.349 
+originAge 
+    0.292 
+
+$none
+     tree      node       tip    branch   nodeAge fossilAge     slide    saJump 
+    0.999     1.000     1.000     1.000     0.600     0.704     0.484     0.348 
+originAge 
+    0.310 
+
+check-window.R: own-target max |z| 2.15 / 2.32; negative-control min of max |z| 6.00

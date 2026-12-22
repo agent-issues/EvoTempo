@@ -245,6 +245,10 @@ test_that("TempoMCMC() samples the Gamma shape, identically in both engines", {
       .LogPrior(st$par, priors) + aPrior$alpha(st$par$alpha),
     tolerance = 1e-10)
   expect_equal(st$charLL, MkLikelihood(st$tree, mk, lengths, alpha = st$par$alpha))
+  # `charLL` is the last column, and moves with the chain (#48)
+  expect_equal(names(cpp$samples)[[ncol(cpp$samples)]], "charLL")
+  expect_equal(cpp$samples$charLL[[6]], st$charLL)
+  expect_gt(length(unique(cpp$samples$charLL)), 1)
   # Fixed alpha: no move, the start value throughout
   fixed <- Run("cpp", charPriors = list())
   expect_equal(fixed$samples$alpha, rep(0.8, 6))

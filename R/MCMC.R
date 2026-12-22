@@ -382,7 +382,8 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #'   (\eqn{\sum_e \int_e e^{-x} dt}), over the branches below the root,
 #'   `rootAge`, and with `start = "origin"`, `originAge` and `originBin`
 #'   (the bin at the origin, whose prior is the start-bin prior; `rootBin`
-#'   is then the bin at the end of the stem).
+#'   is then the bin at the end of the stem).  With `characters`, the last
+#'   column is `charLL`, their log-likelihood.
 #'   With an origin, `meanX` (like `occupancy` and `branchX`) includes the
 #'   stem, while `treeLength`, `clock` and `inverseClock` do not;
 #' - `occupancy`: matrix of time spent in each bin (columns), per sample,
@@ -406,9 +407,7 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' `logPost` includes the density of the sampled tempo paths, which changes with
 #' their number of jumps, so it can rise by thousands without a better fit. Use
 #' it to check mixing, not to compare samples or models. The fit to the
-#' characters is their log-likelihood alone: [MkLikelihood()] evaluates it, given
-#' branch lengths in expected changes, which depend on the tempo paths and are not
-#' stored in `samples`.
+#' characters is their log-likelihood alone, `charLL`.
 #' @references
 #' Geyer CJ (1991). Markov chain Monte Carlo maximum likelihood. In Keramidas
 #' EM (ed.), Computing Science and Statistics: Proceedings of the 23rd
@@ -610,10 +609,11 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
     function(a) 0
   }
   alphaName <- if (gammaRates) "alpha"
-  samples <- matrix(NA_real_, nKeep,
-                    length(priors) + length(alphaName) + 3L + length(statNames),
-                    dimnames = list(NULL, c(names(priors), alphaName, "logPost",
-                                            "rootBin", "meanX", statNames)))
+  # `charLL` last, so that the other columns keep their places
+  sampleNames <- c(names(priors), alphaName, "logPost", "rootBin", "meanX",
+                   statNames, if (!is.null(characters)) "charLL")
+  samples <- matrix(NA_real_, nKeep, length(sampleNames),
+                    dimnames = list(NULL, sampleNames))
   occupancy <- matrix(NA_real_, nKeep, model[["nBin"]])
   branchX <- matrix(NA_real_, nKeep, length(pathNodes))
   treeMoves <- c("nodeAge", "fossilAge", "slide", "fnpr", "saJump")
@@ -756,7 +756,8 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
           AlphaPrior(st[["par"]][["alpha"]]),
         st[["bin"]][[tr[["root"]]]], summ[["meanX"]],
         .TreeStats(tr, Below(tr, 1), Below(tr, -1)),
-        if (origin) c(.StartAge(tr), .TopBin(tr, st[["bin"]], tr[["root"]])))
+        if (origin) c(.StartAge(tr), .TopBin(tr, st[["bin"]], tr[["root"]])),
+        if (!is.null(characters)) st[["charLL"]])
       occupancy[j / thin, ] <- summ[["occupancy"]]
       if (length(summ[["branchX"]]) == ncol(branchX)) {
         branchX[j / thin, ] <- summ[["branchX"]]

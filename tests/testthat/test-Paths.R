@@ -134,6 +134,7 @@ test_that("TempoMCMC() updates parameters and records summaries", {
                    thin = 2, nSlice = 4, moves = c(tree = 1))
   expect_equal(nrow(run$samples), 3)
   expect_named(run$samples[1:6], c("lambda", "theta", "s", "logPost", "rootBin", "meanX"))
+  expect_false("charLL" %in% names(run$samples))
   expect_equal(ncol(run$branchX), length(.PathNodes(pathTree)))
   expect_gt(run$burninAcceptance[["tree"]], 0.9)
   fixed <- TempoMCMC(pathTree, pathModel, pathPar, priors, nIter = 2, nSlice = 4,

@@ -34,8 +34,28 @@
 #    constraint, which makes the chain target the posterior restricted to
 #    constrained trees (the proposal kernel is unchanged, so the Hastings
 #    ratio of every allowed move is unchanged).
+# 4. .LogPrior() and .ShiftMove(): the joint FBD prior, which the package's
+#    independent priors cannot express, and the FBD block moves, which run
+#    in the shift slot (CET_FBD_BLOCK; CET_JOINT_FBD for the prior alone).
+#    Otherwise both call the package's versions.
 suppressMessages(library(ape))
 .ns <- asNamespace("EvoTempo")
+
+# A block move may propose rates that make the generator non-finite.  Builds from
+# #141 on raise `infeasibleProposal`, which rejects it; older ones stop the chain
+local({
+  problem <- tryCatch({
+    Q <- EvoTempo::TempoGenerator(EvoTempo::TempoGrid(3), 0.1)
+    EvoTempo::TempoEquilibrium(Q, NaN, 0)
+    "no error"
+  }, infeasibleProposal = function(e) NULL, error = conditionMessage)
+  if (!is.null(problem)) {
+    stop("TempoEquilibrium() does not raise infeasibleProposal on a NaN rate (", problem,
+         "): use an EvoTempo build with #141, or evaluate or resume an older chain with ",
+         "the pipeline scripts it was launched with", call. = FALSE)
+  }
+})
+
 .cet <- new.env()
 .cet$power <- 1
 .cet$mkv <- Sys.getenv("CET_MKV", "pattern")
@@ -1022,20 +1042,6 @@ CetPriors <- function() {
   pri
 }
 
-
-# ---- TempoEquilibrium() must reject non-finite input (#141, #142) ----------
-# Builds before #141 failed with `missing value where TRUE/FALSE needed` when a
-# block move produced a non-finite generator, and this file patched the package
-# to classify that as `infeasibleProposal`.  #141 does so in the package; the
-# patch is gone, and a build without it is refused rather than run unguarded.
-local({
-  e <- tryCatch(get("TempoEquilibrium", envir = .ns)(matrix(NaN, 1, 1), NaN, 0),
-                infeasibleProposal = function(e) e, error = function(e) NULL)
-  if (!inherits(e, "infeasibleProposal")) {
-    stop("this EvoTempo build predates #141: TempoEquilibrium() does not raise ",
-         "infeasibleProposal on non-finite input; install a build from main", call. = FALSE)
-  }
-})
 
 # ---- Keep resumed start inside the joint-prior support ----------------------
 # When CET_FBD_BLOCK > 0 the chain targets JointFbdLogPrior, which is -Inf on

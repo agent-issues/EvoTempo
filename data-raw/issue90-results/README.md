@@ -14,7 +14,7 @@
 | **constructed, beta 1** | -160.2751933 | **+30.83** | **+35.15** | 3.2e-9 | 3.4e-7 | |
 
 Notes:
-- Trilobite case 6 is the example of #90, run on `main`'s inputs. Its tight value (-809.3894548) and its default-tolerance value on `main` (-799.3556632, C++) match the committed `empirical/trilobites/cet/smoke-results/fbd-check.csv`, which ties the tight value to RevBayes `dnFBDP` (residual -1.1e-8). The issue's -777.6039354 (and -768.26 / -766.26 at default tolerances) were measured at 48e6bf7 and could not be reproduced from `main`'s inputs.
+- Trilobite case 6 is the example of #90, run on `main`'s inputs. Its tight value (-809.3894548) and its default-tolerance value on `main` (-799.3556632, C++) matched `empirical/trilobites/cet/smoke-results/fbd-check.csv` as committed before #90 (since refreshed: the default there is now -809.3894548, #163), which ties the tight value to RevBayes `dnFBDP` (residual -1.1e-8). The issue's -777.6039354 (and -768.26 / -766.26 at default tolerances) were measured at 48e6bf7 and could not be reproduced from `main`'s inputs.
 - The R engine's remaining 2-7e-7 is lsode's error at rtol 1e-10: it falls tenfold at rtol 1e-11. It is also present on `main` in the cases that were not affected, and it is 1e-9 relative or less.
 - The `sec*` columns are single wall-clock timings on a shared, loaded machine and are not comparable between the two files. Repeated timings are in the PR.
 

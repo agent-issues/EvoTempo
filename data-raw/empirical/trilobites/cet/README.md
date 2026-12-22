@@ -19,7 +19,7 @@ reproduced by the package (`check-mkv.R`).
 | File | Role |
 |---|---|
 | `prepare.R` | Converts `../trilobites_morph.nex` and `../trilobites_characters.csv` into `data/characters.csv` and `data/partitions.csv`, and draws one starting state per production chain from the RevBayes posterior (`data/start-tree-01.nwk` ... `16.nwk`, `data/start-values.csv`, `data/start-tree-log.txt`) |
-| `common.R` | Time origin and conditioning, priors, moves, data loading (characters as `MkCharacters()`), and the three namespace rebindings: a power on the character likelihood, per-sample recording and exact resume, ingroup constraint |
+| `common.R` | Time origin and conditioning, priors, moves, data loading (characters as `MkCharacters()`), and the five namespace rebindings: a power on the character likelihood, per-sample recording and exact resume, ingroup constraint, and the joint FBD prior in the log prior and the `shift` move |
 | `check-mkv.R`, `revbayes/check-oracle.Rev`, `revbayes/check-oracle.sh` | Fixed-tree checks against RevBayes: the character likelihood, with and without Gamma rates, against `dnPhyloCTMC(coding = "variable")`, and the conditioning and time origin against `dnFBDP(rho = 0, condition = "sampling")` |
 | `check-identity.R`, `check-identity.sh` | Whether the character-free path of `TempoMCMC()` (that of the window check and SBC-lite) gives identical chains under the build that ran those checks and the build the chains use |
 | `check-window.R`, `check-window.sh` | Forward-simulation check of the all-fossil set-up (rho = 0, origin start, survival, beta = 1) |
@@ -135,7 +135,6 @@ was checked here before being relied on:
    both (package code of 126fbd2, the design of replicate 1; `window-check/window-verdict-root-sa.csv`,
    `window-check-root-sa.csv`, `window-log-root-sa.txt`), both own-target runs pass (max |z| 2.32 for
    survival, 2.15 for none; bar 3.5) and both negative controls clear the power bar (6.00 and 6.85).
-   The SBC of item 3 has the same history: its committed result is for the restricted model.
 
    **Decision rule for replicate 2** (written at 15:25 GMT on 11 November (commit 8c6959a), while Slurm 19430059
    was still PENDING and before any of its output existed; review of #91, F5):
@@ -153,36 +152,40 @@ was checked here before being relied on:
    survival, trees of 3-12 fossil samples (a data-only selection, which keeps ranks uniform), then
    `TempoMCMC()` with free parameters and origin from an independent prior draw (2000 burn-in +
    19 800 iterations thinned to 99 draws); rank uniformity for lambda, mu, psi, theta, s and the
-   origin age by chi-square over 10 bins, Holm-adjusted p >= 0.01 to pass.  **Result: PASS** (Slurm 19431496; 200
-   replicates, 0 failed; 48.7 allocated core-hours; `sbc-check/sbc-summary.csv`, `sbc-ranks.csv`,
-   `sbc-log.txt`).  Raw chi-square p: lambda 0.941, mu 0.994, psi 0.485, theta 0.350, s 0.177,
-   origin age 0.392 (Holm-adjusted 1 for all; bar 0.01).  Mean normalised ranks 0.494-0.509;
-   median ESS of the 99 thinned draws 94.3-98.0 per quantity.  Simulated trees had 5.4 samples on
-   average (3-12) and 1.83 sampled ancestors, so this checks the samplers and the free-parameter
+   origin age by chi-square over 10 bins, Holm-adjusted p >= 0.01 to pass.  **Result: PASS**, with
+   sampled ancestors at the root kept (#112; package code of 126fbd2, Slurm 19942788_14; 200
+   replicates, 0 failed; 38 allocated core-hours; `sbc-check/sbc-summary.csv`, `sbc-ranks.csv`,
+   `sbc-log.txt`).  Raw chi-square p: lambda 0.554, mu 0.817, psi 0.447, theta 0.826, s 0.941,
+   origin age 0.679 (Holm-adjusted 1 for all; bar 0.01).  Mean normalised ranks 0.479-0.512;
+   median ESS of the 99 thinned draws 92.2-97.6 per quantity.  The first run (Slurm 19431496, before
+   #112, with that state excluded from both the sampler and the simulator) also passed (smallest raw
+   p 0.177).  The rerun used an array launcher rather than `check-sbc.sh`, so the log holds the R
+   output only.  Simulated trees had 5.4 samples on
+   average (3-12) and 2.19 sampled ancestors, so this checks the samplers and the free-parameter
    moves at rho = 0, not behaviour on a 107-tip tree; 200 replicates over 10 bins detect only
    gross miscalibration.  Its parameters (lambda about 0.5, mu about 0.4) are also far from the
    trilobite regime (the comparator's lambda about 3-13 with turnover about 0.99), so it says
    nothing about mixing or calibration at high turnover (#91 delta review; #102).  A trial of 8 replicates x 990 iterations (Slurm 19431323) ran end to end.
 
-**Items 2 and 3 after the switch to `MkCharacters()`.**  They ran at 48e6bf7 and use no characters.
+**Items 2 and 3 after the switch to `MkCharacters()`.**  Their first runs (before #112) were at 48e6bf7
+and use no characters.
 `check-identity.sh` (Slurm 19473189, `smoke-results/identity.txt`) runs, under 48e6bf7 and under
-the build the chains now use (bf8ce1c), a free-parameter prior-only chain with every path, tree and
+the build with `MkCharacters()` (bf8ce1c), a free-parameter prior-only chain with every path, tree and
 origin move and the parameter, `joint` and `shift` moves, under survival and none, and a small
 `check-window.R` (300 iterations, 2 chains, 32 simulated trees per conditioning): samples,
 acceptance and simulations are `identical()` between the builds.  The character-free path of
-`TempoMCMC()` is unchanged, so both results stand and the window check needs no rerun.  Item 1 was
-rerun on bf8ce1c: the same residuals (3.4e-8 C++, 6.7e-7 R; spreads of the negative controls 2.76
-and 3.16 nats).
+`TempoMCMC()` was unchanged by the switch, so neither needed a rerun for it.  Both were rerun later,
+on 126fbd2, because of #112.  Item 1 was rerun on bf8ce1c, with the same residuals (3.4e-8 C++,
+6.7e-7 R; spreads of the negative controls 2.76 and 3.16 nats), and last on c94f533 (#163).
 
 **Engine findings** (not used by `TempoMCMC()`, whose target is `.LogAugmented()` and whose frozen
-messages use eigendecomposed slice exponentials): `FBDTreeLikelihood()` returns NaN with rho = 0
-and no extant tip (it adds 0 x log 0); `TreeLikelihood()`'s default `atol = 1e-14` on the rescaled D
-was too loose on long branches where D decays far (grid case 6, psi 0.3 and a 100-Myr stem: 9.3
-nats too high, the engines disagreed), so `check-mkv.R` uses `atol = 1e-30`, at which both engines
+messages use eigendecomposed slice exponentials): `FBDTreeLikelihood()` returned NaN with rho = 0
+and no extant tip (it added 0 x log 0; fixed in PR #157); `TreeLikelihood()`'s default `atol = 1e-14` on the rescaled D
+was too loose on long branches where D decays far (grid case 6, psi 0.3 and a 100-Myr stem: 10.0
+nats too high in C++ and 8.9 in R), so `check-mkv.R` uses `atol = 1e-30`, at which both engines
 agree with RevBayes.  #90 (PR #157) fixed this by renormalising D within the branch: the default is
 now within 1.3e-10 nats (C++) and 6.6e-7 (R) of `atol = 1e-30` on all six cases, and `check-mkv.R`
-requires that (#166).  The committed `smoke-results/` predate #90: their `cetDefaultTol` column for
-case 6 (-799.36) is `main` before the fix, until `revbayes/check-oracle.sh` is rerun (#163).
+requires that (#166; column `cetDefaultTol` of `smoke-results/fbd-check.csv`, rerun on c94f533, #163).
 
 ## Character model (`common.R`, `MkCharacters()`)
 
@@ -240,13 +243,13 @@ Cost of one evaluation on start tree 01 (`smoke-results/mkv-check-timing.csv`; C
 
 | Character likelihood | ms |
 |---|---|
-| `MkLikelihood()`, C++, Gamma 4 categories, `coding = "variable"` (the chains) | 4.50 |
-| `MkLikelihood()`, C++, Gamma 4 categories, `coding = "all"` | 3.92 |
-| `MkLikelihood()`, C++, no Gamma, `coding = "variable"` | 1.27 |
-| `MkLikelihood()`, R engine, Gamma 4 categories (mean of 10) | 409 |
-| `MkLikelihood()`, R engine, no Gamma (mean of 10) | 103 |
+| `MkLikelihood()`, C++, Gamma 4 categories, `coding = "variable"` (the chains) | 4.56 |
+| `MkLikelihood()`, C++, Gamma 4 categories, `coding = "all"` | 3.95 |
+| `MkLikelihood()`, C++, no Gamma, `coding = "variable"` | 1.33 |
+| `MkLikelihood()`, R engine, Gamma 4 categories (mean of 10) | 386 |
+| `MkLikelihood()`, R engine, no Gamma (mean of 10) | 97 |
 
-PR #91's own code took 1.40 ms (C++, no Gamma).  Four rate categories cost about 3.5 times as
+PR #91's own code took 1.40 ms (C++, no Gamma).  Four rate categories cost about 3.4 times as
 much as one; the ordered characters now use uniformization (#113: +50 % per evaluation on the
 Hymenoptera matrix), but here they are 2 of 106 characters.
 
@@ -376,7 +379,11 @@ the EvoTempo build: `packageVersion()`, the commit SHA that the build step write
 prior; a stop names the fields that differ (`smoke-results/guards.txt`).  A reinstall, even of the
 same commit, changes the md5 (`check-guards.sh` case F), so resume a chain with the library it
 started with; `CET_ALLOW_REINSTALL=1` resumes under a reinstall of the same commit, comparing the
-version and `BUILD_SHA` only, and notes it in `progress.txt` (#114 delta review, N2).  The
+version and `BUILD_SHA` only, and notes it in `progress.txt` (#114 delta review, N2).  `common.R`
+stops under a build from before #141, whose `TempoEquilibrium()` does not classify non-finite rates
+as an infeasible proposal.  Resume or evaluate chains from such a build with the pipeline
+scripts they were launched with, not those at the package's commit (the first #134 chains: package
+4678b96, pipeline ae22160).  The
 checkpoint also records the start-draw index and the start tree (its md5, its path relative to `cet/`,
 and the full path); a run with any of them different, from a start tree with another md5, or whose
 tree has another tip order than the loaded characters, stops (#76; review of #91, F1).  The resume

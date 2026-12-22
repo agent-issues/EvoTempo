@@ -2,10 +2,10 @@
 
 Validation of the origin start (`start = "origin"`: stem path, origin bin, single-lineage
 survival) and of the start-age moves (`rootAge`, `originAge`, and `nodeAge` on the root under an
-origin) added to `TempoMCMC()` in this PR. Everything here was run on Hamilton with the C++
+origin) added to `TempoMCMC()` in this PR. Sections 1 to 5 were run on Hamilton with the C++
 engine, at branch `origin-root-age-18` (package code of commit 8b4a55f, unchanged up to
 fbfc5bc; the later start-up guards of #55 and sample columns of #56 change neither the moves
-nor the target).
+nor the target), except where a section names a later commit. Section 6 used the code of 126fbd2.
 
 ## 1. Exact one-dimensional oracle (`data-raw/rung5-age-oracle.R`)
 
@@ -488,11 +488,11 @@ The design of section 2, except that the simulator keeps trees whose root is a s
 No case shows a significant discrepancy after a Holm correction, and P(root SA) agrees in all four.
 
 The number of replicates was not fixed in advance. The first three (seed offsets 12000-14000, 8000
-trees each) gave z = -2.7 for P(root SA) in `originFree-fixed` and one run with z = -3.9 for `clock`
+trees each) gave z = -2.7 for P(root SA) in `originFree-fixed` and one run with z = -3.9 for `clock` q25
 in `origin-fixed`. Six more of each fixed case (20000-25000, 40000 trees each) gave P(root SA)
-z = -0.6, but `clock` reached 2.7 again in `origin-fixed`. A last six of that case (30000-35000) were
-run to test `clock` afresh: its largest z was 1.5 and the largest of any statistic 2.2. The excess
-comes from two replicates (14000 and 20000) whose simulated mean clocks (9.07 and 9.12) lie below
+z = -0.6, but `clock` reached a pooled 2.7 (q50) again in `origin-fixed`. A last six of that case (30000-35000) were
+run to test `clock` afresh: its largest pooled z was 1.5 (q05) and the largest of any statistic 2.2
+(youngestFossil q25). The excess comes mostly from two replicates (14000 and 20000) whose simulated mean clocks (9.07 and 9.12) lie below
 the other thirteen, while their MCMC means (9.20 and 9.23) do not stand out. Over all 15, the MCMC
 mean clock is 0.2% above the simulated one (z = 2.7).
 

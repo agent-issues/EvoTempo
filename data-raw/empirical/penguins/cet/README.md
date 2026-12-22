@@ -187,9 +187,10 @@ The total-evidence baseline found that random FBD starting trees trap the
 chains (crown 3-7 Ma, crown fossils outside the crown), so every chain starts
 from a tree of the RevBayes total-evidence posterior.  Starting young does
 not trap stage 1: in each of the four cells, chains started from two
-young-crown trees leave the young region within 20-1340 iterations and do not
-return, as does the morphology-only RevBayes comparator (#108; stage 2 still
-to be tested).  No MCC tree is used:
+young-crown trees leave the young region (at most two of the five crown
+fossils in the crown) after 20-1340 iterations, and none returns in 100 000
+iterations.  The morphology-only RevBayes comparator behaves the same way
+(#108; stage 2 still to be tested).  No MCC tree is used:
 
     Rscript data-raw/empirical/penguins/cet/select-start-tree.R <run root> <out dir> [burn-in] [clock]
     Rscript data-raw/empirical/penguins/cet/prepare.R <out dir>/start-tree-sample.nex $(cat <out dir>/start-tree-origin.txt)

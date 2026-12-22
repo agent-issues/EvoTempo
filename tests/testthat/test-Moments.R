@@ -63,6 +63,82 @@ test_that("TempoEquilibrium() handles non-generator rate matrices", {
   eq <- TempoEquilibrium(bm$Q, r)
   expect_true(all(eq$p > 0))
   expect_equal(eq$growth, sum(r * eq$p), tolerance = 1e-8)
+  # Tridiagonal with positive off-diagonals, but rows that do not sum to zero
+  Q <- TempoGenerator(TempoGrid(8, c(-2, 2)), 0.3)
+  r <- seq(-0.2, 0.3, length.out = 8)
+  loss <- c(0.1, 0, 0.3, 0, 0, 0.2, 0, 0.4)
+  expect_equal(TempoEquilibrium(Q - diag(loss), r), TempoEquilibrium(Q, r - loss),
+               tolerance = 1e-12)
+})
+
+# Budd & Mann's location at large s: Q's entries reach 1e16 and 5e18 (#59)
+StiffEquilibrium <- function(s) {
+  grid <- TempoGrid(16, c(-3, 3), s, location = "bm")
+  rates <- BinRates(grid, 0.47, 0.136)
+  TempoEquilibrium(TempoGenerator(grid, 0.306), rates$lambda, rates$mu)
+}
+
+test_that("Equilibrium is accurate when Q's entries dwarf the growth rate", {
+  # Quadruple-precision values (__float128 bisection, issue #59)
+  reference <- list(
+    "12" = list(growth = 54.394598617132537, p = c(
+      1.312697802632325e-63, 2.759724244026698e-48, 4.092666123298508e-35,
+      4.370604256523428e-24, 3.414370272202008e-15, 1.975644256892582e-08,
+      8.552652913763505e-04, 2.793260967477164e-01, 6.970227104625804e-01,
+      2.254627582995213e-02, 2.477629855951923e-04, 1.858223399400439e-06,
+      1.065453917836266e-08, 4.822182588057867e-11, 1.727396994776239e-13,
+      4.787353269987409e-16
+    )),
+    "14" = list(growth = 87.76955229957656, p = c(
+      1.359565543377606e-73, 8.360273639264572e-56, 1.629464665684318e-40,
+      1.027610082246838e-27, 2.130149795393158e-17, 1.469553304680210e-09,
+      3.408150568515556e-04, 2.679281917632938e-01, 7.206960122337862e-01,
+      1.098056596150130e-02, 5.423028855214167e-05, 1.827546666221462e-07,
+      4.708359776078056e-10, 9.575093757936991e-13, 1.541189206483230e-15,
+      1.919215267734610e-18
+    ))
+  )
+  for (s in names(reference)) {
+    eq <- StiffEquilibrium(as.numeric(s))
+    expected <- reference[[s]]
+    # Relative error of every bin, not the mean over bins
+    expect_lt(max(abs(eq$p / expected$p - 1)), 1e-11)
+    expect_equal(eq$growth, expected$growth, tolerance = 1e-13)
+  }
+})
+
+test_that("Equilibrium agrees with a dense eigensolver at moderate rates", {
+  for (location in c("mean", "bm")) {
+    for (rates in list(c(0.2, 0.15), c(0.15, 0.2), c(0.05, 0))) {
+      grid <- TempoGrid(26, c(-5, 5), 0.8, location = location)
+      Q <- TempoGenerator(grid, 0.05)
+      bin <- BinRates(grid, rates[[1]], rates[[2]])
+      eq <- TempoEquilibrium(Q, bin$lambda, bin$mu)
+      eig <- eigen(t(Q) + diag(bin$lambda - bin$mu))
+      lead <- which.max(Re(eig$values))
+      p <- abs(Re(eig$vectors[, lead]))
+      expect_equal(eq$growth, Re(eig$values[[lead]]), tolerance = 1e-9)
+      expect_equal(eq$p, p / sum(p), tolerance = 1e-9)
+    }
+  }
+})
+
+test_that("Equilibrium handles equal and tiny net rates", {
+  grid <- TempoGrid(16, c(-3, 3), 1)
+  Q <- TempoGenerator(grid, 0.3)
+  # Equal rates leave the detailed-balance law; growth is the common rate
+  for (r in c(0.3, -0.3)) {
+    eq <- TempoEquilibrium(Q, max(r, 0), max(-r, 0))
+    expect_equal(eq$growth, r, tolerance = 1e-14)
+    expect_equal(eq$p, TempoEquilibrium(Q)$p, tolerance = 1e-10)
+  }
+  # Net rates of one sign that include zero bound the growth rate at zero
+  for (sign in c(1, -1)) {
+    r <- sign * replace(numeric(16), 1, 1e-9)
+    eq <- TempoEquilibrium(Q, r)
+    expect_equal(eq$growth, sum(r * eq$p), tolerance = 1e-9)
+    expect_equal(eq$growth, sum(r * TempoEquilibrium(Q)$p), tolerance = 1e-6)
+  }
 })
 
 test_that("Mean log-tempo from x0 = 0 is exactly 0 when r = theta", {

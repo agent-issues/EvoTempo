@@ -201,6 +201,23 @@ okPar <- list(lambda = 0.47, mu = 0.136, psi = 0.029, theta = 0.306, s = 0.84)
 stiffPar <- replace(okPar, "s", 12)
 flat <- list(s = function(x) 0)
 
+test_that("Both engines match a quadruple-precision solution (#59)", {
+  # Reference: an independent solver in __float128 arithmetic, converged to 3e-8
+  # or better (issue #59)
+  meanModel <- DCETModel(nBin = 16, zRange = c(-3, 3), rho = 0.5, beta = 1, gamma = 0)
+  for (engine in c("cpp", "R")) {
+    LogLik <- function(s, model) {
+      TreeLikelihood(stiffTree, replace(okPar, "s", s), model, engine = engine)
+    }
+    expect_equal(LogLik(8, stiffModel), -6.52668677449854, tolerance = 1e-8)
+    expect_equal(LogLik(0.84, meanModel), -8.02362914288344, tolerance = 1e-8)
+    expect_equal(LogLik(8, meanModel), -11.1959733734417, tolerance = 1e-8)
+  }
+  # Where only the R engine solves, the equilibrium root prior was wrong
+  expect_equal(TreeLikelihood(stiffTree, stiffPar, stiffModel, engine = "R"),
+               -6.12096, tolerance = 1e-6)
+})
+
 test_that("A failed E solve is an infeasible proposal, but not at the start", {
   expect_error(
     .Precompute(stiffTree, stiffPar, stiffModel),

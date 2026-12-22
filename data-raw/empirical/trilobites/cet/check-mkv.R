@@ -48,12 +48,11 @@
 #    atol = 1e-30 (#166).  TempoMCMC() adds nBif ln 2 in every tree-move ratio
 #    (.TreeMove()), so the sampled tree density is RevBayes's + ln(n!), the
 #    same constant for every tree; the samples' logPost does not include
-#    nBif ln 2.  (FBDTreeLikelihood(),
-#    the closed form, gives NaN here: with rho = 0 and no extant tip it adds
-#    0 x log(0); TreeLikelihood() is unaffected.)  Negative controls, which
-#    must FAIL that
-#    test by a wide margin (spread > 1e-2): condition = "none"; and the
-#    present at the youngest tip (486.0 Ma) instead of 485.4 Ma.
+#    nBif ln 2.  (Before #157, FBDTreeLikelihood(), the closed form, gave NaN
+#    here: with rho = 0 and no extant tip it added 0 x log(0).)  Negative
+#    controls, which must FAIL that test by a wide margin (spread > 1e-2):
+#    condition = "none"; and the present at the youngest tip (486.0 Ma)
+#    instead of 485.4 Ma.
 # 5. Cost per MkLikelihood() evaluation (ms), by engine, rate categories and
 #    coding.
 # Writes <out dir>/mkv-check.csv, fbd-check.csv and mkv-check-timing.csv
@@ -221,10 +220,8 @@ Shifted <- function(tree, by) {
 # the default lost accuracy on a long branch where D decays below atol (grid
 # case 6: psi 0.3 and a 100-Myr stem): there it was 10.03 nats too high in
 # C++ and 8.94 in R.  Since #157 it agrees with atol = 1e-30 to 1.3e-10 nats
-# (C++) and 6.6e-7 (R) on case 6 (data-raw/issue90-results/README.md).  Column cetDefaultTol records the
-# default; the committed smoke-results/fbd-check.csv predates #157 and still
-# shows the old value (-799.36 against -809.39), until
-# revbayes/check-oracle.sh is rerun (#163).  The check itself keeps
+# (C++) and 6.6e-7 (R) on case 6 (data-raw/issue90-results/README.md).
+# Column cetDefaultTol records the default.  The check itself keeps
 # atol = 1e-30, at which both engines agree with RevBayes; TempoMCMC() does
 # not use TreeLikelihood() (its target is .LogAugmented(), which integrates
 # no D).

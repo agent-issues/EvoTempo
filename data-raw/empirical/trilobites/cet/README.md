@@ -148,14 +148,13 @@ rerun on bf8ce1c: the same residuals (3.4e-8 C++, 6.7e-7 R; spreads of the negat
 and 3.16 nats).
 
 **Engine findings** (not used by `TempoMCMC()`, whose target is `.LogAugmented()` and whose frozen
-messages use eigendecomposed slice exponentials): `FBDTreeLikelihood()` returns NaN with rho = 0
-and no extant tip (it adds 0 x log 0); `TreeLikelihood()`'s default `atol = 1e-14` on the rescaled D
+messages use eigendecomposed slice exponentials): `FBDTreeLikelihood()` returned NaN with rho = 0
+and no extant tip (it added 0 x log 0; fixed in PR #157); `TreeLikelihood()`'s default `atol = 1e-14` on the rescaled D
 was too loose on long branches where D decays far (grid case 6, psi 0.3 and a 100-Myr stem: 9.3
 nats too high, the engines disagreed), so `check-mkv.R` uses `atol = 1e-30`, at which both engines
 agree with RevBayes.  #90 (PR #157) fixed this by renormalising D within the branch: the default is
 now within 1.3e-10 nats (C++) and 6.6e-7 (R) of `atol = 1e-30` on all six cases, and `check-mkv.R`
-requires that (#166).  The committed `smoke-results/` predate #90: their `cetDefaultTol` column for
-case 6 (-799.36) is `main` before the fix, until `revbayes/check-oracle.sh` is rerun (#163).
+requires that (#166; column `cetDefaultTol` of `smoke-results/fbd-check.csv`, rerun on c94f533, #163).
 
 ## Character model (`common.R`, `MkCharacters()`)
 
@@ -213,13 +212,13 @@ Cost of one evaluation on start tree 01 (`smoke-results/mkv-check-timing.csv`; C
 
 | Character likelihood | ms |
 |---|---|
-| `MkLikelihood()`, C++, Gamma 4 categories, `coding = "variable"` (the chains) | 4.50 |
-| `MkLikelihood()`, C++, Gamma 4 categories, `coding = "all"` | 3.92 |
-| `MkLikelihood()`, C++, no Gamma, `coding = "variable"` | 1.27 |
-| `MkLikelihood()`, R engine, Gamma 4 categories (mean of 10) | 409 |
-| `MkLikelihood()`, R engine, no Gamma (mean of 10) | 103 |
+| `MkLikelihood()`, C++, Gamma 4 categories, `coding = "variable"` (the chains) | 4.56 |
+| `MkLikelihood()`, C++, Gamma 4 categories, `coding = "all"` | 3.95 |
+| `MkLikelihood()`, C++, no Gamma, `coding = "variable"` | 1.33 |
+| `MkLikelihood()`, R engine, Gamma 4 categories (mean of 10) | 386 |
+| `MkLikelihood()`, R engine, no Gamma (mean of 10) | 97 |
 
-PR #91's own code took 1.40 ms (C++, no Gamma).  Four rate categories cost about 3.5 times as
+PR #91's own code took 1.40 ms (C++, no Gamma).  Four rate categories cost about 3.4 times as
 much as one; the ordered characters now use uniformization (#113: +50 % per evaluation on the
 Hymenoptera matrix), but here they are 2 of 106 characters.
 

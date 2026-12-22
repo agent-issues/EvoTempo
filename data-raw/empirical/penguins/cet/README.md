@@ -1365,9 +1365,9 @@ Workarounds live in `common.R`; the issues describe the engine support that
 would replace them.
 
 - `TempoMCMC()` output and control: per-sample trees and states, character
-  log-likelihood column, character power, checkpoint/resume, bounded step
-  adaptation, errors other than `infeasibleProposal` in proposals, topology
-  mixing, joint or transformed priors: #48.
+  power, checkpoint/resume, bounded step adaptation, errors other than
+  `infeasibleProposal` in proposals, topology mixing, joint or transformed
+  priors: #48.
 - DNA (stages 2-3): #49.
 
 ## Deviations from the source analysis

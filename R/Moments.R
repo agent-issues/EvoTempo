@@ -155,9 +155,10 @@ TempoDistribution <- function(times, Q, lambda, mu, start, normalize = TRUE,
 #'
 #' The dominant eigenvalue is the long-run exponential growth rate of mean
 #' diversity, and equals \eqn{\sum_k r_k p_k}.
-#' For a valid tridiagonal generator, the eigenproblem is symmetrized via
-#' detailed balance and solved in log space; with no net diversification the
-#' detailed-balance law is returned directly.
+#' For a valid tridiagonal generator, the eigenpair is found by a bisection in
+#' which the entries of `Q` never cancel, so it is accurate however widely they
+#' range; if every bin has the same net rate, the detailed-balance law is returned
+#' directly.
 #'
 #' @inheritParams ExtinctionProbability
 #' @returns `TempoEquilibrium()` returns a list with elements `p`
@@ -188,25 +189,22 @@ TempoEquilibrium <- function(Q, lambda = 0, mu = 0) {
   up <- Q[cbind(lower, lower + 1L)]
   down <- Q[cbind(lower + 1L, lower)]
   if (all(Q[abs(row(Q) - col(Q)) > 1L] == 0) && all(up > 0) && all(down > 0)) {
-    logPi <- c(0, cumsum(log(up) - log(down)))
-    if (all(r == 0)) {
+    # .EquilibriumCpp() takes the rows of Q to sum to zero: add any real excess
+    # to r, but not round-off, which may dwarf the growth rate
+    excess <- rowSums(Q)
+    roundOff <- abs(excess) <= 4 * .Machine[["double.eps"]] * rowSums(abs(Q))
+    r <- r + ifelse(roundOff, 0, excess)
+    if (all(r == r[[1]])) {
+      logPi <- c(0, cumsum(log(up) - log(down)))
       p <- exp(logPi - max(logPi))
-      return(list(p = p / sum(p), growth = 0))
+      return(list(p = p / sum(p), growth = r[[1]]))
     }
-    off <- sqrt(up * down)
-    sym <- diag(diag(Q) + r)
-    sym[cbind(lower, lower + 1L)] <- off
-    sym[cbind(lower + 1L, lower)] <- off
-    eig <- eigen(sym, symmetric = TRUE)
-    logP <- log(abs(eig[["vectors"]][, 1])) + logPi / 2
-    p <- exp(logP - max(logP))
-    growth <- eig[["values"]][[1]]
-  } else {
-    eig <- eigen(t(Q) + diag(r))
-    dominant <- which.max(Re(eig[["values"]]))
-    p <- abs(Re(eig[["vectors"]][, dominant]))
-    growth <- Re(eig[["values"]][[dominant]])
+    return(.EquilibriumCpp(up, down, r))
   }
+  eig <- eigen(t(Q) + diag(r))
+  dominant <- which.max(Re(eig[["values"]]))
+  p <- abs(Re(eig[["vectors"]][, dominant]))
+  growth <- Re(eig[["values"]][[dominant]])
   list(p = p / sum(p), growth = growth)
 }
 

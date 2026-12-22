@@ -29,6 +29,10 @@
     .Call(`_EvoTempo_MkCharsSetLogLikCpp`, handle, parent, lengths, rates, variable)
 }
 
+.EquilibriumCpp <- function(up, down, r) {
+    .Call(`_EvoTempo_EquilibriumCpp`, up, down, r)
+}
+
 .PiecesCpp <- function(tree, set, v) {
     .Call(`_EvoTempo_PiecesCpp`, tree, set, v)
 }

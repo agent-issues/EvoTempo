@@ -25,9 +25,10 @@ distribution of contemporaneous species, whatever the founding tempo
 \details{
 The dominant eigenvalue is the long-run exponential growth rate of mean
 diversity, and equals \eqn{\sum_k r_k p_k}.
-For a valid tridiagonal generator, the eigenproblem is symmetrized via
-detailed balance and solved in log space; with no net diversification the
-detailed-balance law is returned directly.
+For a valid tridiagonal generator, the eigenpair is found by a bisection in
+which the entries of \code{Q} never cancel, so it is accurate however widely they
+range; if every bin has the same net rate, the detailed-balance law is returned
+directly.
 }
 \examples{
 grid <- TempoGrid(81, c(-8, 8))

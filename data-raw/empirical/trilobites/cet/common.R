@@ -34,6 +34,9 @@
 #    constraint, which makes the chain target the posterior restricted to
 #    constrained trees (the proposal kernel is unchanged, so the Hastings
 #    ratio of every allowed move is unchanged).
+# 4. .LogPrior() and .ShiftMove(): the joint FBD prior, whose conditionals
+#    the package's independent priors cannot express (CET_FNPR,
+#    CET_FBD_BLOCK).
 suppressMessages(library(ape))
 .ns <- asNamespace("EvoTempo")
 
@@ -47,8 +50,8 @@ local({
   }, infeasibleProposal = function(e) NULL, error = conditionMessage)
   if (!is.null(problem)) {
     stop("TempoEquilibrium() does not raise infeasibleProposal on a NaN rate (", problem,
-         "): use an EvoTempo build with #141, or evaluate or resume a chain from an older ",
-         "build with the scripts of its own commit", call. = FALSE)
+         "): use an EvoTempo build with #141, or evaluate or resume an older chain with ",
+         "the pipeline scripts it was launched with", call. = FALSE)
   }
 })
 

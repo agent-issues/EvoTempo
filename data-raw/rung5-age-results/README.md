@@ -5,7 +5,7 @@ survival) and of the start-age moves (`rootAge`, `originAge`, and `nodeAge` on t
 origin) added to `TempoMCMC()` in this PR. Sections 1 to 5 were run on Hamilton with the C++
 engine, at branch `origin-root-age-18` (package code of commit 8b4a55f, unchanged up to
 fbfc5bc; the later start-up guards of #55 and sample columns of #56 change neither the moves
-nor the target). Section 6 used the code of 126fbd2.
+nor the target), except where a section names a later commit. Section 6 used the code of 126fbd2.
 
 ## 1. Exact one-dimensional oracle (`data-raw/rung5-age-oracle.R`)
 

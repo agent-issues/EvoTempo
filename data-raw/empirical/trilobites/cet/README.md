@@ -141,7 +141,8 @@ was checked here before being relied on:
    origin age 0.679 (Holm-adjusted 1 for all; bar 0.01).  Mean normalised ranks 0.479-0.512;
    median ESS of the 99 thinned draws 92.2-97.6 per quantity.  The first run (Slurm 19431496, before
    #112, with that state excluded from both the sampler and the simulator) also passed (smallest raw
-   p 0.177).  Simulated trees had 5.4 samples on
+   p 0.177).  The rerun used an array launcher rather than `check-sbc.sh`, so the log holds the R
+   output only.  Simulated trees had 5.4 samples on
    average (3-12) and 2.19 sampled ancestors, so this checks the samplers and the free-parameter
    moves at rho = 0, not behaviour on a 107-tip tree; 200 replicates over 10 bins detect only
    gross miscalibration.  Its parameters (lambda about 0.5, mu about 0.4) are also far from the
@@ -151,19 +152,19 @@ was checked here before being relied on:
 **Items 2 and 3 after the switch to `MkCharacters()`.**  Their first runs (before #112) were at 48e6bf7
 and use no characters.
 `check-identity.sh` (Slurm 19473189, `smoke-results/identity.txt`) runs, under 48e6bf7 and under
-the build the chains now use (bf8ce1c), a free-parameter prior-only chain with every path, tree and
+the build with `MkCharacters()` (bf8ce1c), a free-parameter prior-only chain with every path, tree and
 origin move and the parameter, `joint` and `shift` moves, under survival and none, and a small
 `check-window.R` (300 iterations, 2 chains, 32 simulated trees per conditioning): samples,
 acceptance and simulations are `identical()` between the builds.  The character-free path of
-`TempoMCMC()` is unchanged, so both results stand and the window check needs no rerun.  Item 1 was
-rerun on bf8ce1c: the same residuals (3.4e-8 C++, 6.7e-7 R; spreads of the negative controls 2.76
-and 3.16 nats).
+`TempoMCMC()` was unchanged by the switch, so neither needed a rerun for it.  Both were rerun later,
+on 126fbd2, because of #112.  Item 1 was rerun on bf8ce1c, with the same residuals (3.4e-8 C++,
+6.7e-7 R; spreads of the negative controls 2.76 and 3.16 nats), and last on c94f533 (#163).
 
 **Engine findings** (not used by `TempoMCMC()`, whose target is `.LogAugmented()` and whose frozen
 messages use eigendecomposed slice exponentials): `FBDTreeLikelihood()` returned NaN with rho = 0
 and no extant tip (it added 0 x log 0; fixed in PR #157); `TreeLikelihood()`'s default `atol = 1e-14` on the rescaled D
-was too loose on long branches where D decays far (grid case 6, psi 0.3 and a 100-Myr stem: 9.3
-nats too high, the engines disagreed), so `check-mkv.R` uses `atol = 1e-30`, at which both engines
+was too loose on long branches where D decays far (grid case 6, psi 0.3 and a 100-Myr stem: 10.0
+nats too high in C++ and 8.9 in R), so `check-mkv.R` uses `atol = 1e-30`, at which both engines
 agree with RevBayes.  #90 (PR #157) fixed this by renormalising D within the branch: the default is
 now within 1.3e-10 nats (C++) and 6.6e-7 (R) of `atol = 1e-30` on all six cases, and `check-mkv.R`
 requires that (#166; column `cetDefaultTol` of `smoke-results/fbd-check.csv`, rerun on c94f533, #163).
@@ -362,8 +363,9 @@ same commit, changes the md5 (`check-guards.sh` case F), so resume a chain with 
 started with; `CET_ALLOW_REINSTALL=1` resumes under a reinstall of the same commit, comparing the
 version and `BUILD_SHA` only, and notes it in `progress.txt` (#114 delta review, N2).  `common.R`
 stops under a build from before #141, whose `TempoEquilibrium()` does not classify non-finite rates
-as an infeasible proposal.  Resume or evaluate chains from such a build (the first #134 chains ran on
-4678b96) with the scripts of their own commit.  The
+as an infeasible proposal.  Resume or evaluate chains from such a build with the pipeline
+scripts they were launched with, not those at the package's commit (the first #134 chains: package
+4678b96, pipeline ae22160).  The
 checkpoint also records the start-draw index and the start tree (its md5, its path relative to `cet/`,
 and the full path); a run with any of them different, from a start tree with another md5, or whose
 tree has another tip order than the loaded characters, stops (#76; review of #91, F1).  The resume

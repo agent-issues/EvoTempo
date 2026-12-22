@@ -495,6 +495,8 @@ exact resume over 10 samples x 23 columns; `eval` on six chains, |recomputed - l
 `combine` runs on the smoke chains and refuses them once one `cross.csv`'s check column is
 corrupted.  Peak memory in the first smoke 303-304 MB per chain.
 
+Both pilot tables below list logPost as a mixing check only; it is not a fit measure (#172).
+
 **Pilot with Gamma rates** (`smoke.sh` with 500 burn-in + 3000 iterations, thin 10, one chain per
 cell from draws 01-04, `shared`; Slurm 19473080, summarised by 19473317 (`check-pilot.R`);
 `smoke-results/pilot-gamma-*`).  ESS (MkPrime) of the 2000 iterations after the first segment:
@@ -506,7 +508,6 @@ cell from draws 01-04, `shared`; Slurm 19473080, summarised by 19473317 (`check-
 | (1, 0) | 0.975 | charLL 4.2 | 7.1 | 196.7 | 136.3 | 19.9 | 4.2 | 159.5 |
 | (1, 1) | 1.587 | logPost 3.7 | 3.8 | 5.2 | 3.8 | 9.7 | 23.3 | 166.7 |
 
-These pilot tables predate #172 and include logPost, which `check-pilot.R` no longer reports.
 The slowest quantities reach 1.9-5.0 ESS per 1000 iterations, as before Gamma (1.8-2.5), and the
 alpha move mixes well (ESS 87-172 per 2000 iterations; acceptance 20-32%).  Not results, for
 orientation only: alpha's means 0.50-0.57 per cell, against the comparator's posterior 0.52
@@ -574,8 +575,11 @@ limit, a resume in a second process, and a kill between `acceptance.csv` and the
 (20 000 iterations) of every chain of a cell, and again at the planned end, `summarise.R` gives per
 quantity the MkPrime rank-normalised split R-hat over the cell's 4 chains (`rhat`) and the bulk ESS
 over chains (`bulkEss`, `MkPrime:::.EssBulk()`), after discarding the first 25% of each chain.  The
-quantities: lambda, mu, psi, theta, s, rate, alpha, charLL, meanX, treeLength, rootMa,
-originMa (logPost was dropped in #172: it is not comparable across samples).  A cell's run is long enough when **every** quantity has R-hat <= 1.01 and bulk ESS >= 400.
+quantities (as `summarise.R` computes them): lambda, mu, psi, theta, s, rate, alpha, logPost, charLL,
+rootBin, meanX, nAncestor, treeLength, clock, rootMa, ingroupMa and originMa.  logPost is a mixing
+check here, not a fit measure: its scale depends on the number of path jumps (#172), but R-hat and ESS
+are rank-normalised, so its heavy tails cannot fail the rule.  A cell's run is long enough when **every** quantity has
+R-hat <= 1.01 and bulk ESS >= 400.
 - At 20 000 iterations: project the length that reaches bulk ESS 400 from the ESS per iteration.
   If the projection exceeds 400 000 iterations per chain, report to the maintainer before
   continuing (the moves would need tuning rather than more iterations).

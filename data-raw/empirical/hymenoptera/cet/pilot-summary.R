@@ -15,10 +15,11 @@ burn <- if (length(args) >= 2) as.numeric(args[[2]]) else 0.25
 EssBulk <- get(".EssBulk", asNamespace("MkPrime"))
 EssTail <- get(".EssTail", asNamespace("MkPrime"))
 cells <- c("b0g0", "b0g1", "b1g0", "b1g1")
-qs <- c("lambda", "mu", "psi", "theta", "s", "rate", "alpha", "logD", "logitTurnover",
+qs <- c("lambda", "mu", "psi", "theta", "s", "rate", "alpha", "logD", "logitTurnover", "logPost",
         "charLL", "rootAge", "holoAge", "hymCrownAge", "treeLength", "meanNodeAge", "nAncestor")
-# No logPost: it includes the augmented tempo-path density, which scales with
-# the number of path jumps and is not comparable across samples (#172).
+# logPost is kept as a mixing check only.  It includes the augmented tempo-path
+# density, which scales with the number of path jumps, so its mean and
+# quantiles are not a fit measure (the fit statistic is charLL; #172).
 ess <- list(); speed <- list()
 for (cl in cells) {
   d <- file.path(dir, paste0(cl, "_run1"))

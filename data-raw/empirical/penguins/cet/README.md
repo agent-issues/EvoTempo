@@ -658,9 +658,11 @@ replaced it.
   roughly like N (log theta + 0.81) ~ theta log theta.  It changes sign near
   theta = 0.44.  Going from theta of about 0.16 (typical in b1g1) to 1.22
   predicts about +2160 nats; the chain shows +2160 to +2240 in logPost, and
-  +2179 in `.LogAugmented()`.  The state-level recomputation, done later in #172, confirms the
-  mechanism: in 18 rebuilt states the jump and holding terms equal
-  N (mean log Q_kj - 1) to within 1-5% of the jump count N.
+  +2179 in `.LogAugmented()`.  These magnitudes use the reviewers' jump
+  counts and are provisional: the state-level recomputation was held.
+  #172 later rebuilt 18 other states (not b1g1_run4) and confirms the
+  mechanism: the holding term is -N to within 13% of the jump count N, so
+  the jump and holding terms are about N (mean log Q_kj - 1).
   Further evidence that the target is right:
   - the C++ engine, the R engine and the logged CSV agree at that state;
   - in b0g0, theta and s recover their priors (KS p = 0.49 and 0.73);

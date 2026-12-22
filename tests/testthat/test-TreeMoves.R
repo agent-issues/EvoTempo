@@ -118,7 +118,7 @@ test_that("Tree moves with no candidates return NULL", {
   for (move in c("nodeAge", "fossilAge", "slide", "fnpr")) {
     expect_null(.ProposeTreeMove(move, cherry, set, st))
   }
-  # Fossil tip whose parent is the root
+  # Fossil tip whose parent is a crown root
   rootFossil <- TempoTree(structure(list(edge = rbind(c(4, 1), c(4, 5), c(5, 2), c(5, 3)),
                                          edge.length = c(1, 1, 2, 2),
                                          tip.label = c("f", "a", "b"), Nnode = 2),
@@ -133,6 +133,45 @@ test_that("Tree moves with no candidates return NULL", {
   st <- list(tree = moveTree, set = set, paths = d$paths, bin = d$bin)
   local_mocked_bindings(.Crossing = function(...) integer(0))
   expect_null(.ProposeTreeMove("slide", moveTree, set, st))
+})
+
+test_that("saJump and fossilAge reach the root below an origin (#112)", {
+  # Fossil f bears the root, whose stem reaches up to the fixed origin, and
+  # returns to a tip
+  orModel <- DCETModel(nBin = 11, zRange = c(-2, 2), rho = 0.7, start = "origin")
+  orFossil <- .ForModel(RootSATree(1.8, 1.5), orModel)
+  set <- .AddSlices(orFossil, .Precompute(orFossil, movePar, moveModel), 4)
+  set.seed(1)
+  d <- .SampleTree(orFossil, set, .Messages(orFossil, set))
+  st <- list(tree = orFossil, set = set, paths = d$paths, bin = d$bin)
+  down <- .ProposeTreeMove("saJump", orFossil, set, st)
+  expect_equal(down$tree$tipType[[1]], "ancestor")
+  expect_true(down$tree$sampled[[1]])
+  expect_equal(down$tree$age[c(1, 3)], c(1.5, 1.5))
+  expect_equal(.StartAge(down$tree), 3)
+  expect_null(down$paths[[1]])
+  expect_equal(down$paths[[3]]$k[[1]], down$bin[[4]])
+  expect_true(is.finite(down$logHastings))
+  st <- list(tree = down$tree, set = set, paths = down$paths, bin = down$bin)
+  up <- .ProposeTreeMove("saJump", down$tree, set, st)
+  expect_equal(up$tree$tipType[[1]], "fossil")
+  expect_gt(up$tree$age[[3]], 1.5)
+  expect_equal(up$tree$age[[1]], 1.5)
+  expect_equal(.StartAge(up$tree), 3)
+  expect_true(is.finite(up$logHastings))
+  # fossilAge moves f with the root it bears, below the origin
+  st <- list(tree = down$tree, set = set, paths = down$paths, bin = down$bin)
+  moved <- .ProposeTreeMove("fossilAge", down$tree, set, st)
+  expect_equal(moved$tree$age[[3]], moved$tree$age[[1]])
+  expect_true(moved$tree$age[[1]] >= 1.2 && moved$tree$age[[1]] <= 2)
+  expect_equal(.StartAge(moved$tree), 3)
+  # An origin inside f's range (1.2-2) bounds the move
+  low <- .ForModel(RootSATree(1.25, origin = 1.3), orModel)
+  set <- .AddSlices(low, .Precompute(low, movePar, moveModel), 4)
+  d <- .SampleTree(low, set, .Messages(low, set))
+  st <- list(tree = low, set = set, paths = d$paths, bin = d$bin)
+  ages <- replicate(10, .ProposeTreeMove("fossilAge", low, set, st)$tree$age[[1]])
+  expect_true(all(ages >= 1.2 & ages <= 1.3))
 })
 
 test_that("saJump leaves a tree without fossils unchanged", {

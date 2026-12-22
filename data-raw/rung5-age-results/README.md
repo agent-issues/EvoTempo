@@ -49,6 +49,10 @@ unchanged (#57).
 
 ## 2. Prior-only MCMC vs forward simulation (`data-raw/rung5-age-validation.R`)
 
+The origin rows of this section predate #112. Then `TempoMCMC()` did not sample a sampled
+ancestor at the root and the simulator rejected such trees, so they test that restricted model.
+Section 6 has the current one. The `root` rows are unaffected.
+
 This is rung 5 (`data-raw/rung5-validation.R`): exactly 3 sampled extant tips and 2 fossil
 samples, K = 16, z in [-3, 3], rho = 0.5, the rung-5 priors, and every tree move (`nodeAge` 2,
 `fossilAge` 2, `slide` 2, `saJump` 2) with path moves. Fossil ranges are wide enough never to
@@ -468,6 +472,30 @@ Survival conditioning, and joint conditioning (crown or origin start), with rate
 vary across bins have no check against simulation. Further limits: fixed parameters, one
 small tree, no characters, K = 16.
 
+## 6. Origin start with a sampled ancestor at the root (#112)
+
+The design of section 2, except that the simulator keeps trees whose root is a sampled ancestor
+(29% of them) and `rootAncestor` tests their probability. Package code of 126fbd2, C++ engine,
+16 chains x 40000 iterations per replicate, 142 allocated core-hours. Results in `root-sa-112/`.
+
+| case | replicates | simulated trees | P(root SA) simulated | P(root SA) MCMC | z | max abs(z) pooled | at | Holm min p |
+|---|---|---|---|---|---|---|---|---|
+| origin-fixed | 15 | 504000 | 0.2863 | 0.2851 | -1.23 | 3.02 of 53 | clock q25 | 0.134 |
+| origin-free | 3 | 24000 | 0.2939 | 0.2910 | -0.82 | 2.13 of 83 | inverseClock q50 | 1.00 |
+| originFree-fixed | 9 | 264000 | 0.2929 | 0.2909 | -1.50 | 2.32 of 59 | treeLength q50 | 1.00 |
+| originFree-free | 3 | 24000 | 0.2938 | 0.2950 | 0.33 | 3.20 of 89 | nAncestor P(=1) | 0.122 |
+
+No case shows a significant discrepancy after a Holm correction, and P(root SA) agrees in all four.
+
+The number of replicates was not fixed in advance. The first three (seed offsets 12000-14000, 8000
+trees each) gave z = -2.7 for P(root SA) in `originFree-fixed` and one run with z = -3.9 for `clock`
+in `origin-fixed`. Six more of each fixed case (20000-25000, 40000 trees each) gave P(root SA)
+z = -0.6, but `clock` reached 2.7 again in `origin-fixed`. A last six of that case (30000-35000) were
+run to test `clock` afresh: its largest z was 1.5 and the largest of any statistic 2.2. The excess
+comes from two replicates (14000 and 20000) whose simulated mean clocks (9.07 and 9.12) lie below
+the other thirteen, while their MCMC means (9.20 and 9.23) do not stand out. Over all 15, the MCMC
+mean clock is 0.2% above the simulated one (z = 2.7).
+
 ## Conditioning choice
 
 The start age is a parameter with its own prior, and the survival conditioning is
@@ -497,8 +525,8 @@ the origin start uses that of the single stem lineage. This is documented in
   which are points of the E grid). This costs one rebuild per age move after an accepted tree move;
   it is needed for the reverse proposal density and was left unchanged (#57, F11).
 
-- A sampled ancestor at the root (a fossil on the stem ancestral to all other samples) is
-  not supported. The simulator rejects such trees, and `TempoMCMC()` stops on them.
+- Sections 1 to 5 predate #112 and exclude a sampled ancestor at the root (a fossil on the stem
+  ancestral to all other samples). Section 6 includes it.
 - In the seed-0 runs of the fixed-origin case, `rung5-age-origin-*.csv` contain degenerate
   rows for `originAge`, which is constant there (NA or very large z). The script now skips a
   start age held fixed, and those rows are excluded from the tables above.

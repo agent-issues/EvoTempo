@@ -14,7 +14,11 @@
 # autocorrelation, and their iid Kish ESS), clades.csv (frequency of each
 # clade with frequency >= 0.05, sd over chains), sampled-ancestors.csv and
 # headline.txt (root, ingroup and origin ages in Ma, worst R-hat and ESS,
-# ASDSF over clades >= 0.1).  No summary tree is made: ConsTree is not
+# ASDSF over clades >= 0.1).
+# logPost is kept as a mixing check only.  It includes the augmented tempo-path
+# density, which scales with the number of path jumps, so its mean and
+# quantiles are not a fit measure (the fit statistic is charLL; #172).
+# No summary tree is made: ConsTree is not
 # installed on Hamilton and its Quartet() takes at most 100 tips (107 here).
 suppressMessages(library(EvoTempo))
 source("data-raw/empirical/trilobites/cet/common.R")

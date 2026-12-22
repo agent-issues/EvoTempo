@@ -186,10 +186,11 @@ implementation in the package (#47) would remove most of the extra cost.
 The total-evidence baseline found that random FBD starting trees trap the
 chains (crown 3-7 Ma, crown fossils outside the crown), so every chain starts
 from a tree of the RevBayes total-evidence posterior.  Starting young does
-not trap stage 1: chains of cells (0,0) and (1,1) started from young-crown
-trees leave the young region within a few hundred iterations and do not
-return, as does the morphology-only RevBayes comparator (#108; cells (0,1)
-and (1,0) untested; stage 2 still to be tested).  No MCC tree is used:
+not trap stage 1: in each of the four cells, chains started from two
+young-crown trees leave the young region (at most two of the five crown
+fossils in the crown) after 20-1340 iterations, and none returns in 100 000
+iterations.  The morphology-only RevBayes comparator behaves the same way
+(#108; stage 2 still to be tested).  No MCC tree is used:
 
     Rscript data-raw/empirical/penguins/cet/select-start-tree.R <run root> <out dir> [burn-in] [clock]
     Rscript data-raw/empirical/penguins/cet/prepare.R <out dir>/start-tree-sample.nex $(cat <out dir>/start-tree-origin.txt)
@@ -436,6 +437,8 @@ In `seg*_samples.csv`, `logPrior` is the log prior of the
 parameters (as in `cross.csv`), and `logOriginPrior` is that of the origin
 age; the chain's `logPost` includes both.  Before #74 the samples' `logPrior`
 included the origin term (-log 160), unlike `cross.csv`.
+`logPost` includes the augmented tempo-path density, which scales with the number of path jumps, so it
+is not comparable across samples and is not a fit statistic; use `charLL` (#172).
 
 ## Running on Hamilton
 
@@ -657,12 +660,17 @@ replaced it.
   predicts about +2160 nats; the chain shows +2160 to +2240 in logPost, and
   +2179 in `.LogAugmented()`.  These magnitudes use the reviewers' jump
   counts and are provisional: the state-level recomputation was held.
+  #172 later rebuilt 18 other states (not b1g1_run4) and confirms the
+  mechanism: the holding term is -N to within 13% of the jump count N, so
+  the jump and holding terms are about N (mean log Q_kj - 1).
   Further evidence that the target is right:
   - the C++ engine, the R engine and the logged CSV agree at that state;
   - in b0g0, theta and s recover their priors (KS p = 0.49 and 0.73);
   - the chain is not stuck (theta 0.095 -> 1.632 -> 0.30).
   **logPost is therefore not comparable across theta, or between cells.**  It
   is not a fit statistic, and convergence summaries should not use it (#94).
+  Every cell and run shows such excursions (#172).  They are legitimate
+  high-theta posterior mass, not a defect, and must not be filtered out.
   Theta mixes slowly in the gamma = 1 cells, which have no `tree` or `joint`
   move (#95).
 - **First launch, cancelled.** Array 19428297 started all 16 chains from the

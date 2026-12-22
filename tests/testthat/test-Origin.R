@@ -39,14 +39,63 @@ test_that(".ForModel() marks the origin and checks the stem", {
                                      edge.length = c(0, 1, 2, 2),
                                      tip.label = c("s", "b", "c"), Nnode = 2,
                                      root.edge = 1), class = "phylo"))
-  expect_error(.ForModel(saRoot, orModel), "sampled ancestor at the root")
-  expect_error(TempoMCMC(saRoot, orModel, orPar, list(), nIter = 1), "sampled ancestor")
-  # ... and at a crown root, which TreeLikelihood() rejects too (#55)
+  # is allowed below an origin (#112) ...
+  expect_true(.Origin(.ForModel(saRoot, orModel)))
+  # ... but not at a crown root, which TreeLikelihood() rejects too (#55)
   expect_error(TreeLikelihood(saRoot, orPar, crModel), "ancestor")
   expect_error(TempoMCMC(saRoot, crModel, orPar, list(), nIter = 1),
-               "sampled ancestor at the root")
+               "sampled ancestor at the root needs `start = \"origin\"`")
   expect_error(SampleTempoPaths(saRoot, orPar, crModel, n = 1),
-               "sampled ancestor at the root")
+               "sampled ancestor at the root needs `start = \"origin\"`")
+})
+
+# A sampled ancestor at the root (#112): s (tip 1, age 3.5) bears the root;
+# a, b fossils with ranges; origin 1.5 above the root
+saRootPhylo <- structure(
+  list(edge = rbind(c(5, 1), c(5, 6), c(6, 2), c(6, 7), c(7, 3), c(7, 4)),
+       edge.length = c(0, 1, 2, 1, 1, 1.5), tip.label = c("s", "a", "b", "c"),
+       Nnode = 3, root.edge = 1.5),
+  class = "phylo")
+saRootTree <- TempoTree(saRootPhylo,
+                        ranges = cbind(c(3, 0.2, 0.3, 0), c(3.8, 0.8, 0.9, 0)))
+
+test_that("Paths below a sampled ancestor at the root recover its likelihood", {
+  expect_equal(.PathNodes(.ForModel(saRootTree, orModel)), c(2, 3, 4, 5, 6, 7))
+  for (engine in c("R", "cpp")) {
+    set.seed(3)
+    maps <- SampleTempoPaths(saRootTree, orPar, orModel, n = 300, nSlice = 6,
+                             engine = engine)
+    w <- exp(maps$logWeight)
+    expect_equal(maps$logLik, TreeLikelihood(saRootTree, orPar, orModel),
+                 tolerance = 4 * sd(w) / sqrt(300) / mean(w))
+  }
+})
+
+test_that("Chains through a sampled ancestor at the root match between engines (#112)", {
+  Run <- function(engine) {
+    set.seed(9)
+    TempoMCMC(saRootTree, orModel, orPar, orPriors, nIter = 60, nSlice = 4,
+              characters = orChars[1:4, ],
+              moves = c(node = 1, branch = 1, tip = 1, nodeAge = 1, fossilAge = 2,
+                        slide = 1, fnpr = 1, saJump = 2, originAge = 1),
+              agePriors = list(origin = function(a) stats::dunif(a, 4, 7, log = TRUE)),
+              engine = engine)
+  }
+  cpp <- Run("cpp")
+  ref <- Run("R")
+  expect_equal(cpp$samples, ref$samples, tolerance = 1e-7)
+  expect_equal(cpp$acceptance, ref$acceptance)
+  expect_gt(cpp$acceptance[["saJump"]], 0)
+  expect_gt(cpp$acceptance[["fossilAge"]], 0)
+  # The root leaves s, and moves with it while s bears it
+  expect_gt(length(unique(cpp$samples$rootAge)), 10)
+  expect_true(any(cpp$samples$rootAge > 3.8))
+  expect_true(any(cpp$samples$rootAge <= 3.8 & cpp$samples$rootAge != 3.5))
+  st <- cpp$state
+  expect_equal(.StartAge(st$tree), cpp$samples$originAge[[60]])
+  expect_equal(cpp$samples$logPost[[60]],
+               .LogAugmented(st$tree, st$set, st$paths, st$bin) + st$charLL +
+                 .LogPrior(st$par, orPriors) + log(1 / 3))
 })
 
 test_that("The stem path recovers the origin likelihood", {

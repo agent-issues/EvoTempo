@@ -38,4 +38,10 @@ test_that("A sampled ancestor at the root is sampled on the exact target (#112)"
   res <- OracleRootSA(seed = 100)
   expect_gt(res$saJump, 0.1)
   expect_lt(max(abs(res$z)), zMax)
+  # An origin inside f's range, at rates that favour a tip: detects a proposal
+  # density evaluated at the wrong age, or a stem that ignores the origin's bin
+  res <- OracleRootSA(seed = 100, origin = 1.7,
+                      par = list(lambda = 6, mu = 5, psi = 0.2, theta = 0.5, s = 1.2))
+  expect_gt(res$saJump, 0.1)
+  expect_lt(max(abs(res$z)), zMax)
 })

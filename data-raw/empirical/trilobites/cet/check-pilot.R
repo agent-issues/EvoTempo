@@ -16,6 +16,9 @@ dirs <- sort(list.dirs(pilot, recursive = FALSE))
 dirs <- dirs[grepl("_run[0-9]+$", basename(dirs))]
 quantities <- c("lambda", "mu", "psi", "theta", "s", "rate", "alpha", "logPost", "charLL", "meanX",
                 "treeLength", "rootAge", "originAge", "nAncestor", "clock")
+# logPost is kept as a mixing check only.  It includes the augmented tempo-path
+# density, which scales with the number of path jumps, so its mean and
+# quantiles are not a fit measure (the fit statistic is charLL; #172).
 conv <- list()
 timing <- list()
 for (d in dirs) {

@@ -18,10 +18,10 @@
 #   2. draw a start bin and simulate forward to age 0 with rho = 0, repeating
 #      at the same parameters and origin age (new start bin each time) until
 #      the stem leaves at least one fossil (the survival conditioning);
-#   3. keep the tree if it has 3-12 fossil samples, at least two tips and no
-#      sampled ancestor at the root; otherwise go back to 1.  This selection
-#      depends on the data only, so the posterior given the kept data is
-#      unchanged and SBC ranks stay uniform;
+#   3. keep the tree if it has 3-12 fossil samples and at least two tips (the
+#      root may be a sampled ancestor, #112); otherwise go back to 1.  This
+#      selection depends on the data only, so the posterior given the kept
+#      data is unchanged and SBC ranks stay uniform;
 #   4. run TempoMCMC() on that tree with free parameters and origin age, from
 #      an independent prior draw, moves: tree 1, node 2, tip 2, branch 2,
 #      joint 1, shift 1, nodeAge 2, slide 2, saJump 2, originAge 2; nIter
@@ -84,7 +84,7 @@ OneReplicate <- function(i) {
     tree <- ReconstructedTree(h, gamma = 1)
     if (is.null(tree)) next
     tt <- TempoTree(tree, present = T0)
-    if (tt$sampled[tt$root - tt$nTip] || any(tt$tipType == "extant")) next
+    if (any(tt$tipType == "extant")) next
     break
   }
   start <- as.list(stats::setNames(stats::rlnorm(5, meanlog, sdlog), names(meanlog)))

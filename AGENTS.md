@@ -237,8 +237,9 @@ the origin to the root, the origin bin is element `nTip + nNode + 1` of the bin 
 includes the root, `.Messages()` returns the message at the origin as `top`, and the root is an
 ordinary bifurcation (lambda factor). Read the top of any branch with `.TopAge()` / `.TopBin()` (R) or
 `TreeView::TopAge()` / `TopIndex()` (C++), never `age[parent[v]]`, which is `NA` at the root.
-Survival is that of the single stem lineage (`set$survive` unsquared); a sampled ancestor at the root
-is not supported. `nodeAge` moves the root below a fixed origin; `originAge` moves the origin; with
+Survival is that of the single stem lineage (`set$survive` unsquared). The root may be a sampled
+ancestor (#112), reached by `saJump`: the stem path then ends at that fossil, so a move that changes
+the root's age must update `tree$stem` too. With `start = "root"` that state is refused. `nodeAge` moves the root below a fixed origin; `originAge` moves the origin; with
 `start = "root"`, `rootAge` moves the root. A start-age move rebuilds the frozen model (its E grid
 and slices end at the start age), so its reverse bridge density uses a frozen model built afresh at
 the current tree, not a stale `st$set`. The conditioning is evaluated at the current start age, so

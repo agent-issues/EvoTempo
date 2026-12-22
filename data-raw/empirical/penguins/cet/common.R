@@ -997,6 +997,54 @@ TargetDiff <- function(ckp, now) {
   list(differs = differs, unchecked = unchecked)
 }
 
+# ---- Sampled ancestor at the root (#112, #170, #175) -------------------------------
+# Builds of EvoTempo before #170 refuse a sampled ancestor at the root, so their
+# chains sampled a restricted model: the FBD prior conditioned on A = {no root
+# sampled ancestor}.  Builds from #170 on sample the full model, as RevBayes
+# does.  The package version does not mark the change, so it is probed: the
+# samplers' own checks, .ForModel() and .NoRootAncestor(), on a one-fossil tree below
+# an origin.
+RootSAAllowed <- function() {
+  ns <- asNamespace("EvoTempo")
+  for (f in c(".ForModel", ".NoRootAncestor")) {
+    if (!exists(f, ns, inherits = FALSE)) {
+      stop("RootSAAllowed(): EvoTempo has no ", f, "; update the probe", call. = FALSE)
+    }
+  }
+  phy <- structure(list(edge = rbind(c(3L, 1L), c(3L, 2L)), edge.length = c(0, 1),
+                        tip.label = c("f", "a"), Nnode = 1L, root.edge = 1), class = "phylo")
+  tt <- EvoTempo::TempoTree(phy)
+  if (!isTRUE(tt$sampled[tt$root - tt$nTip])) {
+    stop("RootSAAllowed(): the probe tree has no sampled ancestor at the root", call. = FALSE)
+  }
+  # Before #170 both checks stopped on such a tree
+  tryCatch({
+    get(".NoRootAncestor", ns)(get(".ForModel", ns)(tt, EvoTempo::DCETModel(nBin = 3, start = "origin")))
+    TRUE
+  }, error = function(e) FALSE)
+}
+
+# ChainRootSA() and CetRestricted(), which read what run-chain.R records, are
+# in ml-helpers.R (used by ml-summary.R and stage1-results.R).
+
+# The installed EvoTempo build: version, commit (BUILD_SHA, written by the
+# Hamilton build scripts, if present) and md5 of the compiled code and R
+# database (as the trilobite pipeline's BuildId())
+PenguinBuild <- function(pkg = "EvoTempo") {
+  dir <- find.package(pkg)
+  shaFile <- file.path(dir, "BUILD_SHA")
+  files <- sort(c(Sys.glob(file.path(dir, "libs", "*.so")), Sys.glob(file.path(dir, "libs", "*.dll")),
+                  Sys.glob(file.path(dir, "libs", "*", "*.so")), Sys.glob(file.path(dir, "libs", "*", "*.dll")),
+                  file.path(dir, "R", paste0(pkg, ".rdb"))))
+  files <- files[file.exists(files)]
+  tmp <- tempfile()
+  on.exit(unlink(tmp))
+  writeLines(paste(basename(files), unname(tools::md5sum(files))), tmp)
+  list(version = as.character(utils::packageVersion(pkg)),
+       sha = if (file.exists(shaFile)) trimws(readLines(shaFile, n = 1L, warn = FALSE)) else "unrecorded",
+       md5 = unname(tools::md5sum(tmp)))
+}
+
 # ---- Utilities -------------------------------------------------------------------
 LogSumExp <- function(x) {
   m <- max(x)

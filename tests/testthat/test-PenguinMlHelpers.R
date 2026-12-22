@@ -58,3 +58,29 @@ test_that("EvenPowers() keeps t = 1 when a power is missing", {
   expect_identical(env$EvenPowers(c(powers, 1), powers), c(TRUE, FALSE, TRUE, FALSE, TRUE))
   expect_identical(env$EvenPowers(c(powers[-2], 1), powers), c(TRUE, TRUE, FALSE, TRUE))
 })
+
+test_that("CetRestricted() reads the chains' model from their checkpoints (#175)", {
+  env <- LoadMlHelpers()
+  root <- withr::local_tempdir()
+  Chain <- function(name, ckp) {
+    d <- file.path(root, name)
+    dir.create(d)
+    if (!is.null(ckp)) saveRDS(ckp, file.path(d, "checkpoint.rds"))
+    d
+  }
+  old <- Chain("old", list(segment = 1L))            # before #175: restricted
+  full <- Chain("full", list(rootSA = TRUE))
+  restr <- Chain("restr", list(rootSA = FALSE))
+  none <- Chain("none", NULL)
+  expect_false(env$ChainRootSA(old))
+  expect_true(env$ChainRootSA(full))
+  expect_identical(env$ChainRootSA(none), NA)
+  expect_true(env$CetRestricted(c(old, restr)))
+  expect_false(env$CetRestricted(full))
+  expect_error(env$CetRestricted(c(old, full)), "mix")
+  # Without a checkpoint the override decides, and must agree with the others
+  expect_error(env$CetRestricted(c(full, none)), "override")
+  expect_false(env$CetRestricted(c(full, none), "full"))
+  expect_true(env$CetRestricted(none, "restricted"))
+  expect_error(env$CetRestricted(c(full, none), "restricted"), "contradicts")
+})

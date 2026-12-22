@@ -61,3 +61,41 @@ EvenPowers <- function(pw, powers) {
   j <- match(signif(pw, 12), signif(powers, 12))
   pw == 1 | (!is.na(j) & j %% 2L == 1L)
 }
+
+# Sampled ancestor at the root (#175).  Builds of EvoTempo before #170 sampled
+# the FBD model conditioned on A = {no sampled ancestor at the root}; builds
+# from #170 on sample the full model, as RevBayes does.  run-chain.R records
+# which in the checkpoint (`rootSA`, from RootSAAllowed() in common.R);
+# checkpoints written before #175 record none and come from builds before #170.
+# ChainRootSA(): TRUE if the chain in `dir` sampled the full model, FALSE if
+# the restricted one, NA if the directory has no checkpoint.
+ChainRootSA <- function(dir) {
+  f <- file.path(dir, "checkpoint.rds")
+  if (!file.exists(f)) return(NA)
+  isTRUE(readRDS(f)[["rootSA"]])
+}
+
+# Whether the CET chains in `dirs` sampled the restricted model.  They must
+# agree.  `override` ("restricted" or "full", e.g. from an environment
+# variable) decides for chains without checkpoints; without it they stop.
+CetRestricted <- function(dirs, override = "") {
+  full <- vapply(dirs, ChainRootSA, NA)
+  known <- unique(full[!is.na(full)])
+  if (length(known) > 1L) {
+    stop("CET chains mix the model without a sampled ancestor at the root (builds before ",
+         "#170) and the full model: ", paste(basename(dirs[!is.na(full) & !full]), collapse = ", "),
+         " against ", paste(basename(dirs[!is.na(full) & full]), collapse = ", "), call. = FALSE)
+  }
+  if (anyNA(full)) {
+    if (!override %in% c("restricted", "full")) {
+      stop("No checkpoint, so no record of the CET model (#175), in: ",
+           paste(basename(dirs[is.na(full)]), collapse = ", "),
+           "; set the override to \"restricted\" or \"full\"", call. = FALSE)
+    }
+    if (length(known) && known != (override == "full")) {
+      stop("The override (", override, ") contradicts the checkpoints", call. = FALSE)
+    }
+    return(override == "restricted")
+  }
+  !known
+}

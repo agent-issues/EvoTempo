@@ -181,6 +181,37 @@ cost projection below therefore takes the pre-#65 pilot rate of 0.19 s per
 iteration times the mean ratio 1.603, i.e. 0.305 s per iteration.  A C++
 implementation in the package (#47) would remove most of the extra cost.
 
+## Sampled ancestor at the root (#175)
+
+EvoTempo builds before #170 refused a sampled ancestor at the root, so their chains sampled the FBD
+model conditioned on A = {no sampled ancestor at the root}. From #170 on, a chain with an origin
+samples the full model, as RevBayes does.
+
+**Every committed CET result in this README used the restricted model.** That covers stage 1
+(launched 11 Nov), the rerun of #127, the gamma ladders and the common-footing marginal
+likelihoods. Those chains stay valid for the model they sampled. Whether to rerun them is a
+separate choice (#127).
+
+The scripts now record the model rather than assume it:
+
+- `run-chain.R` probes the installed build (`RootSAAllowed()`, `common.R`) and records the
+  result in the checkpoint as `rootSA`, together with the build (`PenguinBuild()`). Both also go
+  to `progress.txt`.
+  - A resume under a build of the other model stops. A checkpoint without `rootSA` comes from
+    before #175, and so from a build before #170.
+  - A resume under another build of the same model is logged.
+- `stage1-results.R` reads the model of each CET cell from its chains' checkpoints
+  (`CetRestricted()`, `ml-helpers.R`). It applies the same "no root SA" filter to CET and
+  RevBayes draws, and reports P(root sampled ancestor) for CET as recorded, no longer as 0. The
+  model goes to `versions.txt` and `headline.txt`. For chains copied without checkpoints, set
+  `STAGE1_CET_MODEL=restricted` or `full`.
+- `ml-summary.R` corrects RevBayes's log Z to CET's support only for restricted chains. For
+  full-model chains the correction is 0, and the prior check compares against all RevBayes
+  power-0 draws. `ML_CET_MODEL` plays the role of `STAGE1_CET_MODEL`.
+- `prepare.R` now keeps a sampled ancestor at the root. `CET_PREPARE_NO_ROOT_SA=1` restores the
+  old conversion to a fossil tip, which is how the committed start trees were made (below).
+  Start trees with a root SA can be used only with builds from #170 on.
+
 ## Starting tree
 
 The total-evidence baseline found that random FBD starting trees trap the
@@ -242,7 +273,8 @@ them uniformly without replacement (`set.seed(20261111); sample.int`).  Draw k
 goes to chain k = 4 (rep - 1) + cell, with cells in the order b0g0, b0g1, b1g0,
 b1g1, which is task k of `run-array.sh`.
 
-`prepare.R` turned *W. manneringi* from a root sampled ancestor into a fossil
+`prepare.R` (then without `CET_PREPARE_NO_ROOT_SA`; builds before #170 refused a root
+sampled ancestor, #175) turned *W. manneringi* from a root sampled ancestor into a fossil
 tip 0.01 Myr below the root in 8 draws (k = 1, 2, 3, 4, 8, 9, 10, 14).  In
 k = 6 it raised one node by 0.0046 Myr; the other 7 draws were unchanged.
 

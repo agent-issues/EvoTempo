@@ -36,8 +36,13 @@
 # bayes-factors.R (common.R, SegCap()); the 400 000-iteration results are
 # CET_MAX_SEG=40 CET_MAX_SEG_RUNG=20.  CET_MAX_RB_ITER caps the RevBayes chains.
 # Comparison with RevBayes (R107-7): RevBayes allows a sampled ancestor at the
-# root, EvoTempo does not, so CET is compared with RevBayes both unconditionally
-# and given no root sampled ancestor (comparison.csv; chain-mean SEs).
+# root; EvoTempo builds before #170 did not, later ones do (#175).  CET is
+# compared with RevBayes both unconditionally and given no root sampled
+# ancestor, with the same filter on both programs' draws (comparison.csv;
+# chain-mean SEs).  Which model each CET cell sampled comes from its chains'
+# checkpoints (CetRestricted(), ml-helpers.R); STAGE1_CET_MODEL=restricted or
+# full decides for chains copied without one.  It is written to
+# versions.txt and headline.txt.
 #
 # Writes to <out dir>: convergence.csv, asdsf.csv, chains.csv (per-chain
 # quantities), posterior.csv (pooled summaries, with P(lambda > mu)),
@@ -58,6 +63,7 @@ suppressMessages({
   library(ConsTree)
 })
 Rhat <- MkPrime:::.Rhat
+source("data-raw/empirical/penguins/cet/ml-helpers.R")
 EssBulk <- MkPrime:::.EssBulk
 EssTail <- MkPrime:::.EssTail
 dir.create(outDir, recursive = TRUE, showWarnings = FALSE)
@@ -205,11 +211,15 @@ LoadRb <- function(dir) {
   list(params = params, nwk = tr$fbd_tree[keep], n = nrow(lg), lastIteration = max(lg$Iteration))
 }
 analyses <- list()
+cetRestricted <- list()
 for (cell in c("b0g0", "b0g1", "b1g0", "b1g1")) {
   dirs <- sort(Sys.glob(file.path(cetRoot, paste0(cell, "_run*"))))
   dirs <- dirs[grepl("_run[0-9]+$", dirs)]
   analyses[[cell]] <- stats::setNames(lapply(dirs, LoadCet), basename(dirs))
+  if (length(dirs)) cetRestricted[[cell]] <- CetRestricted(dirs, Sys.getenv("STAGE1_CET_MODEL"))
 }
+cetModelNote <- sprintf("CET %s: %s (#175)", names(cetRestricted), ifelse(unlist(cetRestricted),
+  "no sampled ancestor at the root (EvoTempo before #170)", "full model, root sampled ancestor allowed"))
 for (clock in c("strict", "ucln")) {
   dirs <- sort(Sys.glob(file.path(rbRoot, paste0(clock, "_run*"))))
   if (length(dirs)) analyses[[paste0("revbayes_", clock)]] <- stats::setNames(lapply(dirs, LoadRb), basename(dirs))
@@ -408,7 +418,7 @@ pairs <- list(c("b0g0", "revbayes_strict"), c("b0g1", "revbayes_ucln"), c("b1g1"
 pairs <- Filter(function(p) all(p %in% names(analyses)), pairs)
 comparison <- do.call(rbind, lapply(pairs, function(pr) do.call(rbind, lapply(c(FALSE, TRUE), function(cond) {
   do.call(rbind, lapply(cmpQ, function(q) {
-    m1 <- ChainMeans(pr[1], q, FALSE)  # CET has no root sampled ancestor
+    m1 <- ChainMeans(pr[1], q, cond)  # the same filter on both programs (#175)
     m2 <- ChainMeans(pr[2], q, cond)
     se <- sqrt(stats::var(m1) / length(m1) + stats::var(m2) / length(m2))
     data.frame(cet = pr[1], revbayes = pr[2], revbayesDraws = if (cond) "no root SA" else "all",
@@ -416,14 +426,18 @@ comparison <- do.call(rbind, lapply(pairs, function(pr) do.call(rbind, lapply(c(
                cetMean = mean(m1), revbayesMean = mean(m2), diff = mean(m1) - mean(m2), se = se,
                z = (mean(m1) - mean(m2)) / se,
                ksD = if (q == "lambdaGtMu") NA else
-                 suppressWarnings(stats::ks.test(Pooled(pr[1], q, FALSE), Pooled(pr[2], q, cond))$statistic[[1]]))
+                 suppressWarnings(stats::ks.test(Pooled(pr[1], q, cond), Pooled(pr[2], q, cond))$statistic[[1]]))
   }))
 }))))
-comparison <- rbind(comparison, do.call(rbind, lapply(intersect(c("revbayes_strict", "revbayes_ucln"), names(analyses)), function(a) {
-  m <- vapply(analyses[[a]], function(ch) mean(as.logical(ch$facts$rootSA)), 0)
-  data.frame(cet = NA, revbayes = a, revbayesDraws = "all", quantity = "P(root sampled ancestor)",
-             cetMean = 0, revbayesMean = mean(m), diff = -mean(m), se = stats::sd(m) / sqrt(length(m)),
-             z = NA, ksD = NA)
+# P(root sampled ancestor) of each program, recorded, not assumed: zero for CET
+# chains before #170 (#175)
+PRootSA <- function(a) vapply(analyses[[a]], function(ch) mean(as.logical(ch$facts$rootSA)), 0)
+comparison <- rbind(comparison, do.call(rbind, lapply(pairs, function(pr) {
+  m1 <- PRootSA(pr[1]); m2 <- PRootSA(pr[2])
+  se <- sqrt(stats::var(m1) / length(m1) + stats::var(m2) / length(m2))
+  data.frame(cet = pr[1], revbayes = pr[2], revbayesDraws = "all", quantity = "P(root sampled ancestor)",
+             cetMean = mean(m1), revbayesMean = mean(m2), diff = mean(m1) - mean(m2), se = se,
+             z = if (se > 0) (mean(m1) - mean(m2)) / se else NA, ksD = NA)
 })))
 print(comparison, digits = 4, row.names = FALSE)
 utils::write.csv(comparison, file.path(outDir, "comparison.csv"), row.names = FALSE)
@@ -463,6 +477,7 @@ utils::write.csv(do.call(rbind, splitRows), file.path(outDir, "consensus-splits.
 # ---- Headline ----------------------------------------------------------------------------
 P <- function(a, p) posterior[posterior$analysis == a & posterior$parameter == p, ]
 head <- c(sprintf("burn-in: first %.0f%% of each chain's recorded samples", 100 * burn),
+          cetModelNote,
           sprintf("%s: chains %d, kept draws per chain %s", names(analyses),
                   vapply(analyses, length, 0L),
                   vapply(analyses, function(x) paste(range(vapply(x, function(ch) nrow(ch$params), 0L)), collapse = "-"), "")),
@@ -502,6 +517,7 @@ md5 <- vapply(fns, function(f) {
 evoSha <- file.path(Sys.getenv("W", "/nobackup/pjjg18/evotempo-penguin-cet"), "out", "build-sha.txt")
 writeLines(c(R.version.string, ver, sprintf("MkPrime:::%s deparsed md5 %s", fns, md5),
              if (file.exists(evoSha)) paste("EvoTempo build commit", readLines(evoSha, n = 1)),
+             cetModelNote,
              sprintf("CET_MAX_SEG=%s CET_MAX_SEG_RUNG=%s CET_MAX_RB_ITER=%s", Sys.getenv("CET_MAX_SEG"),
                      Sys.getenv("CET_MAX_SEG_RUNG"), Sys.getenv("CET_MAX_RB_ITER"))),
            file.path(outDir, "versions.txt"))

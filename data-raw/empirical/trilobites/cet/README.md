@@ -50,6 +50,14 @@ reproduced by the package (`check-mkv.R`).
 - **Constraint.** Ingroup (all but the three fallotaspidoids) monophyletic, as the comparator and
   the source analyses (**Ingroup constraint**).
 
+**Sampled ancestor at the root (#175).** Every committed trilobite CET result, including the
+pilots and the production of #134, used EvoTempo builds before #170. Those builds refused a
+sampled ancestor at the root, so the chains sampled the FBD model conditioned on having none,
+whereas the RevBayes comparator allows one. From #170 on, a chain with an origin samples the full
+model. `run-chain.R` already refuses to resume under another build (`BuildId()`), so no chain can
+change model mid-run. Compare the two programs on the same support, as the penguin pipeline does
+(`../../penguins/cet/README.md`, "Sampled ancestor at the root").
+
 ## Time origin and conditioning
 
 All 107 tips are Cambrian fossils, and the comparator runs the FBD process from the origin to the

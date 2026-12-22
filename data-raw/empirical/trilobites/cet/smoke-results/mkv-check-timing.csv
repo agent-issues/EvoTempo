@@ -1,6 +1,6 @@
 "part","msPerEvaluation"
-"MkLikelihood, Gamma 4 categories (cpp; the chains)",4.49499999999999
-"MkLikelihood, no Gamma (cpp)",1.27000000000001
-"MkLikelihood, Gamma 4, coding all (cpp)",3.91500000000001
-"MkLikelihood, Gamma 4 (R)",408.6
-"MkLikelihood, no Gamma (R)",102.7
+"MkLikelihood, Gamma 4 categories (cpp; the chains)",4.56
+"MkLikelihood, no Gamma (cpp)",1.33000000000001
+"MkLikelihood, Gamma 4, coding all (cpp)",3.95
+"MkLikelihood, Gamma 4 (R)",386.4
+"MkLikelihood, no Gamma (R)",97.2000000000001

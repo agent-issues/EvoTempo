@@ -7,13 +7,11 @@
 # joint-prior pipeline (FbdConditional, ShiftJoint, LogPriorJoint,
 # FbdBlockMoves) and the engine's default moves.  Negative control:
 # JointFbdLogPrior stripped of its Jacobian (keeps dlnorm(d) term only).
-#   Rscript trilobites/cet/check-prior.R <out dir> [cores]
+#   R_LIBS=<EvoTempo library>:<dependencies> \
+#     Rscript data-raw/empirical/trilobites/cet/check-prior.R <out dir> [cores]
 # Compare: z = (CET_stat - oracle_stat) / sqrt(MCSE_CET^2 + MCSE_oracle^2);
 # CET must have |z| < 3.5, control must have some |z| >= 3.5.
 suppressPackageStartupMessages({
-  .libPaths(c("/nobackup/pjjg18/evotempo-trilobite-topo/lib",
-              "/nobackup/pjjg18/evotempo-trilobite-prod/lib-4678b96",
-              "/nobackup/pjjg18/mkp-study/lib", .libPaths()))
   library(EvoTempo); library(ape)
 })
 source("data-raw/empirical/trilobites/cet/common.R")
@@ -227,7 +225,7 @@ if (any(abs(zc) >= 3.5)) fail <- c(fail, "CET differs from oracle")
 if (!any(abs(zx) >= 3.5)) fail <- c(fail, "control not rejected")
 if (!any(abs(zu) >= 3.5)) fail <- c(fail, "breakUprior not rejected")
 if (length(fail)) {
-  cat("PRIOR CHECK FAILED:", paste(fail, collapse="; "), "\n")
+  stop("PRIOR CHECK FAILED: ", paste(fail, collapse = "; "))
 } else {
   cat("PRIOR CHECK: all passed (CET z within 3.5, control rejected)\n")
 }

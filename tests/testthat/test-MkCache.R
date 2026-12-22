@@ -162,6 +162,26 @@ test_that("Cached chains match uncached chains with a free origin", {
   expect_identical(cached$samples, Run(FALSE)$samples)
 })
 
+test_that("Cached chains match uncached chains with a free root age (#58)", {
+  set.seed(6)
+  chars <- matrix(sample(0:1, 5 * 4, replace = TRUE), 5)
+  priors <- c(rate = function(x) stats::dlnorm(x, log(0.3), 0.5, log = TRUE))
+  for (gamma in 0:1) {
+    model <- DCETModel(nBin = 11, zRange = c(-2, 2), rho = 0.7, gamma = gamma,
+                       start = "root")
+    Run <- function(on) {
+      set.seed(7)
+      WithCache(on, TempoMCMC(cacheTree, model, cachePar, priors, nIter = 8,
+                              burnin = 0, nSlice = 4, characters = chars,
+                              moves = c(branch = 1, nodeAge = 2, rootAge = 2),
+                              agePriors = list(root = function(a) -a)))
+    }
+    cached <- Run(TRUE)
+    expect_gt(cached$acceptance[["rootAge"]], 0)
+    expect_identical(cached$samples, Run(FALSE)$samples)
+  }
+})
+
 # A set of matrices with 2, 3 and 4 states, one without characters; the second
 # and fourth give one value per character
 SetFixture <- function(nTip) {

@@ -233,7 +233,8 @@ class Radau5 {
         h = first ? 0.1 * h : hNew;
       }
     }
-    return true;
+    // Not reached: t + h < span until the last step, which returns above
+    return true;  // # nocov
   }
 
   // Divide components [from, to) of the stored collocation polynomial by

@@ -177,9 +177,10 @@ Recorded <- function(dir, seed) {
 want <- ChainSeed("b0.5g1", 2, 0.3)
 Check(Run(c("b0.5g1", "2"), c(CET_POWER = "0.3")) == 0L && Recorded(want$label, want$seed),
       sprintf("run-chain.R b0.5g1 2 at power 0.3 records seed %.0f in the checkpoint and progress.txt", want$seed))
-want <- ChainSeed("4", 1, 1, "allTips")
-Check(Run(c("4", "1"), c(CET_MKV = "allTips")) == 0L && Recorded(want$label, want$seed),
-      sprintf("run-chain.R 4 1 with CET_MKV=allTips records seed %.0f", want$seed))
+# ("none": "allTips" can no longer be run, #47)
+want <- ChainSeed("4", 1, 1, "none")
+Check(Run(c("4", "1"), c(CET_MKV = "none")) == 0L && Recorded(want$label, want$seed),
+      sprintf("run-chain.R 4 1 with CET_MKV=none records seed %.0f", want$seed))
 Check(Run(c("2", "3")) == 0L && Recorded("b0g1_run3", 2003), "run-chain.R 2 3 (production) records seed 2003")
 # A resume says which seed the chain started from, and does not reseed
 Check(Run(c("2", "3"), c(CET_NITER = "20")) == 0L &&

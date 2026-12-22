@@ -164,13 +164,16 @@ for (mkv in c("pattern", "allTips")) {
       utils::write.csv(data.frame(logPost = charLL, charLL = charLL, iteration = seq_len(nSmp)),
                        file.path(d, "seg0001_samples.csv"), row.names = FALSE)
       writeLines("2026-11-16 12:00:00 complete", file.path(d, "progress.txt"))
+      saveRDS(c(list(segment = 1L), CharRecord()), file.path(d, "checkpoint.rds"))
       # A power-1 chain must have a cross.csv (#101), with eval's checks (#104)
       # and its record of what it read (#103 review); no bridge uses this one
       fp <- SegmentFingerprint(d)
       if (t == 1) utils::write.csv(data.frame(sample = 1, check = 0, checkChar = 0,
                                               evalSamples = fp$samples, evalSegMd5 = fp$md5,
                                               evalTol = 1e-4, evalTolChar = 1e-8, evalMaxSeg = 0L,
-                                              evalNBin = 26L, evalZMax = 5),
+                                              evalNBin = 26L, evalZMax = 5,
+                                              evalCharModel = paste(FormatCharRecord(CharRecord()),
+                                                                    collapse = "; ")),
                                    file.path(d, "cross.csv"),
                                    row.names = FALSE)
       truth[[length(truth) + 1L]] <- data.frame(mkv = mkv, power = t, rep = rep,
@@ -228,7 +231,7 @@ MakeChain <- function(root, label, rep, charLL = -1700, cross = FALSE,
   utils::write.csv(data.frame(logPost = ll, charLL = ll, iteration = seq_len(nSmp)),
                    file.path(d, "seg0001_samples.csv"), row.names = FALSE)
   if (!is.null(progress)) writeLines(progress, file.path(d, "progress.txt"))
-  saveRDS(list(segment = 1L), file.path(d, "checkpoint.rds"))
+  saveRDS(c(list(segment = 1L), CharRecord()), file.path(d, "checkpoint.rds"))
   if (cross) {
     z <- stats::rnorm(nSmp)
     x <- data.frame(sample = seq_len(nSmp))
@@ -240,6 +243,7 @@ MakeChain <- function(root, label, rep, charLL = -1700, cross = FALSE,
     x$checkChar <- 0
     # What eval read, as eval records it (#103 review, R103-2)
     fp <- SegmentFingerprint(d)
+    x$evalCharModel <- paste(FormatCharRecord(CharRecord()), collapse = "; ")
     x$evalSamples <- fp$samples
     x$evalSegMd5 <- fp$md5
     x$evalTol <- 1e-4      # the tolerances eval applied (#105 review)
@@ -614,6 +618,38 @@ Check(!any(grepl("b1g1 \\(mkv pattern\\): log p\\(characters", res$out)),
 used <- utils::read.csv(file.path(root11, "chains-used.csv"))
 Check(all(used$role[used$beta == 1 & used$gamma == 1 & used$power != 1] == "ladder skipped (incomplete)"),
       "#96: chains-used.csv marks the skipped ladder's chains")
+# The character model and data (review of #183): combine records them beside the
+# Bayes factors, and refuses a ladder stone (which has no cross.csv) from before
+# #47 or without a checkpoint, and a cross.csv evaluated under another record
+root11m <- tempfile("charModel")
+for (lab in cells4) for (rep in 1:2) MakeChain(root11m, lab, rep, cross = TRUE)
+for (t in c("0", "0.3")) for (rep in 1:2) MakeChain(root11m, paste0("b0g0_t", t), rep)
+Launch(root11m, c(cells4, "b0g0", "b0g0"), 2, c(1, 1, 1, 1, 0, 0.3))
+modelFile <- file.path(root11m, "char-model.txt")
+bfFile <- file.path(root11m, "bayes-factors.csv")
+res <- Combine(root11m)
+Check(res$status == 0L && file.exists(bfFile) &&
+        identical(readLines(modelFile), FormatCharRecord(CharRecord())) && is.null(BridgeModelProblems(bfFile)),
+      "#183 F2: combine writes the character model and data md5s to char-model.txt")
+stone <- file.path(root11m, "b0g0_t0_run1", "checkpoint.rds")
+saveRDS(list(segment = 1L), stone)
+res <- Combine(root11m)
+Check(res$status != 0L && any(grepl("b0g0_t0_run1: character model .*before #47", res$out)) &&
+        !file.exists(bfFile) && !file.exists(modelFile),
+      "#183: a ladder stone from before #47 stops combine, and no earlier output survives")
+unlink(stone)
+res <- Combine(root11m)
+Check(res$status != 0L && any(grepl("b0g0_t0_run1: no checkpoint", res$out)) && !file.exists(bfFile),
+      "#183 F3: a ladder stone without a checkpoint stops combine (before: skipped)")
+saveRDS(c(list(segment = 1L), CharRecord()), stone)
+g <- file.path(root11m, "b1g1_run2", "cross.csv")
+x <- utils::read.csv(g, check.names = FALSE)
+x$evalCharModel <- NULL
+utils::write.csv(x, g, row.names = FALSE)
+res <- Combine(root11m)
+Check(res$status != 0L && any(grepl("b1g1_run2: cross.csv was not evaluated under this run's character model", res$out)),
+      "#183 F3: a cross.csv without the character model is refused")
+unlink(root11m, recursive = TRUE)
 # A cross.csv with no grid record, and no checkpoint to take it from, is named
 root11g <- tempfile("noGrid")
 for (lab in cells4) for (rep in 1:2) MakeChain(root11g, lab, rep, cross = TRUE)

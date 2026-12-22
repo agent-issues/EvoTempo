@@ -206,3 +206,102 @@ CetRestricted <- function(dirs, override = "", draws = ChainRootSADraws, inferRe
   }
   !full[[1]]
 }
+
+# Character model and data (#47, review of #183).  Chains of two character models,
+# or of two versions of data/characters.csv, have the same labels, so run-chain.R
+# stores CharRecord() in every checkpoint, power-ladder stones included, and a
+# resume, eval, combine and the summaries refuse a chain whose record is not that
+# of this checkout and CET_NRATECAT.  Chains from before #47 have no record: they
+# had ambiguous cells as unknown and no rate variation among characters.
+CharModelTag <- function(nRateCat = as.integer(Sys.getenv("CET_NRATECAT", "4"))) {
+  paste0("Mk, ambiguity sets, ",
+         if (nRateCat > 1L) sprintf("Gamma(%d) rates, alpha ~ Exp(1)", nRateCat) else "equal rates")
+}
+# "md5:" keeps read.csv from reading an all-digit hash as a number
+DataMd5 <- function(file, dataDir = "data-raw/empirical/penguins/cet/data") {
+  f <- file.path(dataDir, file)
+  if (!file.exists(f)) stop("DataMd5(): no file ", f, call. = FALSE)
+  paste0("md5:", unname(tools::md5sum(f)))
+}
+CharRecord <- function(charModel = CharModelTag(), dataDir = "data-raw/empirical/penguins/cet/data") {
+  list(charModel = charModel, charactersMd5 = DataMd5("characters.csv", dataDir),
+       partitionsMd5 = DataMd5("partitions.csv", dataDir))
+}
+# One line per field, as combine writes char-model.txt and eval cross.csv
+FormatCharRecord <- function(record) paste0(names(record), ": ", unlist(record))
+CharModelOf <- function(ckp) {
+  if (is.null(ckp$charModel)) {
+    "Mk, ambiguous cells unknown, equal rates (unrecorded, before #47)"
+  } else {
+    ckp$charModel
+  }
+}
+# What a checkpoint's record has other than `now`; character(0) if nothing
+CharRecordDiff <- function(ckp, now = CharRecord()) {
+  model <- CharModelOf(ckp)
+  files <- c(charactersMd5 = "characters.csv", partitionsMd5 = "partitions.csv")
+  c(
+    if (!identical(model, now$charModel)) sprintf("character model '%s'", model),
+    unlist(lapply(names(files), function(f) {
+      if (is.null(ckp[[f]])) {
+        sprintf("no md5 of %s recorded", files[[f]])
+      } else if (!identical(ckp[[f]], now[[f]])) {
+        sprintf("%s %s, now %s", files[[f]], ckp[[f]], now[[f]])
+      }
+    }))
+  )
+}
+# Problem lines (NULL if none) for the chains in `dirs`: every chain with samples
+# must have a checkpoint whose record is `now`.  One line per kind of problem,
+# naming its chains, so a root made only of old or equal-rates chains is named too.
+CharModelProblems <- function(dirs, now = CharRecord()) {
+  hasSamples <- vapply(dirs, function(d) length(Sys.glob(file.path(d, "seg*_samples.csv"))) > 0L, NA)
+  dirs <- dirs[hasSamples]
+  problem <- vapply(dirs, function(d) {
+    f <- file.path(d, "checkpoint.rds")
+    if (!file.exists(f)) return("no checkpoint, so the character model is unknown")
+    paste(CharRecordDiff(readRDS(f), now), collapse = "; ")
+  }, "")
+  bad <- nzchar(problem)
+  if (!any(bad)) return(NULL)
+  byProblem <- split(basename(dirs[bad]), problem[bad])
+  c(sprintf("%d of %d chain(s) are not of this run's character model and data ('%s'; #47):",
+            sum(bad), length(dirs), now$charModel),
+    paste0("  ", vapply(byProblem, paste, "", collapse = ", "), ": ", names(byProblem)))
+}
+# Problem lines (NULL if none) for RevBayes logs beside the CET chains.  The
+# comparator records no model, but its log has a column alpha_morph since it has
+# Gamma rates and ambiguity sets (#47).  `logs`: log files, named by run.
+RbModelProblems <- function(logs, now = CharRecord()) {
+  if (!length(logs)) return(NULL)
+  if (now$charModel == CharModelTag(1L)) {
+    return("the RevBayes comparator has Gamma rates, but this summary is of equal-rates CET chains")
+  }
+  problem <- vapply(logs, function(f) {
+    if (!file.exists(f)) return("no log, so the character model is unknown")
+    if ("alpha_morph" %in% strsplit(readLines(f, n = 1L), "\t")[[1]]) return("")
+    "no alpha_morph column: run before #47, with equal rates and ambiguous cells missing"
+  }, "")
+  bad <- nzchar(problem)
+  if (!any(bad)) return(NULL)
+  c("RevBayes output is not of this run's character model; rerun the comparator:",
+    paste0("  ", names(logs)[bad], ": ", problem[bad]))
+}
+# Stop with `script`'s name and the problem lines, if there are any
+StopOnProblems <- function(script, problems) {
+  if (length(problems)) stop(script, ": ", paste(problems, collapse = "\n"), call. = FALSE)
+}
+# Problem line (NULL if none) for the bridges of `bfFile`: combine writes the
+# record of the chains it bridged beside them, as char-model<suffix>.txt
+BridgeModelProblems <- function(bfFile, now = CharRecord()) {
+  f <- file.path(dirname(bfFile), sub("^bayes-factors", "char-model", sub("\\.csv$", ".txt", basename(bfFile))))
+  if (!file.exists(f)) {
+    return(sprintf("%s has no %s: its chains' character model is unknown (combine before #47); rerun combine",
+                   bfFile, basename(f)))
+  }
+  if (!identical(readLines(f), FormatCharRecord(now))) {
+    return(sprintf("%s bridges chains of another character model or data than this run's: %s",
+                   bfFile, paste(readLines(f), collapse = "; ")))
+  }
+  NULL
+}

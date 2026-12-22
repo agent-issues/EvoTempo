@@ -1,5 +1,5 @@
 #NEXUS
-[Penguin morphology for the CET comparator, Mkv partition K = 7: columns 9 of ../../../penguins_morph.nex; ambiguous cells as missing]
+[Penguin morphology for the CET comparator, Mkv partition K = 7: columns 9 of ../../../penguins_morph.nex; ambiguous cells as sets]
 BEGIN DATA;
   DIMENSIONS NTAX=55 NCHAR=1;
   FORMAT DATATYPE=STANDARD MISSING=? GAP=- SYMBOLS="0123456";

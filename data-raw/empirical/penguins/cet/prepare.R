@@ -4,7 +4,8 @@
 #   Rscript data-raw/empirical/penguins/cet/prepare.R [tree.nex] [origin_age] [out.nwk]
 #
 # Run from the package root.  Writes, under data-raw/empirical/penguins/cet/:
-#   data/characters.csv     taxon x character states (0-based; NA = unknown)
+#   data/characters.csv     taxon x character cells: a state (0-based), a set
+#                           of states such as "{01}", or empty (unknown)
 #   data/partitions.csv     character, original column, number of states K
 #   revbayes/data/morph_K.nex, taxa.tsv   the same matrix for RevBayes
 #   revbayes/data/start_tree.nwk, start_origin.txt   the same starting tree
@@ -18,13 +19,13 @@
 #
 # Recoding (identical for EvoTempo and the RevBayes comparator):
 # - '?' and '-' are unknown.
-# - Polymorphic / ambiguous cells ({01}, {12}, {45}; 32 cells in 21
-#   characters) are unknown: EvoTempo's MkLikelihood() takes one state or NA
-#   per cell.  RevBayes would sum over the listed states instead.
-# - Characters left with fewer than two observed states are dropped (Mkv
-#   conditions on variable characters): character 81 (all 1 bar two {01}),
-#   which RevBayes also drops under coding = "variable" in the total-evidence
-#   baseline.
+# - Polymorphic / ambiguous cells ({01} 23, {12} 8, {45} 1; 32 cells in 21
+#   characters) are kept as sets: MkCharacters() and RevBayes sum over the
+#   listed states.  A set of all K states is unknown to both ({01} with K = 2).
+# - Characters whose unambiguous cells hold fewer than two states are dropped
+#   (Mkv conditions on variable characters): character 81 (K = 2; every scored
+#   cell 1, bar two {01}, which are unknown at K = 2).  MkCharacters(coding =
+#   "variable") refuses it, and RevBayes's coding = "variable" drops it.
 # - Partitions keep the number of states K of penguins_morph.nex (CHARSET
 #   statesK, from the outgroup-inclusive matrix).
 #
@@ -70,19 +71,26 @@ for (cs in charsets) {
 }
 stopifnot(all(k >= 2))
 ambiguous <- matrix(grepl("^[{(]", raw), nrow(raw))
-states <- matrix(suppressWarnings(as.integer(raw)), nrow(raw), dimnames = dimnames(raw))
-states[ambiguous] <- NA
-stopifnot(all(is.na(states) | (states >= 0 & states < rep(k, each = nrow(states)))))
-nObs <- apply(states, 2, function(x) length(unique(x[!is.na(x)])))
+unknown <- raw == "?" | raw == "-"
+states <- raw
+states[unknown] <- ""
+states[ambiguous] <- paste0("{", gsub("[^0-9]", "", raw[ambiguous]), "}")
+maxState <- vapply(strsplit(gsub("[^0-9]", "", states), ""), function(x) max(-1L, as.integer(x)), 0L)
+stopifnot(all(maxState < rep(k, each = nrow(states))), all(maxState[!unknown] >= 0L))
+nObs <- vapply(seq_len(nChar), function(j) {
+  length(unique(states[!ambiguous[, j] & !unknown[, j], j]))
+}, 0L)
 keep <- which(nObs >= 2)
-cat("Ambiguous cells set to unknown:", sum(ambiguous), "in",
-    sum(colSums(ambiguous) > 0), "characters\n")
-cat("Dropped (fewer than two observed states):", setdiff(seq_len(nChar), keep), "\n")
+fullSet <- ambiguous & nchar(gsub("[^0-9]", "", states)) == rep(k, each = nrow(states))
+cat("Ambiguous cells kept as sets:", sum(ambiguous), "in", sum(colSums(ambiguous) > 0),
+    "characters;", sum(fullSet), "list all K states (unknown);",
+    sum(ambiguous[, -keep]), "in dropped characters\n")
+cat("Dropped (fewer than two states in unambiguous cells):", setdiff(seq_len(nChar), keep), "\n")
 states <- states[, keep]
 k <- k[keep]
 colnames(states) <- paste0("c", keep)
 write.csv(data.frame(taxon = rownames(states), states, check.names = FALSE),
-          file.path(cet, "data", "characters.csv"), row.names = FALSE, na = "")
+          file.path(cet, "data", "characters.csv"), row.names = FALSE, quote = 1)
 write.csv(data.frame(character = seq_along(keep), column = keep, nState = k),
           file.path(cet, "data", "partitions.csv"), row.names = FALSE)
 print(table(nState = k))
@@ -91,11 +99,11 @@ print(table(nState = k))
 for (K in sort(unique(k))) {
   cols <- which(k == K)
   m <- states[, cols, drop = FALSE]
-  m[is.na(m)] <- "?"
+  m[m == ""] <- "?"
   out <- c("#NEXUS",
            paste0("[Penguin morphology for the CET comparator, Mkv partition K = ", K,
                   ": columns ", paste(keep[cols], collapse = " "),
-                  " of ../../../penguins_morph.nex; ambiguous cells as missing]"),
+                  " of ../../../penguins_morph.nex; ambiguous cells as sets]"),
            "BEGIN DATA;",
            sprintf("  DIMENSIONS NTAX=%d NCHAR=%d;", nrow(m), ncol(m)),
            sprintf("  FORMAT DATATYPE=STANDARD MISSING=? GAP=- SYMBOLS=\"%s\";",

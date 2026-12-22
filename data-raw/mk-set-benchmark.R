@@ -27,6 +27,10 @@ n <- as.integer(a[[2]])
 variant <- if (is.na(a[3])) "default" else a[[3]]
 suppressMessages(library("EvoTempo"))
 source(if (is.na(a[4])) "data-raw/empirical/penguins/cet/common.R" else a[[4]])
+if (!exists("PartitionedMk")) {
+  stop("This benchmark times PartitionedMk(), which #47 removed from the penguin pipeline: ",
+       "run it from a checkout of 0f11135 or earlier")
+}
 
 dat <- LoadPenguins()
 tree <- dat$tree

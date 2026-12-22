@@ -19,6 +19,28 @@ is main 48e6bf7, and the scripts are this branch at 921253b.  Each of the 16
 chains starts from its own random sample of the round-4 total-evidence RevBayes
 posterior (see **Starting tree** and **Production runs**).
 
+**Character model (#47).**  The pipeline now scores the characters with
+`MkCharacters()`: Gamma(4) rate variation among characters, alpha ~ Exp(1), and
+ambiguous cells as sets of states.  Every committed result so far (stage 1,
+ladder rungs, common-footing marginal likelihoods, smoke and pilot outputs, and
+the RevBayes comparator beside them) used the earlier model: equal rates among
+characters, ambiguous cells unknown.  Chains of the two models have the same
+labels, so new runs need a new run root.  Each checkpoint, power-ladder stones
+included, records the character model and the md5 of `data/characters.csv` and
+`data/partitions.csv`.  A resume, `eval`, `combine`, `ml-summary.R`,
+`stage1-results.R` and `summarise.R` stop, naming the chains, unless every chain
+has a checkpoint with this checkout's record; `combine` writes the record to
+`char-model.txt`, which `ml-summary.R` requires beside `bayes-factors.csv`.
+To read results of the earlier model, use a checkout of 0f11135.
+
+**The RevBayes comparator must be rerun** with the current
+`revbayes/penguins_morph_fbd.Rev`; the summaries refuse its earlier output (no
+`alpha_morph` column).  The script has had only a smoke run, on Hamilton with
+RevBayes fd807d10 (1000 generations per clock): both clocks read the six
+`morph_K.nex` files with their ambiguity sets and sample `alpha_morph`
+(acceptance about 0.67, strict).  A generation takes 2.8 (strict) and 2.1 (UCLN)
+times as long as with the earlier script.
+
 ## Files
 
 | File | Role |
@@ -26,16 +48,16 @@ posterior (see **Starting tree** and **Production runs**).
 | `select-start-tree.R` | Picks the starting tree: the post-burn-in RevBayes sample closest, by quartet distance, to the quartet consensus of the pooled samples |
 | `draw-start-trees.R` | Draws the 16 production start trees: seeded draws without replacement from the same post-burn-in pool, draw k for chain k = 4 (rep - 1) + cell |
 | `prepare.R` | Converts `../penguins_morph.nex`, `../penguins_tips.csv`, `../penguins_constraints.csv` (empty) and a dated RevBayes tree (the sample chosen by `select-start-tree.R`) into `data/` and `revbayes/data/` |
-| `data/characters.csv`, `data/partitions.csv` | 55 taxa x 201 characters (0-based states, empty = unknown); number of states K per character |
+| `data/characters.csv`, `data/partitions.csv` | 55 taxa x 201 characters (a 0-based state, a set such as `{01}`, or empty = unknown); number of states K per character |
 | `data/start-tree.nwk`, `data/start-tree-log.txt` | Starting time tree with the origin as root edge; every age `prepare.R` changed |
 | `data/start-tree-selection.txt`, `data/quartet-consensus.nwk` | Record of the starting-tree choice (chain, iteration, distances) and the quartet consensus it was measured against |
 | `data/start-trees/` | The 16 production start trees: `start-tree-<kk>.nex` (RevBayes samples), `start-tree-<kk>.nwk` and `-log.txt` (after `prepare.R`), `draws.csv` (chain, iteration and ages of each draw) |
 | `data/start-tree-round1.nwk` | The earlier starting tree (from the round-1 MCC tree); `check-mkv.R`'s RevBayes oracle was computed on it |
-| `common.R` | Model, priors, moves, data loading, and the two namespace rebindings (partitioned Mkv likelihood with one correction per missing-data pattern; per-sample recording and exact resume) |
-| `check-mkv.R` | Fixed-tree check of the partitioned Mkv likelihood against RevBayes `coding = "variable"` on `data/start-tree-round1.nwk`, and its cost (#65) |
+| `common.R` | Model, priors, moves, data loading, and the two namespace rebindings (character log-likelihood raised to a power; per-sample recording and exact resume) |
+| `check-mkv.R` | Fixed-tree check of the character likelihood on `data/start-tree-round1.nwk`: without Gamma rates and sets against RevBayes `coding = "variable"` (#65); with them, C++ against R, the large-alpha limit and the power; character 81 is refused (#47) |
 | `run-chain.R` | One chain of one cell, in checkpointed segments |
 | `run-array.sh` | Slurm array for the production chains (16 tasks = 4 cells x 4 replicates).  One log per chain, `$W/out/run-<cell>[_mkv<variant>][_t<power>]-<rep>.txt` (#77) |
-| `smoke.sh`, `check-smoke.R` | Smoke run on the `test` partition and its checks (timing, acceptance, exact resume, `charLL` against `PartitionedMk()` on the recorded states) |
+| `smoke.sh`, `check-smoke.R` | Smoke run on the `test` partition and its checks (timing, acceptance, exact resume, `charLL` against `CetMk()` on the recorded states, alpha sampled) |
 | `check-resume-moves.R` | Move counts of a resumed segment (`AlignMoves()`; #144), through the real hook on a five-tip tree, for this pipeline and the trilobite one: exact resume across a burn-in drop, with one chain and coupled chains; a move switched on at resume runs.  A resumed segment runs the schedule of its own environment, so `CET_FNPR` and `CET_TREE_MOVES` must be the same at every resubmission unless a change is meant; `progress.txt` records a change |
 | `bayes-factors.R` | Cross-model evaluation of recorded states (`eval`) and bridge-sampling Bayes factors (`combine`) |
 | `check-labels.R` | Checks of chain labels (plain decimal notation, unparseable labels stop), of the Mkv-variant filter of `combine`'s stepping-stone (#75), and of `combine` on incomplete ladders and edges (#88), of the expected chain set (launch record, #101; #103 review), and of `combine` refusing a `cross.csv` that failed `eval`'s checks (#104), and of the replicate spread of each cell's log Z (#68); `smoke-results/check-labels.txt` |
@@ -59,10 +81,14 @@ posterior (see **Starting tree** and **Production runs**).
   by the number of states K of its `CHARSET statesK` (from the
   outgroup-inclusive matrix, as in the source analysis).  `?` and `-` are
   unknown.  The 32 polymorphic or ambiguous cells (`{01}` 23, `{12}` 8,
-  `{45}` 1; in 21 characters) are set to unknown, because `MkLikelihood()`
-  takes one state or `NA` per cell.  Character 81 (state 1 everywhere bar two
-  `{01}`) is then constant and is dropped, as RevBayes's `coding = "variable"`
-  also drops it in the total-evidence baseline.  Result: 201 characters,
+  `{45}` 1; in 21 characters) are kept as sets, and the likelihood sums over
+  the listed states.  A set of all K states carries no information, so the 18
+  `{01}` cells of two-state characters equal `?`; the other 14 cells change the
+  likelihood.  Character 81 (K = 2) is dropped: its scored cells are 20 x `1`
+  and 2 x `{01}`, so no taxon is known to differ, and under Mkv it cannot be a
+  variable character.  `MkCharacters(coding = "variable")` refuses it, and
+  RevBayes's `coding = "variable"` drops it in the total-evidence baseline.
+  30 of the 32 cells remain.  Result: 201 characters,
   K = 2 (129), 3 (50), 4 (13), 5 (4), 6 (4), 7 (1).  The RevBayes comparator
   reads the same recoded matrix (`revbayes/data/morph_K.nex`).
 - **Tip ages.** `TempoTree(ranges = )` holds each fossil's [min, max] interval
@@ -77,10 +103,13 @@ posterior (see **Starting tree** and **Production runs**).
 
 `DCETModel(beta, gamma, rho = 1, condition = "extant", start = "origin")` at
 the default grid (K = 26 bins, z in [-5, 5], central scheme), alpha = 1,
-delta = 0, removal 0, equilibrium start-bin prior.  Characters: Mk per
-K-partition with the Mkv correction per missing-data pattern (as RevBayes
-`coding = "variable"`; see **Mkv correction** below), no among-character rate
-variation.  Time in Myr.
+delta = 0, removal 0, equilibrium start-bin prior.  Characters
+(`MkCharacters()`, as in the Hymenoptera pipeline): Mk per K-partition with the
+Mkv correction per missing-data pattern (`coding = "variable"`, as RevBayes; see
+**Mkv correction** below), and discrete Gamma(4) rates among characters
+(category means) with one shape, alpha, for all partitions.  Time in Myr.  (The
+tempo model's own alpha, fixed at 1 above, is another parameter; the `alpha`
+column of the samples is the Gamma shape.)
 
 | Parameter | CET prior | RevBayes morphology-only comparator | Total-evidence baseline (source analysis) |
 |---|---|---|---|
@@ -91,7 +120,7 @@ variation.  Time in Myr.
 | rate (morphological clock) | LogNormal(-5.5, 2), truncated | clock_morph: LogNormal(-5.5, 2) | clock_morph: LogNormal(-5.5, 2) |
 | origin | U(0, 160) Ma (`agePriors$origin`, `originAge` move) | U(0, 160) | U(0, 160) |
 | rho; conditioning | 1; a sampled extant descendant of the stem | 1; `condition = "survival"` (same event) | same |
-| among-character rates | none | none | Gamma(4), shape ~ U(0, 10) |
+| among-character rates | Gamma(4), alpha ~ Exp(1) (`charPriors`) | Gamma(4), alpha_morph ~ Exp(1) | Gamma(4), shape ~ U(0, 10) |
 
 Notes.
 
@@ -112,9 +141,12 @@ Notes.
   its step for s to 12.8 and proposed s = 86.8; the self-rate theta e^x then
   overflows at x = 5 s, and the `eigen()` failure in `TempoEquilibrium()`
   stops `TempoMCMC()` with an error instead of rejecting the proposal.
-- Starting values (`CetStart()`): near the round-1 total-evidence posterior
-  means (lambda 0.2, mu 0.15, psi 0.05, rate 0.017; theta 0.05, s 0.2),
-  multiplied by exp(N(0, 0.2^2)) per replicate > 1.
+- `CET_NRATECAT` sets the number of rate categories (default 4; 1 = equal rates,
+  a diagnostic variant without alpha).
+- Starting values (`CetStart()`): the round-1 total-evidence posterior means
+  (lambda 0.2, mu 0.15, psi 0.05, rate 0.017; theta 0.05, s 0.2) and alpha's
+  prior mean 1, each multiplied by exp(N(0, 1)) in every chain, replicate 1
+  included.
 
 ### Mkv correction (#65)
 
@@ -128,23 +160,36 @@ treated as a gap: one correction per distinct missing-data pattern,
 
 where P_m is the probability that every tip observed in pattern m is in state
 0 (the same for every state under symmetric Mk with a uniform root), from
-pruning one constant column with the other tips unknown.  The 201 characters
-fall into 132 patterns within the six K-partitions.  `ConstantPatternLogLik()`
-prunes all 132 columns at once: in a constant column every partial
-likelihood has the form (L0, L1, ..., L1), so two numbers per node and pattern
-suffice.  The correction sits inside the term raised to the character power.
+pruning one constant column with the other tips unknown.  Under Gamma rates,
+P_m and each character's likelihood are averaged over the rate categories first.
+`MkCharacters(coding = "variable")` computes this (`CET_MKV=pattern`, the
+default); `CET_MKV=none` is `coding = "all"`.  The correction sits inside the
+term raised to the character power.
+
+`check-mkv.R` (`smoke-results/char-model-check.csv`): with equal rates and the
+ambiguous cells unknown, the lnL is that of the table below (RevBayes within
+6.5e-5); with Gamma rates and sets, C++ and R agree to 1.1e-12, and
+alpha = 1e6 gives the equal-rates lnL to 6e-4.  The new model has not been
+compared with RevBayes on this matrix; the package's Gamma rates, sets and Mkv
+correction have, on others (`data-raw/gamma-acrv-results/`).
+
+**The rest of this section describes the code before #47**, when `common.R`
+scored the characters itself (`PartitionedMk()`, equal rates, ambiguous cells
+unknown; 132 missing-data patterns), with the correction computed by
+`ConstantPatternLogLik()`.
 
 Until #65 the pipeline used one constant column per partition with **every**
 tip observed.  That under-corrects: on the start tree with a strict clock it
 moved the fixed-tree clock MLE from 0.0181 (per pattern) to 0.0211, against
-0.0222 with no correction (verifier, #65).  `.cet$mkv = "allTips"` keeps
-that variant for comparison.
+0.0222 with no correction (verifier, #65).  That variant (`CET_MKV=allTips`)
+can no longer be run.  Its labels are still parsed, but `combine` refuses the
+chains themselves, as every chain from before #47.
 
-`check-mkv.R` checks the likelihood on the round-1 start tree
+`check-mkv.R` checked the likelihood on the round-1 start tree
 (`data/start-tree-round1.nwk`, the start tree when the oracle was computed) at three
 strict-clock rates (`smoke-results/mkv-check.csv`, both engines):
 
-| Rate | Per pattern (this pipeline) | RevBayes `coding = "variable"` | Difference | All tips observed (before #65) | Correction, per pattern | Correction, all tips |
+| Rate | Per pattern | RevBayes `coding = "variable"` | Difference | All tips observed (before #65) | Correction, per pattern | Correction, all tips |
 |---|---|---|---|---|---|---|
 | 0.005 | -1778.517905 | -1778.51784 | -6.5e-05 | -1861.343283 | 185.59 | 102.77 |
 | 0.017 | -1656.300536 | -1656.30055 | 1.4e-05 | -1693.677249 | 47.18 | 9.80 |
@@ -178,8 +223,7 @@ two files are from the code of that time (dc47aed), whose samples had 22
 compared columns; code from 1140f14 on writes 23 (`logOriginPrior`, #74), as in
 `check-smoke-48e6bf7.txt`.  They were not rerun (#77, PR43d-8).  The
 cost projection below therefore takes the pre-#65 pilot rate of 0.19 s per
-iteration times the mean ratio 1.603, i.e. 0.305 s per iteration.  A C++
-implementation in the package (#47) would remove most of the extra cost.
+iteration times the mean ratio 1.603, i.e. 0.305 s per iteration.
 
 ## Sampled ancestor at the root (#175)
 
@@ -308,7 +352,8 @@ sampled ancestor, #175) turned *W. manneringi* from a root sampled ancestor into
 tip 0.01 Myr below the root in 8 draws (k = 1, 2, 3, 4, 8, 9, 10, 14).  In
 k = 6 it raised one node by 0.0046 Myr; the other 7 draws were unchanged.
 
-Ages are in Ma.  The start logPost is after `CetStart()` (below).
+Ages are in Ma.  The start logPost is after `CetStart()` (below), as the
+stage-1 chains recorded it, under the character model before #47.
 
 | k | cell | rep | chain | iteration | origin | root | crown | SAs (RevBayes) | `prepare.R` change | start logPost |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -337,7 +382,9 @@ holds every file; their md5s are recorded in each chain's checkpoint.
 - Each chain jitters the RevBayes-derived starting parameters by
   exp(N(0, 1)), including replicate 1, with seed 9000 + k.  It redraws while the
   start logPost is not finite.
-- All 16 chains were finite at the first draw (logPost -2845 to -1990).
+- All 16 chains were finite at the first draw (logPost -2845 to -1990).  Under
+  the current character model the 16 starts are also finite at the first draw
+  (logPost -2556 to -1944).
 - `run-chain.R` records the start-tree file, its md5 and the start parameters
   in the checkpoint.  A resume stops if the file or its tip order differs.
 - `bayes-factors.R eval` loads each chain's own start tree, checks its md5, and
@@ -370,7 +417,7 @@ sample, and once before its loop).  At each sample the hook reads the chain
 state from the caller's frame and records the Newick tree, the state (tree,
 parameters, paths, bins) and the character log-likelihood; it also captures
 everything the sampling phase carries between iterations (`st`, the step
-sizes `step`, `jointStep`, `ageStep`, the move counts, the RNG state).  On
+sizes `step`, `jointStep`, `ageStep`, `alphaStep`, the move counts, the RNG state).  On
 the first call of a later segment it injects the captured state.  A chain
 therefore runs as segments of `CET_SEG` iterations with a checkpoint after
 each, and continues **exactly**: in the smoke run, cell (1, 1) in two
@@ -382,24 +429,18 @@ names, the pre-loop `.TreeStats()` call), so it must be rechecked
 (`smoke.sh` task 5) after any engine change; the engine issue below asks for
 this as API.
 Exact continuation also needs the same EvoTempo build for every segment.
-From #110 (PR #119), builds that provide `.MkSiteLogLik()` compute the Mkv
-correction in C++ (`PatternLogLik()`), which differs from the R
-`ConstantPatternLogLik()` of older builds by round-off (about 1e-13 in the log
-likelihood); the checkpoint does not record the build, so a chain resumed across
-that change continues a valid chain, but not bitwise.
-Builds that also provide `.MkSet()` score the partitions and the constant
-patterns in one C++ call (`MkSetFor()`); its values are bitwise those of
-`.MkSiteLogLik()`, so a chain may be resumed across that change exactly.
-With `EVOTEMPO_MK_CACHE_CHECK=1`, `PartitionedMk()` hands the C++ check the
-matrices of the call, so a handle built for other data is an error, and also
-runs the route of one call per matrix and stops unless the two values are
-identical, which covers the handle's index maps; `check-mkset.R` shows both
-checks firing.
+`run-chain.R` logs a resume under another build but does not refuse it.  It does
+refuse another character model: a chain from before #47 (equal rates, ambiguous
+cells unknown) cannot be resumed or evaluated with this code; use a checkout of
+its commit.
+With `EVOTEMPO_MK_CACHE_CHECK=1` the package checks its cached likelihood
+itself.  `check-mkset.R`, which tested the one-call route of `PartitionedMk()`,
+was retired with that function.
 
 Outputs of `combine` carry the Mkv variant as a suffix, none for the default:
 `bayes-factors.csv`, `model-probabilities.csv`, `closure.txt`, `chains-used.csv`,
 `bf-steps.csv`, `small-squares.csv` and `logz-replicates.csv` for `pattern`; `bayes-factors_mkvallTips.csv`
-and so on for `CET_MKV=allTips`.  A run deletes only its own variant's outputs
+and so on for `CET_MKV=allTips` (chains from before #47).  A run deletes only its own variant's outputs
 before it starts, so a run for another variant neither overwrites nor deletes
 them (#92).
 
@@ -445,7 +486,7 @@ a variant-`allTips` result: delete it, or rerun the pattern combine.
 
 Chain labels and sample columns (#74).  A chain's directory is
 `<cell>[_mkv<variant>][_t<power>]_run<rep>`: the Mkv variant appears only when
-it is not the default (`CET_MKV=allTips` or `none`), and the power only when
+it is not the default (`CET_MKV=none`; `allTips` in chains from before #47), and the power only when
 it is not 1.  The checkpoint records the variant, power, beta and gamma, and
 `run-chain.R` stops rather than resume a checkpoint of another target.
 `bayes-factors.R eval` takes the variant from the chain's label (and checks it
@@ -552,10 +593,11 @@ integrate over all labelled time trees on these tips).  The bridge does
 generalise:
 
 - All four cells share one state space x = (time tree with fossil ages and
-  sampled ancestors, tempo paths and bins, lambda, mu, psi, theta, s, rate)
-  and one prior on it, and for cells A, B
+  sampled ancestors, tempo paths and bins, lambda, mu, psi, theta, s, rate,
+  alpha) and one prior on it, and for cells A, B
   log q_B(x) - log q_A(x) = [log p(T, paths | Theta, beta_B) - log p(T, paths | Theta, beta_A)]
-  + [log Mkv(D | T, paths, rate, gamma_B) - log Mkv(D | T, paths, rate, gamma_A)],
+  + [log Mkv(D | T, paths, rate, alpha, gamma_B) -
+  log Mkv(D | T, paths, rate, alpha, gamma_A)],
   computable at every recorded state (`eval`; the chain's own value, with the
   origin age prior that `TempoMCMC()` has added to logPost since #56, is
   checked against its logPost: maximum residuals 4.6e-12 to 9.3e-8 over the 20 smoke states of each cell, `smoke-results/bf-eval.txt`, against a constant 5.075 = log 160 before #67).
@@ -1196,7 +1238,7 @@ What this does not check: node ages against an exact oracle.
 **What each program estimates.**
 - Both programs anneal only the character likelihood:
   - CET's character-power chains (`CET_POWER`, `ml-ladder.sh`) raise
-    `PartitionedMk()` to the power t;
+    the character likelihood (`CetMk()`) to the power t;
   - RevBayes's `powerPosterior()` raises only the clamped `phy_morph` nodes.
 - The FBD tree (with its tip-age intervals), the clock and the FBD parameters
   stay at their prior.  Each program therefore estimates
@@ -1322,18 +1364,19 @@ Results: pending (this PR is updated when the chains finish).
 Workarounds live in `common.R`; the issues describe the engine support that
 would replace them.
 
-- Character model: per-character number of states, Mkv correction, ambiguous
-  states, among-character rate variation: #47.
 - `TempoMCMC()` output and control: per-sample trees and states, character
-  log-likelihood column, character power, checkpoint/resume, bounded step
-  adaptation, errors other than `infeasibleProposal` in proposals, topology
-  mixing, joint or transformed priors: #48.
+  power, checkpoint/resume, bounded step adaptation, errors other than
+  `infeasibleProposal` in proposals, topology mixing, joint or transformed
+  priors: #48.
 - DNA (stages 2-3): #49.
 
 ## Deviations from the source analysis
 
-- 32 ambiguous cells as unknown; character 81 dropped (201 characters).
-- No among-character rate variation (source: Gamma(4)).
+- Character 81 dropped (201 characters): it cannot be variable under Mkv.  The
+  32 ambiguous cells keep their listed states, as in the source
+  (`useAmbiguities="true"` in its XML).
+- Gamma(4) rates among characters with alpha ~ Exp(1) (source: shape ~ U(0, 10)),
+  as the Hymenoptera pipeline.
 - Independent priors on lambda, mu, psi instead of the (d, turnover, sampling
   proportion) prior; s and the clocks keep the source priors (s bounded at 3).
 - No DNA (stage 1 by design).

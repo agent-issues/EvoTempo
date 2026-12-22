@@ -208,8 +208,13 @@ LoadRb <- function(dir) {
                        originAge = p$origin_time, rootAge = p$root_age, crownAgeLog = p$crown_age,
                        nSAlog = p$num_samp_anc, charLL = p$Likelihood, iteration = p$Iteration)
   if ("ucld_sd" %in% names(p)) params$ucldSd <- p$ucld_sd
+  if ("alpha_morph" %in% names(p)) params$alpha <- p$alpha_morph
   list(params = params, nwk = tr$fbd_tree[keep], n = nrow(lg), lastIteration = max(lg$Iteration))
 }
+# Every CET chain, cells and rungs, of this run's character model and data (#47)
+cetChains <- list.files(cetRoot, "^b[0-9.]+g[0-9.]+_run[0-9]+$", full.names = TRUE)
+StopOnProblems("stage1-results.R", CharModelProblems(cetChains))
+writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 analyses <- list()
 cellDirs <- list()
 for (cell in c("b0g0", "b0g1", "b1g0", "b1g1")) {
@@ -220,6 +225,8 @@ for (cell in c("b0g0", "b0g1", "b1g0", "b1g1")) {
 }
 for (clock in c("strict", "ucln")) {
   dirs <- sort(Sys.glob(file.path(rbRoot, paste0(clock, "_run*"))))
+  rbLogs <- file.path(dirs, "output", sprintf("penguins_morph_%s.log", basename(dirs)))
+  StopOnProblems("stage1-results.R", RbModelProblems(stats::setNames(rbLogs, basename(dirs))))
   if (length(dirs)) analyses[[paste0("revbayes_", clock)]] <- stats::setNames(lapply(dirs, LoadRb), basename(dirs))
 }
 # Ladder rungs: convergence and ASDSF only (R107-1)
@@ -278,6 +285,8 @@ Scalars <- function(ch, a) {
     out$treeLength <- f$treeLengthTips
     if (!is.null(p$ucldSd)) out$ucldSd <- p$ucldSd
   }
+  # Shape of the Gamma rates among characters; absent from chains before #47
+  if (!is.null(p$alpha)) out$alpha <- p$alpha
   out$diversification <- out$lambda - out$mu
   out$turnover <- out$mu / out$lambda
   out$samplingProportion <- out$psi / (out$mu + out$psi)
@@ -303,7 +312,7 @@ print(checks, row.names = FALSE)
 utils::write.csv(checks, file.path(outDir, "consistency-checks.csv"), row.names = FALSE)
 
 # ---- Convergence ------------------------------------------------------------------
-convParams <- c("lambda", "mu", "psi", "theta", "s", "rate", "originAge", "crownAge", "rootAge",
+convParams <- c("lambda", "mu", "psi", "theta", "s", "rate", "alpha", "originAge", "crownAge", "rootAge",
                 "nSA", "charLL", "treeLength", "ucldSd", "meanX", "rootBin")
 ChainMatrix <- function(a, p) {
   xs <- lapply(allSets[[a]], function(ch) ch$scalars[[p]])
@@ -380,7 +389,8 @@ utils::write.csv(chains, file.path(outDir, "chains.csv"), row.names = FALSE)
 
 # ---- Pooled posterior summaries -----------------------------------------------------
 sumParams <- c("crownAge", "rootAge", "originAge", "nSA", "lambda", "mu", "psi", "diversification",
-               "turnover", "samplingProportion", "rate", "theta", "s", "ucldSd", "charLL", "treeLength")
+               "turnover", "samplingProportion", "rate", "alpha", "theta", "s", "ucldSd", "charLL",
+               "treeLength")
 posterior <- do.call(rbind, lapply(names(analyses), function(a) {
   pool <- do.call(rbind, lapply(names(analyses[[a]]), function(k) cbind(chain = k, analyses[[a]][[k]]$scalars)))
   do.call(rbind, lapply(intersect(sumParams, names(pool)), function(p) {
@@ -448,7 +458,7 @@ print(comparison, digits = 4, row.names = FALSE)
 utils::write.csv(comparison, file.path(outDir, "comparison.csv"), row.names = FALSE)
 samples <- do.call(rbind, lapply(names(analyses), function(a) do.call(rbind, lapply(names(analyses[[a]]), function(k) {
   s <- analyses[[a]][[k]]$scalars
-  for (p in setdiff(c("theta", "s", "ucldSd"), names(s))) s[[p]] <- NA_real_
+  for (p in setdiff(c("theta", "s", "ucldSd", "alpha"), names(s))) s[[p]] <- NA_real_
   cbind(analysis = a, chain = k, draw = seq_len(nrow(s)), s[, c(sumParams)])
 }))))
 gz <- gzfile(file.path(outDir, "samples.csv.gz"), "w")

@@ -1,5 +1,5 @@
 #NEXUS
-[Penguin morphology for the CET comparator, Mkv partition K = 4: columns 1 4 28 31 32 35 53 56 57 85 114 139 165 of ../../../penguins_morph.nex; ambiguous cells as missing]
+[Penguin morphology for the CET comparator, Mkv partition K = 4: columns 1 4 28 31 32 35 53 56 57 85 114 139 165 of ../../../penguins_morph.nex; ambiguous cells as sets]
 BEGIN DATA;
   DIMENSIONS NTAX=55 NCHAR=13;
   FORMAT DATATYPE=STANDARD MISSING=? GAP=- SYMBOLS="0123";
@@ -7,7 +7,7 @@ BEGIN DATA;
   Aptenodytes_forsteri          0200000002301
   Aptenodytes_patagonicus       0100000112301
   Pygoscelis_antarctica         1210001003301
-  Pygoscelis_papua              120000002230?
+  Pygoscelis_papua              120000002230{12}
   Pygoscelis_adeliae            1300002013301
   Megadyptes_antipodes          1120002112302
   Eudyptes_chrysocome           1100001223302
@@ -16,10 +16,10 @@ BEGIN DATA;
   Eudyptes_moseleyi             110000122330?
   Eudyptes_pachyrhynchus        1100002223302
   Eudyptes_robustus             110000222330?
-  Eudyptes_schlegeli            111000122330?
-  Eudyptes_sclateri             110000222330?
+  Eudyptes_schlegeli            111000122330{12}
+  Eudyptes_sclateri             110000222330{12}
   Eudyptula_minor               1130002121303
-  Madrynornis_mirandus          ???????????0?
+  Madrynornis_mirandus          ?????????{12}?0{12}
   Spheniscus_demersus           2003211221303
   Spheniscus_magellanicus       2002131?21303
   Spheniscus_humboldti          2002303?21303

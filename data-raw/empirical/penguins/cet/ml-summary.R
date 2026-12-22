@@ -14,7 +14,7 @@
 #   cells (edges b0g0 -> b0g1 and b1g0 -> b1g1).
 #
 # What each side estimates.  Both anneal only the character likelihood: CET
-# raises PartitionedMk() to the power t (common.R), RevBayes's powerPosterior()
+# raises the character likelihood (CetMk(), common.R) to the power t, RevBayes's powerPosterior()
 # only the clamped phy_morph nodes.  The tree (FBD with tip-age intervals),
 # clock and FBD parameters stay at their prior, so each estimates
 #   log p(characters | tip-age intervals, model) = log E_prior[ L(characters) ],
@@ -46,7 +46,10 @@
 # of each CET chain's samples (bayes-factors.R); RevBayes drops 25% of each
 # stone itself (runOneStone(burninFraction = 0.25)).
 #
-# Outputs: ml-stones.csv (per program, cell or clock, replicate and power: mean,
+# Refuses CET chains, RevBayes output or bridges of another character model or
+# character data than this checkout's (#47; ml-helpers.R).
+#
+# Outputs: char-model.txt; ml-stones.csv (per program, cell or clock, replicate and power: mean,
 # sd and ESS of the character log-likelihood), ml-estimates.csv, root-sa.csv,
 # prior-check.csv, anchor.txt, common-footing.csv.
 args <- commandArgs(trailingOnly = TRUE)
@@ -144,6 +147,24 @@ if (length(problems)) {
   if (partial) warning(msg, call. = FALSE) else stop(msg, call. = FALSE)
 }
 cet <- cet[cet$exists, ]
+# One character model and data set, this run's, for every CET chain, the bridges
+# and the RevBayes output: its power-0 and power-1 stones and the comparator's
+# posterior (#47; review of #183)
+RbLog <- function(root, run, suffix) {
+  file.path(root, run, "output", paste0("penguins_morph_", run, suffix))
+}
+stoneLogs <- unlist(lapply(list.files(rbmlRoot, "_run[0-9]+$"), function(run) {
+  f <- RbLog(rbmlRoot, run, sprintf("_stone_%d.log", c(1L, cats)))
+  # A run with neither log is reported by the first
+  f <- if (any(file.exists(f))) f[file.exists(f)] else f[1]
+  stats::setNames(f, rep(paste("stones", run), length(f)))
+}))
+postLogs <- unlist(lapply(list.files(rbRoot, "^(strict|ucln)_run[0-9]+$"), function(run) {
+  stats::setNames(RbLog(rbRoot, run, ".log"), paste("posterior", run))
+}))
+StopOnProblems("ml-summary.R", c(CharModelProblems(unique(cet$dir)), RbModelProblems(c(stoneLogs, postLogs)),
+                                 if (file.exists(bfFile)) BridgeModelProblems(bfFile)))
+writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 # Which model the ladder chains sampled: without a sampled ancestor at the root
 # (builds before #170) or the full model (#175)
 # (every CET chain read here, ladder or not; #175 review, M1).  The combine

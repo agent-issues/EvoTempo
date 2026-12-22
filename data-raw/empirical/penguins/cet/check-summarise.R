@@ -32,6 +32,7 @@ for (k in 1:4) {
                               logPost = log(theta) + 0.81 + stats::rnorm(n, sd = 0.01)),
                    file.path(d, "seg0001_samples.csv"), row.names = FALSE)
   writeLines(rep(tree, n), file.path(d, "seg0001_trees.nwk"))
+  saveRDS(c(list(segment = 1L), CharRecord()), file.path(d, "checkpoint.rds"))
 }
 res <- suppressWarnings(system2(rscript, c(file.path(cetDir, "summarise.R"), root),
                                 stdout = TRUE, stderr = TRUE))
@@ -49,6 +50,30 @@ Check(conv$essBulk[conv$parameter == "theta"] > 100 && conv$essTail[conv$paramet
       "bulk and tail ESS of independent draws are of the order of the draws")
 Check(any(grepl("min bulk ESS .*min tail ESS .*max R-hat", readLines(file.path(root, "summary", "headline.txt")))),
       "headline.txt reports bulk ESS, tail ESS and R-hat")
+# Chains or comparator output of another character model are refused (review of #183, F4)
+Summarise <- function(...) {
+  suppressWarnings(system2(rscript, c(file.path(cetDir, "summarise.R"), root, ...), stdout = TRUE, stderr = TRUE))
+}
+Refuses <- function(res, pattern) !is.null(attr(res, "status")) && any(grepl(pattern, res))
+ckp <- file.path(root, "b0g0_run2", "checkpoint.rds")
+saveRDS(list(segment = 1L), ckp)
+Check(Refuses(Summarise(), "b0g0_run2: character model 'Mk, ambiguous cells unknown"),
+      "a chain from before #47 beside new ones is refused and named")
+unlink(ckp)
+Check(Refuses(Summarise(), "b0g0_run2: no checkpoint"), "a chain without a checkpoint is refused and named")
+for (k in 1:4) {
+  saveRDS(c(list(segment = 1L), CharRecord(CharModelTag(1L))), file.path(root, sprintf("b0g0_run%d", k), "checkpoint.rds"))
+}
+Check(Refuses(Summarise(), "4 of 4 chain.*|b0g0_run1, .*equal rates"), "a root of equal-rates chains only is refused")
+for (k in 1:4) {
+  saveRDS(c(list(segment = 1L), CharRecord()), file.path(root, sprintf("b0g0_run%d", k), "checkpoint.rds"))
+}
+rb <- file.path(root, "rb")
+dir.create(file.path(rb, "strict_run1", "output"), recursive = TRUE)
+writeLines(c("Iteration\tLikelihood\tlambda", "0\t-1700\t0.2"),
+           file.path(rb, "strict_run1", "output", "penguins_morph_strict_run1.log"))
+Check(Refuses(Summarise(rb), "penguins_morph_strict_run1.log: no alpha_morph column"),
+      "RevBayes output without alpha_morph is refused and named")
 unlink(root, recursive = TRUE)
 if (length(fail)) stop("check-summarise.R FAILED: ", paste(fail, collapse = "; "))
 cat("check-summarise.R: all checks passed\n")

@@ -5,8 +5,8 @@
 # Reports seconds per iteration per cell, acceptance rates, and whether the
 # resumed chain (two segments) equals the uninterrupted one (one segment).
 # Stops with an error if the character log-likelihood that a chain used
-# (charLL) differs by more than 1e-8 from PartitionedMk() on the recorded
-# state, at any sample of the five chains: a chain that scored its characters
+# (charLL) differs by more than 1e-8 from CetMk() on the recorded
+# state (at its alpha), at any sample of the five chains: a chain that scored its characters
 # in another way, such as by a cache that bypasses the rebound MkLikelihood(),
 # would have another target (#70).
 # CET_MKV must be the one the smoke ran with: a non-default variant is part
@@ -53,22 +53,35 @@ ta <- readLines(file.path(W, "smoke", b11, "seg0002_trees.nwk"))
 tb <- utils::tail(readLines(file.path(W, "smoke-identity", b11, "seg0001_trees.nwk")), 10)
 cat(sprintf("Resume check: max |difference| over %d samples x %d columns = %g; trees identical: %s\n",
             nrow(a), length(cols), diff, identical(ta, tb)))
+if (!(diff == 0) || !identical(ta, tb)) stop("The resumed chain differs from the uninterrupted one")
+# alpha (#47) is sampled: a column that varies, and a move that was accepted
+if (.cet$nRateCat > 1L) {
+  alphaOk <- vapply(labels, function(l) {
+    d <- file.path(W, "smoke", paste0(l, "_run1"))
+    x <- unlist(lapply(SegFiles(d), function(f) read.csv(f)$alpha))
+    m <- acc[acc$cell == cells[match(l, labels)] & acc$move == "alpha", ]
+    cat(sprintf("alpha, %s: %d samples in [%.3f, %.3f]; acceptance %s\n", l, length(x), min(x),
+                max(x), paste(format(m$rate, digits = 3), collapse = ", ")))
+    length(unique(x)) > 1L && nrow(m) > 0L && any(m$rate > 0)
+  }, NA)
+  if (!all(alphaOk)) stop("alpha is not sampled in ", paste(labels[!alphaOk], collapse = ", "))
+}
 
-# charLL against PartitionedMk() on the recorded states, as bayes-factors.R eval
+# charLL against CetMk() on the recorded states, as bayes-factors.R eval
 CharLLError <- function(dir) {
   ckpFile <- file.path(dir, "checkpoint.rds")
   ckp <- readRDS(ckpFile)
-  stopifnot(identical(ckp$mkv, mkv))
+  stopifnot(identical(ckp$mkv, mkv), !length(CharRecordDiff(ckp)))
   grid <- EvalGrid(ckp, ckpFile)
   dat <- LoadPenguins(ckp$startTree)
   smp <- do.call(rbind, lapply(SegFiles(dir), read.csv))
   states <- unlist(lapply(SegFiles(dir, "states.rds"), readRDS), recursive = FALSE)
   stopifnot(length(states) > 0, length(states) == nrow(smp))
   own <- vapply(states, function(st) {
-    stopifnot(identical(st$tree$tipLabel, rownames(dat$characters)))
+    stopifnot(identical(st$tree$tipLabel, dat$characters$tipLabel))
     x <- TempoGrid(grid$nBin, c(-grid$zMax, grid$zMax), st$par$s, ckp$location)$x
     len <- get(".CharacterLengths", .ns)(st$tree, x, st$paths, st$par$rate, ckp$gamma)
-    PartitionedMk(st$tree, dat$characters, len, power = 1, mkv = mkv)
+    CetMk(st$tree, dat$characters, len, alpha = st$par$alpha, power = 1)
   }, 0)
   data.frame(chain = file.path(basename(dirname(dir)), basename(dir)), states = length(own),
              maxError = max(abs(own - smp$charLL)))
@@ -77,10 +90,10 @@ charLL <- do.call(rbind, lapply(
   c(file.path(W, "smoke", paste0(labels, "_run1")), file.path(W, "smoke-identity", b11)),
   CharLLError
 ))
-cat("charLL against PartitionedMk() on the recorded states:\n")
+cat("charLL against CetMk() on the recorded states:\n")
 print(charLL, row.names = FALSE, digits = 3)
 bad <- !(charLL$maxError <= 1e-8)
 if (any(bad)) {
-  stop("charLL is not PartitionedMk() of the recorded states in ",
+  stop("charLL is not CetMk() of the recorded states in ",
        paste(charLL$chain[bad], collapse = ", "))
 }

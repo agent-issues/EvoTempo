@@ -21,6 +21,10 @@
 # per call).
 suppressMessages(library("EvoTempo"))
 source("data-raw/empirical/penguins/cet/common.R")
+if (!exists("PartitionedMk")) {
+  stop("This benchmark times PartitionedMk(), which #47 removed from the penguin pipeline: ",
+       "run it from a checkout of 0f11135 or earlier")
+}
 args <- suppressWarnings(as.numeric(commandArgs(trailingOnly = TRUE)[1:4]))
 beta <- if (!is.na(args[[1]])) args[[1]] else 1
 gamma <- if (!is.na(args[[2]])) args[[2]] else 1

@@ -10,11 +10,11 @@
 # have no counterpart (the tree-only evidence would integrate over every
 # labelled time tree), but the bridge does: all four cells share one state
 # space x = (time tree, tip ages, tempo paths and bins, lambda, mu, psi, theta,
-# s, rate) and one prior on it, so for cells A and B
+# s, rate, alpha) and one prior on it, so for cells A and B
 #   log q_B(x) - log q_A(x) = [log p(T, paths | Theta, beta_B)
 #                               - log p(T, paths | Theta, beta_A)]
-#                            + [log Mkv(D | T, paths, rate, gamma_B)
-#                               - log Mkv(D | T, paths, rate, gamma_A)],
+#                            + [log Mkv(D | T, paths, rate, alpha, gamma_B)
+#                               - log Mkv(D | T, paths, rate, alpha, gamma_A)],
 # both terms computable at any recorded state, and two-sample bridge sampling
 # (Meng & Wong 1996; BridgeTwo() as rung 7) on draws from both posteriors
 # estimates log Z_B / Z_A, the Bayes factor for all the data (characters, tip
@@ -101,6 +101,11 @@
 # cross.csv evaluated under another cap, naming the mismatch (#105 delta
 # review, C1-C4); ladder chains, which have no cross.csv, are fingerprinted
 # before and after combine reads them.
+# The character model (#47: ambiguity sets, Gamma rates among characters) and
+# the md5 of the character files are recorded in each checkpoint, not in the
+# label: eval and combine refuse a chain whose record is not this run's, or that
+# has no checkpoint.  eval copies the record to cross.csv (evalCharModel), and
+# combine writes it to char-model.txt for ml-summary.R.
 # eval: no earlier cross.csv survives any stop of this run, including one
 # before the package loads or the tolerances are read (#105 review, R105-1)
 local({
@@ -146,12 +151,14 @@ LogAugAt <- function(state, beta, gamma) {
     infeasibleProposal = function(e) -Inf
   )
 }
+# Unpowered character log-likelihood (Mkv correction and Gamma mixture at the
+# state's alpha), as charLL in seg*_samples.csv
 CharLLAt <- function(state, gamma, characters) {
   model <- CetModel(0, gamma)
   x <- TempoGrid(model$nBin, model$zRange, state$par$s, model$location)$x
-  PartitionedMk(state$tree, characters,
-                get(".CharacterLengths", .ns)(state$tree, x, state$paths, state$par$rate, gamma),
-                power = 1)
+  CetMk(state$tree, characters,
+        get(".CharacterLengths", .ns)(state$tree, x, state$paths, state$par$rate, gamma),
+        alpha = state$par$alpha, power = 1)
 }
 
 if (args[[1]] == "eval") {
@@ -175,6 +182,12 @@ if (args[[1]] == "eval") {
   }
   if (ckp$mkv != me$mkv) {
     stop(sprintf("%s records mkv %s, but its label says %s", ckpFile, ckp$mkv, me$mkv))
+  }
+  charRecord <- CharRecord()
+  charDiff <- CharRecordDiff(ckp, charRecord)
+  if (length(charDiff)) {
+    stop(sprintf("%s is of another character model or data: %s; this eval has '%s' (CET_NRATECAT; #47)",
+                 ckpFile, paste(charDiff, collapse = "; "), charRecord$charModel))
   }
   for (f in c("beta", "gamma", "power")) {
     if (!is.null(ckp[[f]]) && !isTRUE(all.equal(ckp[[f]], me[[f]]))) {
@@ -222,7 +235,7 @@ if (args[[1]] == "eval") {
   s <- LoadSamples(dir)
   states <- LoadStates(dir)
   stopifnot(length(states) == nrow(s$samples))
-  sameTips <- vapply(states, function(st) identical(st$tree$tipLabel, rownames(dat$characters)), TRUE)
+  sameTips <- vapply(states, function(st) identical(st$tree$tipLabel, dat$characters$tipLabel), TRUE)
   if (!all(sameTips)) {
     stop(sprintf("%s: %d of %d states have a tip order other than the character rows of %s",
                  basename(dir), sum(!sameTips), length(states), startTree))
@@ -233,7 +246,7 @@ if (args[[1]] == "eval") {
     st <- states[[i]]
     aug <- vapply(betas, function(b) LogAugAt(st, b, me$gamma), 0)
     chr <- vapply(gammas, function(g) CharLLAt(st, g, dat$characters), 0)
-    lp <- sum(vapply(names(priors), function(p) priors[[p]](st$par[[p]]), 0))
+    lp <- CetLogPrior(st$par, priors)  # alpha included
     # The chain's logPost includes the origin age prior (TempoMCMC() adds the
     # prior of a free start age since #56; CetMoves() sets originAge = 1).  It
     # is the same for every model point, so it cancels in the Bayes factors
@@ -269,6 +282,7 @@ if (args[[1]] == "eval") {
   out <- as.data.frame(out)
   out$evalSamples <- fp$samples
   out$evalSegMd5 <- fp$md5
+  out$evalCharModel <- paste(FormatCharRecord(charRecord), collapse = "; ")
   out$evalTol <- tol
   out$evalTolChar <- tolChar
   out$evalNBin <- grid$nBin
@@ -348,7 +362,7 @@ stopifnot("combine: <run root> does not exist" = dir.exists(root))
 Out <- function(name, ext = ".csv") file.path(root, paste0(name, MkvSuffix(), ext))
 outputs <- c(Out("bayes-factors"), Out("model-probabilities"), Out("closure", ".txt"),
              Out("chains-used"), Out("bf-steps"), Out("small-squares"), Out("logz-replicates"),
-             Out("cet-model", ".txt"))
+             Out("cet-model", ".txt"), Out("char-model", ".txt"))
 unlink(outputs)
 # Every cell with character-power chains of this variant needs a complete
 # ladder, t = 0 to t = 1.  The t = 1 rung is the cell's ordinary chains: without
@@ -415,6 +429,10 @@ ch <- chAll[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut &
               file.exists(file.path(chAll$dir, "cross.csv")), ]
 cross <- lapply(ch$dir, function(d) utils::read.csv(file.path(d, "cross.csv"), check.names = FALSE))
 names(cross) <- ch$label
+# One character model and data set, this run's, for every chain used, ladder
+# stones included (#47; review of #183)
+StopOnProblems("combine: no Bayes factor is reported", CharModelProblems(
+  unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut])))
 # One model for every chain bridged (#175): chains of builds before #170 sample
 # the FBD model without a sampled ancestor at the root, later builds the full
 # model, and a bridge between the two is biased by up to about 0.16 nats.
@@ -443,6 +461,7 @@ if (length(problems)) {
 if (!is.na(cetRestricted)) {
   writeLines(if (cetRestricted) "restricted" else "full", Out("cet-model", ".txt"))
 }
+writeLines(FormatCharRecord(CharRecord()), Out("char-model", ".txt"))
 used <- ChainsUsed(chAll, leftOut, cross)
 used$role[used$power != 1 & CellKey(used) %in% CellKey(skipped)] <- "ladder skipped (incomplete)"
 utils::write.csv(used, Out("chains-used"), row.names = FALSE)

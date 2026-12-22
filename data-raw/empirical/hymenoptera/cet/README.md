@@ -464,7 +464,10 @@ MkPrime exports only `ConvergenceDiagnostics()`, which takes an
 `MkPrime:::.Rhat()` (matrix of draws x chains) and `MkPrime:::.EssMatrix()`
 on the CET samples, or build an `MkPosterior`.  Summary trees: ConsTree
 (Quartet consensus has a 100-tip limit, so a majority-rule or another
-ConsTree method at 113 tips).
+ConsTree method at 113 tips).  Summaries leave out `logPost` (`pilot-summary.R` too):
+it includes the augmented tempo-path density, which scales with the number of
+path jumps, so it is not comparable across samples and is not a fit
+statistic; use `charLL` (#172).
 
 ## Smoke run and cost projection (historical, pre-#116)
 

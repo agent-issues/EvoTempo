@@ -14,7 +14,9 @@
 # autocorrelation, and their iid Kish ESS), clades.csv (frequency of each
 # clade with frequency >= 0.05, sd over chains), sampled-ancestors.csv and
 # headline.txt (root, ingroup and origin ages in Ma, worst R-hat and ESS,
-# ASDSF over clades >= 0.1).  No summary tree is made: ConsTree is not
+# ASDSF over clades >= 0.1).  logPost is not summarised: it includes the
+# augmented tempo-path density, which scales with the number of path jumps and
+# is not comparable across samples (#172); the fit statistic is charLL.  No summary tree is made: ConsTree is not
 # installed on Hamilton and its Quartet() takes at most 100 tips (107 here).
 suppressMessages(library(EvoTempo))
 source("data-raw/empirical/trilobites/cet/common.R")
@@ -114,7 +116,7 @@ for (l in unique(sub("_run[0-9]+$", "", basename(dirs)))) {
     smp <- do.call(rbind, lapply(f, utils::read.csv))
     tr <- unlist(lapply(sort(Sys.glob(file.path(dd, "seg*_trees.nwk"))), readLines))
     keep <- Keep(nrow(smp))
-    cols <- intersect(c("lambda", "mu", "psi", "theta", "s", "rate", "alpha", "logPost", "charLL",
+    cols <- intersect(c("lambda", "mu", "psi", "theta", "s", "rate", "alpha", "charLL",
                         "rootBin", "meanX", "nAncestor", "treeLength", "clock"), names(smp))
     logW <- vapply(which(keep), function(i) {
       JointPriorLogWeight(as.list(smp[i, c("lambda", "mu", "psi")]), priors)

@@ -14,8 +14,10 @@ pilot <- args[[1]]
 outDir <- if (length(args) > 1) args[[2]] else pilot
 dirs <- sort(list.dirs(pilot, recursive = FALSE))
 dirs <- dirs[grepl("_run[0-9]+$", basename(dirs))]
-quantities <- c("lambda", "mu", "psi", "theta", "s", "rate", "alpha", "logPost", "charLL", "meanX",
+quantities <- c("lambda", "mu", "psi", "theta", "s", "rate", "alpha", "charLL", "meanX",
                 "treeLength", "rootAge", "originAge", "nAncestor", "clock")
+# No logPost: it includes the augmented tempo-path density, which scales with
+# the number of path jumps and is not comparable across samples (#172).
 conv <- list()
 timing <- list()
 for (d in dirs) {

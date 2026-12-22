@@ -71,7 +71,7 @@ if (.cet$nRateCat > 1L) {
 CharLLError <- function(dir) {
   ckpFile <- file.path(dir, "checkpoint.rds")
   ckp <- readRDS(ckpFile)
-  stopifnot(identical(ckp$mkv, mkv), identical(CharModelOf(ckp), CharModelTag()))
+  stopifnot(identical(ckp$mkv, mkv), !length(CharRecordDiff(ckp)))
   grid <- EvalGrid(ckp, ckpFile)
   dat <- LoadPenguins(ckp$startTree)
   smp <- do.call(rbind, lapply(SegFiles(dir), read.csv))

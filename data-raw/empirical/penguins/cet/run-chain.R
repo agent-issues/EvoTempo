@@ -152,6 +152,8 @@ if (!nzchar(startTree)) {
   }
 }
 startTreeMd5 <- unname(tools::md5sum(startTree))
+# Of the files as loaded here; every checkpoint, ladder stones included, keeps it
+charRecord <- CharRecord()
 dat <- LoadPenguins(startTree)
 model <- CetModel(beta, gamma)
 priors <- CetPriors()
@@ -195,11 +197,12 @@ if (file.exists(ckpFile)) {
                  ckpFile, ckpMkv, format(ckp$power), format(ckp$beta), format(ckp$gamma),
                  mkv, format(power), format(beta), format(gamma)))
   }
-  # The character model (#47): ambiguity sets and Gamma rates; checkpoints
+  # The character model and data files (#47; review of #183, F1); checkpoints
   # written before record none
-  if (!identical(CharModelOf(ckp), CharModelTag())) {
-    stop(sprintf("%s holds a chain with character model '%s'; this run has '%s': start a new chain",
-                 ckpFile, CharModelOf(ckp), CharModelTag()))
+  charDiff <- CharRecordDiff(ckp, charRecord)
+  if (length(charDiff)) {
+    stop(sprintf("%s holds a chain of another character model or data: %s; this run has '%s': start a new chain",
+                 ckpFile, paste(charDiff, collapse = "; "), charRecord$charModel))
   }
   if (!is.null(ckp$startTree) &&
       (!identical(ckp$startTree, startTree) || !identical(ckp$startTreeMd5, startTreeMd5))) {
@@ -293,7 +296,8 @@ if (file.exists(ckpFile)) {
            format(Sys.time()), label, rep, beta, gamma, power, mkv, format(seed, digits = 12),
            model$nBin, nIter, burnin, thin, seg,
            paste(names(moves), moves, sep = "=", collapse = " "))
-  Progress("%s character model: %s", format(Sys.time()), CharModelTag())
+  Progress("%s character model: %s", format(Sys.time()),
+           paste(FormatCharRecord(charRecord), collapse = "; "))
   Progress("%s EvoTempo %s (%s, md5 %s): sampled ancestor at the root %s (#175)", format(Sys.time()),
            build$version, build$sha, build$md5, if (rootSA) "allowed" else "not allowed (build before #170)")
   Progress("%s start tree %s (md5 %s); start parameters (CetStart(%d), %d draw(s), start logPost %.2f): %s",
@@ -353,7 +357,8 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
   }
   ckp <- list(segment = k, captured = .cet$captured, label = label, beta = beta, gamma = gamma,
               power = power, mkv = mkv, nRateCat = .cet$nRateCat,
-              charModel = CharModelTag(), rep = rep, thin = thin, seg = seg,
+              charModel = charRecord$charModel, charactersMd5 = charRecord$charactersMd5,
+              partitionsMd5 = charRecord$partitionsMd5, rep = rep, thin = thin, seg = seg,
               nBin = model$nBin, zMax = if (is.null(ckp)) max(model$zRange) else ckp[["zMax"]], seed = if (is.null(ckp)) seed else ckp$seed,
               cell = if (is.null(ckp)) cell else ckp$cell,
               location = model$location, scheme = model$scheme,

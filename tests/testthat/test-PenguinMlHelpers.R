@@ -141,3 +141,91 @@ test_that("RootSAAllowed() reports the installed build and passes on other error
   local_mocked_bindings(.NoRootAncestor = function(tt) stop("something else"), .package = "EvoTempo")
   expect_error(env$RootSAAllowed(), "something else")
 })
+
+# A data folder with the two character files, and chains with given checkpoints
+CharFixture <- function(env) {
+  root <- withr::local_tempdir(.local_envir = parent.frame())
+  writeLines(c("taxon,c1", "a,0", "b,{01}"), file.path(root, "characters.csv"))
+  writeLines(c("character,nState", "1,3"), file.path(root, "partitions.csv"))
+  now <- env$CharRecord(env$CharModelTag(4L), root)
+  Chain <- function(name, ckp, samples = TRUE) {
+    d <- file.path(root, name)
+    dir.create(d)
+    if (samples) writeLines("logPost", file.path(d, "seg0001_samples.csv"))
+    if (!is.null(ckp)) saveRDS(ckp, file.path(d, "checkpoint.rds"))
+    d
+  }
+  list(root = root, now = now, Chain = Chain)
+}
+
+test_that("CharModelOf() and CharRecordDiff() tell models and data files apart (#47)", {
+  env <- LoadMlHelpers()
+  fx <- CharFixture(env)
+  now <- fx$now
+  expect_match(env$CharModelOf(list(segment = 1L)), "before #47")
+  expect_identical(env$CharModelOf(now), env$CharModelTag(4L))
+  expect_match(env$CharModelTag(4L), "Gamma(4) rates", fixed = TRUE)
+  expect_match(env$CharModelTag(1L), "equal rates")
+  expect_length(env$CharRecordDiff(now, now), 0)
+  # A checkpoint with the model but no md5 is refused too
+  expect_match(env$CharRecordDiff(now["charModel"], now), "no md5 of (characters|partitions).csv")
+  expect_length(env$CharRecordDiff(list(), now), 3)
+  # One cell changed
+  writeLines(c("taxon,c1", "a,1", "b,{01}"), file.path(fx$root, "characters.csv"))
+  after <- env$CharRecord(env$CharModelTag(4L), fx$root)
+  expect_match(env$CharRecordDiff(now, after), "^characters.csv md5:")
+  expect_error(env$DataMd5("absent.csv", fx$root), "no file")
+})
+
+test_that("CharModelProblems() refuses other models, other data and missing checkpoints (#47)", {
+  env <- LoadMlHelpers()
+  fx <- CharFixture(env)
+  now <- fx$now
+  good <- fx$Chain("new_run1", now)
+  old <- fx$Chain("old_run1", list(segment = 1L))
+  equal <- fx$Chain("equal_run1", modifyList(now, list(charModel = env$CharModelTag(1L))))
+  bare <- fx$Chain("bare_run1", NULL)
+  empty <- fx$Chain("empty_run1", NULL, samples = FALSE)
+  expect_null(env$CharModelProblems(character(), now))
+  # A chain without samples contributes nothing to a summary
+  expect_null(env$CharModelProblems(c(good, empty), now))
+  expect_match(env$CharModelProblems(c(good, bare), now), "bare_run1: no checkpoint", all = FALSE)
+  mix <- env$CharModelProblems(c(good, old), now)
+  expect_match(mix[[1]], "1 of 2")
+  expect_match(mix[[2]], "old_run1: character model 'Mk, ambiguous cells unknown")
+  # Not only a mix: a root of one other model is refused and named
+  expect_match(env$CharModelProblems(old, now), "old_run1: .*before #47", all = FALSE)
+  expect_match(env$CharModelProblems(equal, now), "equal_run1: character model .*equal rates", all = FALSE)
+  expect_error(env$StopOnProblems("x.R", mix), "x.R: 1 of 2")
+  expect_null(env$StopOnProblems("x.R", NULL))
+})
+
+test_that("RbModelProblems() refuses RevBayes output from before #47", {
+  env <- LoadMlHelpers()
+  fx <- CharFixture(env)
+  Log <- function(name, header) {
+    f <- file.path(fx$root, name)
+    writeLines(paste(header, collapse = "\t"), f)
+    f
+  }
+  new <- Log("new.log", c("Iteration", "alpha_morph", "lambda"))
+  old <- Log("old.log", c("Iteration", "lambda"))
+  expect_null(env$RbModelProblems(NULL, fx$now))
+  expect_null(env$RbModelProblems(c(a = new), fx$now))
+  expect_match(env$RbModelProblems(c(a = new, b = old), fx$now), "b: no alpha_morph", all = FALSE)
+  expect_match(env$RbModelProblems(c(d = file.path(fx$root, "none.log")), fx$now), "d: no log", all = FALSE)
+  equal <- env$CharRecord(env$CharModelTag(1L), fx$root)
+  expect_match(env$RbModelProblems(c(a = new), equal), "equal-rates")
+})
+
+test_that("BridgeModelProblems() requires the record combine wrote (#47)", {
+  env <- LoadMlHelpers()
+  fx <- CharFixture(env)
+  bf <- file.path(fx$root, "bayes-factors_mkvnone.csv")
+  record <- file.path(fx$root, "char-model_mkvnone.txt")
+  expect_match(env$BridgeModelProblems(bf, fx$now), "has no char-model_mkvnone.txt")
+  writeLines(env$FormatCharRecord(fx$now), record)
+  expect_null(env$BridgeModelProblems(bf, fx$now))
+  writeLines(env$FormatCharRecord(env$CharRecord(env$CharModelTag(1L), fx$root)), record)
+  expect_match(env$BridgeModelProblems(bf, fx$now), "another character model")
+})

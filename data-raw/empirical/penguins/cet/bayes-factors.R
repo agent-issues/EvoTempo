@@ -101,9 +101,11 @@
 # cross.csv evaluated under another cap, naming the mismatch (#105 delta
 # review, C1-C4); ladder chains, which have no cross.csv, are fingerprinted
 # before and after combine reads them.
-# The character model (#47: ambiguity sets, Gamma rates among characters) is
-# recorded in each checkpoint, not in the label: eval refuses a chain of another
-# model than common.R's, and combine refuses a mix.
+# The character model (#47: ambiguity sets, Gamma rates among characters) and
+# the md5 of the character files are recorded in each checkpoint, not in the
+# label: eval and combine refuse a chain whose record is not this run's, or that
+# has no checkpoint.  eval copies the record to cross.csv (evalCharModel), and
+# combine writes it to char-model.txt for ml-summary.R.
 # eval: no earlier cross.csv survives any stop of this run, including one
 # before the package loads or the tolerances are read (#105 review, R105-1)
 local({
@@ -181,9 +183,11 @@ if (args[[1]] == "eval") {
   if (ckp$mkv != me$mkv) {
     stop(sprintf("%s records mkv %s, but its label says %s", ckpFile, ckp$mkv, me$mkv))
   }
-  if (!identical(CharModelOf(ckp), CharModelTag())) {
-    stop(sprintf("%s records character model '%s'; this eval has '%s' (CET_NRATECAT; #47)", ckpFile,
-                 CharModelOf(ckp), CharModelTag()))
+  charRecord <- CharRecord()
+  charDiff <- CharRecordDiff(ckp, charRecord)
+  if (length(charDiff)) {
+    stop(sprintf("%s is of another character model or data: %s; this eval has '%s' (CET_NRATECAT; #47)",
+                 ckpFile, paste(charDiff, collapse = "; "), charRecord$charModel))
   }
   for (f in c("beta", "gamma", "power")) {
     if (!is.null(ckp[[f]]) && !isTRUE(all.equal(ckp[[f]], me[[f]]))) {
@@ -278,6 +282,7 @@ if (args[[1]] == "eval") {
   out <- as.data.frame(out)
   out$evalSamples <- fp$samples
   out$evalSegMd5 <- fp$md5
+  out$evalCharModel <- paste(FormatCharRecord(charRecord), collapse = "; ")
   out$evalTol <- tol
   out$evalTolChar <- tolChar
   out$evalNBin <- grid$nBin
@@ -357,7 +362,7 @@ stopifnot("combine: <run root> does not exist" = dir.exists(root))
 Out <- function(name, ext = ".csv") file.path(root, paste0(name, MkvSuffix(), ext))
 outputs <- c(Out("bayes-factors"), Out("model-probabilities"), Out("closure", ".txt"),
              Out("chains-used"), Out("bf-steps"), Out("small-squares"), Out("logz-replicates"),
-             Out("cet-model", ".txt"))
+             Out("cet-model", ".txt"), Out("char-model", ".txt"))
 unlink(outputs)
 # Every cell with character-power chains of this variant needs a complete
 # ladder, t = 0 to t = 1.  The t = 1 rung is the cell's ordinary chains: without
@@ -424,6 +429,10 @@ ch <- chAll[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut &
               file.exists(file.path(chAll$dir, "cross.csv")), ]
 cross <- lapply(ch$dir, function(d) utils::read.csv(file.path(d, "cross.csv"), check.names = FALSE))
 names(cross) <- ch$label
+# One character model and data set, this run's, for every chain used, ladder
+# stones included (#47; review of #183)
+StopOnProblems("combine: no Bayes factor is reported", CharModelProblems(
+  unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut])))
 # One model for every chain bridged (#175): chains of builds before #170 sample
 # the FBD model without a sampled ancestor at the root, later builds the full
 # model, and a bridge between the two is biased by up to about 0.16 nats.
@@ -434,11 +443,6 @@ names(cross) <- ch$label
 # alone would miss them (#177 review, D3)
 cetRestricted <- CetRestricted(unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut]),
                                Sys.getenv("CET_BF_MODEL"))
-# One character model for every chain used (#47)
-charModelProblem <- CharModelProblems(unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut]))
-if (length(charModelProblem)) {
-  stop("combine: ", charModelProblem, "; no Bayes factor is reported.", call. = FALSE)
-}
 # Refuse a cross.csv whose chain has changed since eval read it, or that does
 # not record what eval read (#103 review, R103-2), or that did not pass eval's
 # checks at the stricter of combine's and eval's tolerances, or predates them
@@ -457,6 +461,7 @@ if (length(problems)) {
 if (!is.na(cetRestricted)) {
   writeLines(if (cetRestricted) "restricted" else "full", Out("cet-model", ".txt"))
 }
+writeLines(FormatCharRecord(CharRecord()), Out("char-model", ".txt"))
 used <- ChainsUsed(chAll, leftOut, cross)
 used$role[used$power != 1 & CellKey(used) %in% CellKey(skipped)] <- "ladder skipped (incomplete)"
 utils::write.csv(used, Out("chains-used"), row.names = FALSE)

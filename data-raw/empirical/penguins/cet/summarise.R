@@ -12,6 +12,8 @@
 # ASDSF over clades >= 0.1).  Convergence is MkPrime's internal
 # MkPrime:::.Rhat, .EssBulk and .EssTail (as stage1-results.R; #94) on
 # matrices of iterations x chains, chains of unequal length tail-equalised.
+# Refuses chains or RevBayes output of another character model or character data
+# than this checkout's, and records the model in char-model.txt (#47).
 # The fit statistic is charLL, the character log-likelihood: logPost is
 # dominated by the tempo-path density, so its diagnostics only repeat theta's
 # and the sample with the highest logPost is the one with the highest theta.
@@ -100,6 +102,16 @@ Keep <- function(n) seq_len(n) > floor(burn * n)
 out <- list()
 dirs <- list.dirs(cetRoot, recursive = FALSE)
 dirs <- dirs[grepl("_run[0-9]+$", basename(dirs))]
+# Chains and comparator output of this run's character model and data only (#47)
+rbLogs <- if (is.null(rbRoot)) character() else {
+  Sys.glob(file.path(rbRoot, "*_run*", "output", "penguins_morph_*_run*.log"))
+}
+rbLogs <- rbLogs[grepl("^penguins_morph_(ucln|strict)_run[0-9]+\\.log$", basename(rbLogs))]
+StopOnProblems("summarise.R", c(
+  CharModelProblems(dirs),
+  RbModelProblems(stats::setNames(rbLogs, basename(rbLogs)))
+))
+writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 for (l in unique(sub("_run[0-9]+$", "", basename(dirs)))) {
   chains <- lapply(dirs[sub("_run[0-9]+$", "", basename(dirs)) == l], function(dd) {
     f <- sort(Sys.glob(file.path(dd, "seg*_samples.csv")))

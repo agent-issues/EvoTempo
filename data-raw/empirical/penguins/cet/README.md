@@ -21,13 +21,25 @@ posterior (see **Starting tree** and **Production runs**).
 
 **Character model (#47).**  The pipeline now scores the characters with
 `MkCharacters()`: Gamma(4) rate variation among characters, alpha ~ Exp(1), and
-ambiguous cells as sets of states.  Every result committed here so far (stage 1,
+ambiguous cells as sets of states.  Every committed result so far (stage 1,
 ladder rungs, common-footing marginal likelihoods, smoke and pilot outputs, and
 the RevBayes comparator beside them) used the earlier model: equal rates among
 characters, ambiguous cells unknown.  Chains of the two models have the same
-labels, so new runs need a new run root; `run-chain.R`, `bayes-factors.R`,
-`ml-summary.R` and `stage1-results.R` read the model from the checkpoints and
-stop on a mismatch or a mix.
+labels, so new runs need a new run root.  Each checkpoint, power-ladder stones
+included, records the character model and the md5 of `data/characters.csv` and
+`data/partitions.csv`.  A resume, `eval`, `combine`, `ml-summary.R`,
+`stage1-results.R` and `summarise.R` stop, naming the chains, unless every chain
+has a checkpoint with this checkout's record; `combine` writes the record to
+`char-model.txt`, which `ml-summary.R` requires beside `bayes-factors.csv`.
+To read results of the earlier model, use a checkout of 0f11135.
+
+**The RevBayes comparator must be rerun** with the current
+`revbayes/penguins_morph_fbd.Rev`; the summaries refuse its earlier output (no
+`alpha_morph` column).  The script has had only a smoke run, on Hamilton with
+RevBayes fd807d10 (1000 generations per clock): both clocks read the six
+`morph_K.nex` files with their ambiguity sets and sample `alpha_morph`
+(acceptance about 0.67, strict).  A generation takes 2.8 (strict) and 2.1 (UCLN)
+times as long as with the earlier script.
 
 ## Files
 
@@ -131,10 +143,10 @@ Notes.
   stops `TempoMCMC()` with an error instead of rejecting the proposal.
 - `CET_NRATECAT` sets the number of rate categories (default 4; 1 = equal rates,
   a diagnostic variant without alpha).
-- Starting values (`CetStart()`): alpha near its prior mean 1; the others near
-  the round-1 total-evidence posterior
-  means (lambda 0.2, mu 0.15, psi 0.05, rate 0.017; theta 0.05, s 0.2),
-  multiplied by exp(N(0, 0.2^2)) per replicate > 1.
+- Starting values (`CetStart()`): the round-1 total-evidence posterior means
+  (lambda 0.2, mu 0.15, psi 0.05, rate 0.017; theta 0.05, s 0.2) and alpha's
+  prior mean 1, each multiplied by exp(N(0, 1)) in every chain, replicate 1
+  included.
 
 ### Mkv correction (#65)
 
@@ -170,7 +182,8 @@ Until #65 the pipeline used one constant column per partition with **every**
 tip observed.  That under-corrects: on the start tree with a strict clock it
 moved the fixed-tree clock MLE from 0.0181 (per pattern) to 0.0211, against
 0.0222 with no correction (verifier, #65).  That variant (`CET_MKV=allTips`)
-can no longer be run; the labels of its old chains are still read.
+can no longer be run.  Its labels are still parsed, but `combine` refuses the
+chains themselves, as every chain from before #47.
 
 `check-mkv.R` checked the likelihood on the round-1 start tree
 (`data/start-tree-round1.nwk`, the start tree when the oracle was computed) at three
@@ -339,7 +352,8 @@ sampled ancestor, #175) turned *W. manneringi* from a root sampled ancestor into
 tip 0.01 Myr below the root in 8 draws (k = 1, 2, 3, 4, 8, 9, 10, 14).  In
 k = 6 it raised one node by 0.0046 Myr; the other 7 draws were unchanged.
 
-Ages are in Ma.  The start logPost is after `CetStart()` (below).
+Ages are in Ma.  The start logPost is after `CetStart()` (below), as the
+stage-1 chains recorded it, under the character model before #47.
 
 | k | cell | rep | chain | iteration | origin | root | crown | SAs (RevBayes) | `prepare.R` change | start logPost |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -368,7 +382,9 @@ holds every file; their md5s are recorded in each chain's checkpoint.
 - Each chain jitters the RevBayes-derived starting parameters by
   exp(N(0, 1)), including replicate 1, with seed 9000 + k.  It redraws while the
   start logPost is not finite.
-- All 16 chains were finite at the first draw (logPost -2845 to -1990).
+- All 16 chains were finite at the first draw (logPost -2845 to -1990).  Under
+  the current character model the 16 starts are also finite at the first draw
+  (logPost -2556 to -1944).
 - `run-chain.R` records the start-tree file, its md5 and the start parameters
   in the checkpoint.  A resume stops if the file or its tip order differs.
 - `bayes-factors.R eval` loads each chain's own start tree, checks its md5, and

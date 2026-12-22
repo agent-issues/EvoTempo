@@ -76,13 +76,6 @@ CetCharacters <- function(cells, partitions, mkv = .cet$mkv, nRateCat = .cet$nRa
   stopifnot(!is.null(rownames(cells)), ncol(cells) == nrow(partitions))
   MkCharacters(cells, nState = partitions$nState, coding = MkvCoding(mkv), nRateCat = nRateCat)
 }
-# The character model of this run, recorded in the chain's checkpoint: chains of
-# two models have the same label, so a resume, eval, combine and the summaries
-# compare this tag (CharModelOf(), CharModelProblems() in ml-helpers.R)
-CharModelTag <- function(nRateCat = .cet$nRateCat) {
-  paste0("Mk, ambiguity sets, ",
-         if (nRateCat > 1L) sprintf("Gamma(%d) rates, alpha ~ Exp(1)", nRateCat) else "equal rates")
-}
 # The rebound MkLikelihood(): power x the package's character log-likelihood
 # (Mkv correction and Gamma mixture included).  Input other than MkCharacters()
 # goes to the package's function unchanged.
@@ -496,6 +489,7 @@ SegmentFingerprint <- function(dir) {
 # numbers (review of #91, A2; R103-2; #105 review, R105-3/5/7/8).  Returns one
 # line per bad chain, starting with its label.
 CrossProblems <- function(ch, cross, tol = NULL, tolChar = tol) {
+  charNow <- paste(FormatCharRecord(CharRecord()), collapse = "; ")
   unlist(lapply(seq_along(cross), function(i) {
     x <- cross[[i]]
     lab <- names(cross)[i]
@@ -510,6 +504,11 @@ CrossProblems <- function(ch, cross, tol = NULL, tolChar = tol) {
     if (!identical(suppressWarnings(as.integer(x$evalMaxSeg[1])), capNow)) {
       return(sprintf("%s: segment cap mismatch: eval read with cap %s, combine runs with cap %d (0 = none); set the same CET_MAX_SEG / CET_MAX_SEG_RUNG or rerun eval",
                      lab, format(x$evalMaxSeg[1]), capNow))
+    }
+    # The character model and data eval scored (review of #183, F3)
+    if (!identical(as.character(x$evalCharModel[1]), charNow)) {
+      return(sprintf("%s: cross.csv was not evaluated under this run's character model and data (%s); rerun eval",
+                     lab, if (is.null(x$evalCharModel)) "none recorded" else x$evalCharModel[1]))
     }
     fp <- SegmentFingerprint(ch$dir[ch$label == lab])
     if (x$evalSamples[1] != fp$samples || x$evalSegMd5[1] != fp$md5) {

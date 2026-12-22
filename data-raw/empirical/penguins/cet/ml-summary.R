@@ -46,7 +46,10 @@
 # of each CET chain's samples (bayes-factors.R); RevBayes drops 25% of each
 # stone itself (runOneStone(burninFraction = 0.25)).
 #
-# Outputs: ml-stones.csv (per program, cell or clock, replicate and power: mean,
+# Refuses CET chains, RevBayes output or bridges of another character model or
+# character data than this checkout's (#47; ml-helpers.R).
+#
+# Outputs: char-model.txt; ml-stones.csv (per program, cell or clock, replicate and power: mean,
 # sd and ESS of the character log-likelihood), ml-estimates.csv, root-sa.csv,
 # prior-check.csv, anchor.txt, common-footing.csv.
 args <- commandArgs(trailingOnly = TRUE)
@@ -144,16 +147,30 @@ if (length(problems)) {
   if (partial) warning(msg, call. = FALSE) else stop(msg, call. = FALSE)
 }
 cet <- cet[cet$exists, ]
+# One character model and data set, this run's, for every CET chain, the bridges
+# and the RevBayes output: its power-0 and power-1 stones and the comparator's
+# posterior (#47; review of #183)
+RbLog <- function(root, run, suffix) {
+  file.path(root, run, "output", paste0("penguins_morph_", run, suffix))
+}
+stoneLogs <- unlist(lapply(list.files(rbmlRoot, "_run[0-9]+$"), function(run) {
+  f <- RbLog(rbmlRoot, run, sprintf("_stone_%d.log", c(1L, cats)))
+  # A run with neither log is reported by the first
+  f <- if (any(file.exists(f))) f[file.exists(f)] else f[1]
+  stats::setNames(f, rep(paste("stones", run), length(f)))
+}))
+postLogs <- unlist(lapply(list.files(rbRoot, "^(strict|ucln)_run[0-9]+$"), function(run) {
+  stats::setNames(RbLog(rbRoot, run, ".log"), paste("posterior", run))
+}))
+StopOnProblems("ml-summary.R", c(CharModelProblems(unique(cet$dir)), RbModelProblems(c(stoneLogs, postLogs)),
+                                 if (file.exists(bfFile)) BridgeModelProblems(bfFile)))
+writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 # Which model the ladder chains sampled: without a sampled ancestor at the root
 # (builds before #170) or the full model (#175)
 # (every CET chain read here, ladder or not; #175 review, M1).  The combine
 # that wrote <bayes-factors.csv> recorded its chains' model (cet-model*.txt):
 # they must agree
 cetRestricted <- CetRestricted(unique(cet$dir), Sys.getenv("ML_CET_MODEL"))
-# One character model for every CET chain (#47).  RevBayes output records none:
-# the comparator has Gamma rates and ambiguity sets from the same change on
-charModelProblem <- CharModelProblems(unique(cet$dir))
-if (length(charModelProblem)) stop("ml-summary.R: ", charModelProblem, call. = FALSE)
 bfModelFile <- file.path(dirname(bfFile), sub("^bayes-factors", "cet-model", sub("\\.csv$", ".txt", basename(bfFile))))
 if (file.exists(bfFile) && !is.na(cetRestricted)) {
   if (!file.exists(bfModelFile)) {

@@ -41,5 +41,5 @@ Roxygen: list(markdown = TRUE)
 URL: https://github.com/ms609/EvoTempo
 BugReports: https://github.com/ms609/EvoTempo/issues
 Remotes:
-    agent-issues/MkPrime
+    agent-issues/MkPrime@aa601da5f38fc0b03073d68dd0d74b4371d049dd
 Config/roxygen2/version: 8.1.0

@@ -78,9 +78,6 @@
     if (!(tree[["stem"]] > 0)) {
       stop("`start = \"origin\"` needs a tree with a positive root edge")
     }
-    if (tree[["sampled"]][tree[["root"]] - tree[["nTip"]]]) {
-      stop("The samplers do not support a sampled ancestor at the root")
-    }
   }
   tree[["origin"]] <- if (origin) TRUE
   tree

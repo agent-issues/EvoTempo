@@ -287,7 +287,9 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #'
 #' The start age is fixed unless it has a prior in `agePriors`, and must then
 #' have a finite log prior density at the start.
-#' A sampled ancestor at the root is not supported, with either start.
+#' With `start = "origin"` the root may be a sampled ancestor, as in the
+#' fossilized birth-death model, and `saJump` moves a fossil child of the root
+#' to and from it; with `start = "root"` it may not.
 #' With `start = "root"`, `rootAge` scales the distance between the root and
 #' its older child by \eqn{e^{u}}, \eqn{u \sim U(-\epsilon/2, \epsilon/2)},
 #' rebuilds the frozen model at the new root age (its E grid and slices end
@@ -1179,12 +1181,12 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
   reject
 }
 
-# A sampled ancestor at the root has no branch above it to carry a path; with
-# a crown start TreeLikelihood() rejects it, and the samplers must too (#55).
-# .ForModel() already stops on it under an origin.
+# A sampled ancestor at the root needs the stem above it, from an origin, to
+# carry a path; with a crown start TreeLikelihood() rejects it, and the
+# samplers must too (#55, #112)
 .NoRootAncestor <- function(tree) {
-  if (tree[["sampled"]][tree[["root"]] - tree[["nTip"]]]) {
-    stop("The samplers do not support a sampled ancestor at the root")
+  if (!.Origin(tree) && tree[["sampled"]][tree[["root"]] - tree[["nTip"]]]) {
+    stop("A sampled ancestor at the root needs `start = \"origin\"`")
   }
   # Return:
   tree

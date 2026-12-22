@@ -117,7 +117,6 @@ was checked here before being relied on:
    both (package code of 126fbd2, the design of replicate 1; `window-check/window-verdict-root-sa.csv`,
    `window-check-root-sa.csv`, `window-log-root-sa.txt`), both own-target runs pass (max |z| 2.32 for
    survival, 2.15 for none; bar 3.5) and both negative controls clear the power bar (6.00 and 6.85).
-   The SBC of item 3 has the same history: its committed result is for the restricted model.
 
    **Decision rule for replicate 2** (written at 15:25 GMT on 11 November (commit 8c6959a), while Slurm 19430059
    was still PENDING and before any of its output existed; review of #91, F5):
@@ -135,18 +134,22 @@ was checked here before being relied on:
    survival, trees of 3-12 fossil samples (a data-only selection, which keeps ranks uniform), then
    `TempoMCMC()` with free parameters and origin from an independent prior draw (2000 burn-in +
    19 800 iterations thinned to 99 draws); rank uniformity for lambda, mu, psi, theta, s and the
-   origin age by chi-square over 10 bins, Holm-adjusted p >= 0.01 to pass.  **Result: PASS** (Slurm 19431496; 200
-   replicates, 0 failed; 48.7 allocated core-hours; `sbc-check/sbc-summary.csv`, `sbc-ranks.csv`,
-   `sbc-log.txt`).  Raw chi-square p: lambda 0.941, mu 0.994, psi 0.485, theta 0.350, s 0.177,
-   origin age 0.392 (Holm-adjusted 1 for all; bar 0.01).  Mean normalised ranks 0.494-0.509;
-   median ESS of the 99 thinned draws 94.3-98.0 per quantity.  Simulated trees had 5.4 samples on
-   average (3-12) and 1.83 sampled ancestors, so this checks the samplers and the free-parameter
+   origin age by chi-square over 10 bins, Holm-adjusted p >= 0.01 to pass.  **Result: PASS**, with
+   sampled ancestors at the root kept (#112; package code of 126fbd2, Slurm 19942788_14; 200
+   replicates, 0 failed; 38 allocated core-hours; `sbc-check/sbc-summary.csv`, `sbc-ranks.csv`,
+   `sbc-log.txt`).  Raw chi-square p: lambda 0.554, mu 0.817, psi 0.447, theta 0.826, s 0.941,
+   origin age 0.679 (Holm-adjusted 1 for all; bar 0.01).  Mean normalised ranks 0.479-0.512;
+   median ESS of the 99 thinned draws 92.2-97.6 per quantity.  The first run (Slurm 19431496, before
+   #112, with that state excluded from both the sampler and the simulator) also passed (smallest raw
+   p 0.177).  Simulated trees had 5.4 samples on
+   average (3-12) and 2.19 sampled ancestors, so this checks the samplers and the free-parameter
    moves at rho = 0, not behaviour on a 107-tip tree; 200 replicates over 10 bins detect only
    gross miscalibration.  Its parameters (lambda about 0.5, mu about 0.4) are also far from the
    trilobite regime (the comparator's lambda about 3-13 with turnover about 0.99), so it says
    nothing about mixing or calibration at high turnover (#91 delta review; #102).  A trial of 8 replicates x 990 iterations (Slurm 19431323) ran end to end.
 
-**Items 2 and 3 after the switch to `MkCharacters()`.**  They ran at 48e6bf7 and use no characters.
+**Items 2 and 3 after the switch to `MkCharacters()`.**  Their first runs (before #112) were at 48e6bf7
+and use no characters.
 `check-identity.sh` (Slurm 19473189, `smoke-results/identity.txt`) runs, under 48e6bf7 and under
 the build the chains now use (bf8ce1c), a free-parameter prior-only chain with every path, tree and
 origin move and the parameter, `joint` and `shift` moves, under survival and none, and a small

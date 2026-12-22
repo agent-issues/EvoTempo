@@ -402,6 +402,11 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #'   after burn-in, with their `rate`.
 #'
 #' Acceptance rates, move counts and the state are those of the cold level.
+#'
+#' `logPost` includes the density of the sampled tempo paths, which changes with
+#' their number of jumps, so it can rise by thousands without a better fit. Use
+#' it to check mixing, not to compare samples or models; the fit to the
+#' characters is their log-likelihood alone, which [MkLikelihood()] evaluates.
 #' @references
 #' Geyer CJ (1991). Markov chain Monte Carlo maximum likelihood. In Keramidas
 #' EM (ed.), Computing Science and Statistics: Proceedings of the 23rd

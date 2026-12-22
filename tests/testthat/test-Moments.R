@@ -281,3 +281,9 @@ test_that("TempoEquilibrium() raises infeasibleProposal on non-finite input (reg
   # Finite input is unaffected
   expect_equal(sum(TempoEquilibrium(Q, 0.05, 0.04)[["p"]]), 1, tolerance = 1e-10)
 })
+
+test_that("DiversityMoments() needs sorted, non-negative times", {
+  Q <- TempoGenerator(TempoGrid(5, c(-1, 1)), 0.1)
+  expect_error(DiversityMoments(c(2, 1), Q, 1, 0.5), "sorted")
+  expect_error(DiversityMoments(-1, Q, 1, 0.5), "non-negative")
+})

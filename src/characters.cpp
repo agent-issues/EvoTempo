@@ -725,9 +725,11 @@ double MkCharactersCpp(List tree, List partitions, NumericVector lengths,
         const MkPrime::JCModel model(K);
         site = SiteLikelihoods(model, el, tr.nTip, nCol, tip.begin(), r);
       }
+      // # nocov start
     } catch (const std::exception& e) {
-      stop("%s", e.what());  // # nocov
+      stop("%s", e.what());
     }
+    // # nocov end
     for (int c = 0; c < nData; ++c) {
       if (!(site[c] > 0.0)) return -std::numeric_limits<double>::infinity();
       total += std::log(site[c]);

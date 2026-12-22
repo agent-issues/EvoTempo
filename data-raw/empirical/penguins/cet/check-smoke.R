@@ -4,8 +4,18 @@
 #
 # Reports seconds per iteration per cell, acceptance rates, and whether the
 # resumed chain (two segments) equals the uninterrupted one (one segment).
+# Stops with an error if the character log-likelihood that a chain used
+# (charLL) differs by more than 1e-8 from PartitionedMk() on the recorded
+# state, at any sample of the five chains: a chain that scored its characters
+# in another way, such as by a cache that bypasses the rebound MkLikelihood(),
+# would have another target (#70).
 # CET_MKV must be the one the smoke ran with: a non-default variant is part
-# of the chain labels (run-chain.R).
+# of the chain labels (run-chain.R).  Run from the package root with the
+# EvoTempo build of the smoke.
+suppressMessages(library("EvoTempo"))
+source("data-raw/empirical/penguins/cet/common.R")
+# Every segment is checked, whatever cap bayes-factors.R was given
+Sys.unsetenv(c("CET_MAX_SEG", "CET_MAX_SEG_RUNG"))
 args <- commandArgs(trailingOnly = TRUE)
 W <- if (length(args)) args[[1]] else "/nobackup/pjjg18/evotempo-penguin-cet"
 mkv <- Sys.getenv("CET_MKV", "pattern")
@@ -43,3 +53,34 @@ ta <- readLines(file.path(W, "smoke", b11, "seg0002_trees.nwk"))
 tb <- utils::tail(readLines(file.path(W, "smoke-identity", b11, "seg0001_trees.nwk")), 10)
 cat(sprintf("Resume check: max |difference| over %d samples x %d columns = %g; trees identical: %s\n",
             nrow(a), length(cols), diff, identical(ta, tb)))
+
+# charLL against PartitionedMk() on the recorded states, as bayes-factors.R eval
+CharLLError <- function(dir) {
+  ckpFile <- file.path(dir, "checkpoint.rds")
+  ckp <- readRDS(ckpFile)
+  stopifnot(identical(ckp$mkv, mkv))
+  grid <- EvalGrid(ckp, ckpFile)
+  dat <- LoadPenguins(ckp$startTree)
+  smp <- do.call(rbind, lapply(SegFiles(dir), read.csv))
+  states <- unlist(lapply(SegFiles(dir, "states.rds"), readRDS), recursive = FALSE)
+  stopifnot(length(states) > 0, length(states) == nrow(smp))
+  own <- vapply(states, function(st) {
+    stopifnot(identical(st$tree$tipLabel, rownames(dat$characters)))
+    x <- TempoGrid(grid$nBin, c(-grid$zMax, grid$zMax), st$par$s, ckp$location)$x
+    len <- get(".CharacterLengths", .ns)(st$tree, x, st$paths, st$par$rate, ckp$gamma)
+    PartitionedMk(st$tree, dat$characters, len, power = 1, mkv = mkv)
+  }, 0)
+  data.frame(chain = file.path(basename(dirname(dir)), basename(dir)), states = length(own),
+             maxError = max(abs(own - smp$charLL)))
+}
+charLL <- do.call(rbind, lapply(
+  c(file.path(W, "smoke", paste0(labels, "_run1")), file.path(W, "smoke-identity", b11)),
+  CharLLError
+))
+cat("charLL against PartitionedMk() on the recorded states:\n")
+print(charLL, row.names = FALSE, digits = 3)
+bad <- !(charLL$maxError <= 1e-8)
+if (any(bad)) {
+  stop("charLL is not PartitionedMk() of the recorded states in ",
+       paste(charLL$chain[bad], collapse = ", "))
+}

@@ -60,6 +60,16 @@ test_that("MkCharacters() reads states, sets and unknowns", {
   expect_equal(.NCharacters(num), 2L)
   chr <- MkCharacters(matrix(c("0", "1", "?", "2", "1", "0", "1", "1", "0", "0"), 5))
   expect_equal(chr$partitions, mk$partitions)
+  # An NA cell is unknown, and a character may be unknown at every tip
+  chrNA <- MkCharacters(matrix(c("0", "1", NA, "2", "1", "0", "1", "1", "0", "0"), 5))
+  expect_equal(chrNA$partitions, mk$partitions)
+  empty <- MkCharacters(cbind(num[, 2], NA))
+  expect_equal(empty$nState, c(2L, 2L))
+  for (engine in c("cpp", "R")) {
+    expect_equal(MkLikelihood(mkTree, empty, mkLengths, engine = engine),
+                 MkLikelihood(mkTree, num[, 2, drop = FALSE], mkLengths, engine = engine),
+                 tolerance = 1e-12)
+  }
   # A full set is unknown; a partial set sums over its states
   full <- MkCharacters(matrix(c("0", "1", "{01}", "0", "1"), 5))
   gap <- MkCharacters(matrix(c("0", "1", "?", "0", "1"), 5))

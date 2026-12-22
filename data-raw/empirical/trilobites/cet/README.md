@@ -19,7 +19,7 @@ reproduced by the package (`check-mkv.R`).
 | File | Role |
 |---|---|
 | `prepare.R` | Converts `../trilobites_morph.nex` and `../trilobites_characters.csv` into `data/characters.csv` and `data/partitions.csv`, and draws one starting state per production chain from the RevBayes posterior (`data/start-tree-01.nwk` ... `16.nwk`, `data/start-values.csv`, `data/start-tree-log.txt`) |
-| `common.R` | Time origin and conditioning, priors, moves, data loading (characters as `MkCharacters()`), and the three namespace rebindings: a power on the character likelihood, per-sample recording and exact resume, ingroup constraint |
+| `common.R` | Time origin and conditioning, priors, moves, data loading (characters as `MkCharacters()`), and the five namespace rebindings: a power on the character likelihood, per-sample recording and exact resume, ingroup constraint, and the joint FBD prior in the log prior and the `shift` move |
 | `check-mkv.R`, `revbayes/check-oracle.Rev`, `revbayes/check-oracle.sh` | Fixed-tree checks against RevBayes: the character likelihood, with and without Gamma rates, against `dnPhyloCTMC(coding = "variable")`, and the conditioning and time origin against `dnFBDP(rho = 0, condition = "sampling")` |
 | `check-identity.R`, `check-identity.sh` | Whether the character-free path of `TempoMCMC()` (that of the window check and SBC-lite) gives identical chains under the build that ran those checks and the build the chains use |
 | `check-window.R`, `check-window.sh` | Forward-simulation check of the all-fossil set-up (rho = 0, origin start, survival, beta = 1) |
@@ -360,7 +360,10 @@ the EvoTempo build: `packageVersion()`, the commit SHA that the build step write
 prior; a stop names the fields that differ (`smoke-results/guards.txt`).  A reinstall, even of the
 same commit, changes the md5 (`check-guards.sh` case F), so resume a chain with the library it
 started with; `CET_ALLOW_REINSTALL=1` resumes under a reinstall of the same commit, comparing the
-version and `BUILD_SHA` only, and notes it in `progress.txt` (#114 delta review, N2).  The
+version and `BUILD_SHA` only, and notes it in `progress.txt` (#114 delta review, N2).  `common.R`
+stops under a build from before #141, whose `TempoEquilibrium()` does not classify non-finite rates
+as an infeasible proposal.  Resume or evaluate chains from such a build (the first #134 chains ran on
+4678b96) with the scripts of their own commit.  The
 checkpoint also records the start-draw index and the start tree (its md5, its path relative to `cet/`,
 and the full path); a run with any of them different, from a start tree with another md5, or whose
 tree has another tip order than the loaded characters, stops (#76; review of #91, F1).  The resume

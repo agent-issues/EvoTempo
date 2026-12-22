@@ -29,6 +29,7 @@ LinkingTo:
     MkPrime,
     Rcpp
 Suggests:
+    ape,
     ReacTran,
     testthat (>= 3.1.7),
     TreeTools,

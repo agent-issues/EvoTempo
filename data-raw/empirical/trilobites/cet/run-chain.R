@@ -126,6 +126,10 @@ Progress <- function(...) {
 # The build and the data: a resubmission must resume under the same EvoTempo
 # build, characters and alpha prior, or stop (review of #114, R114-3, R114-6)
 build <- BuildId()
+# Whether this build samples a sampled ancestor at the root (#170, #175;
+# RootSAAllowed() in the penguin ml-helpers.R, sourced by common.R).  Not part
+# of `target`: the build cannot change within a chain, so neither can this
+rootSA <- RootSAAllowed()
 target <- list(mkv = mkv, power = power, beta = beta, gamma = gamma, nBin = grid$nBin,
                zMax = grid$zMax, thin = thin, seg = seg, nRateCat = cetRateCats,
                alphaPrior = CetCharPriorTag(), alphaPriorCode = CetCharPriorCode(),
@@ -209,6 +213,8 @@ if (file.exists(ckpFile)) {
            format(Sys.time()), label, rep, beta, gamma, power, mkv, grid$nBin, grid$zMax,
            startTree, startIndex, nIter, burnin, thin, seg,
            paste(names(moves), moves, sep = "=", collapse = " "))
+  Progress("%s sampled ancestor at the root %s (#175)", format(Sys.time()),
+           if (rootSA) "allowed" else "not allowed (build before #170)")
 }
 nSeg <- nIter %/% seg
 first <- if (is.null(ckp)) 1L else ckp$segment + 1L
@@ -362,7 +368,7 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
   .cet$captured$blockAdapted <- isTRUE(.cet$blockAdapted)
   ckp <- c(list(segment = k, captured = .cet$captured, label = label, rep = rep,
                 startIndex = startIndex, startTree = startTree, startTreeRel = startTreeRel,
-                startTreeMd5 = startTreeMd5, segSecs = secs), target)
+                startTreeMd5 = startTreeMd5, segSecs = secs, rootSA = rootSA), target)
   tmp <- paste0(ckpFile, ".tmp")
   saveRDS(ckp, tmp)
   file.rename(tmp, ckpFile)

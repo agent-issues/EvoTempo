@@ -35,6 +35,10 @@
 # least `eps` older than their children; a sampled ancestor whose node cannot
 # lie in its interval becomes a fossil tip; the root edge runs to
 # `origin_age` (default: root age + 5 Myr).
+# A sampled ancestor at the root is kept (#175): EvoTempo samples it below an
+# origin from #170 on.  CET_PREPARE_NO_ROOT_SA=1 turns it into a fossil tip, as
+# for builds before #170, which refuse it; the committed start trees
+# (data/start-tree.nwk, data/start-trees/) were made that way (README).
 args <- commandArgs(trailingOnly = TRUE)
 here <- "data-raw/empirical/penguins"
 cet <- file.path(here, "cet")
@@ -142,6 +146,7 @@ if (length(args) >= 1L) {
     age[i] <- new
   }
   rootNode <- nTip + 1L
+  noRootSA <- nzchar(Sys.getenv("CET_PREPARE_NO_ROOT_SA"))
   # Internal nodes, children before parents (by number of edges from the root)
   gen <- integer(nAll)
   pre <- reorder(tr, "cladewise")$edge
@@ -158,7 +163,7 @@ if (length(args) >= 1L) {
       target <- max(age[v], need)
       if (length(saKid)) {
         i <- saKid
-        if (v == rootNode || need > hi[i]) {
+        if ((noRootSA && v == rootNode) || need > hi[i]) {
           sa[i] <- FALSE
           new <- Clamp(min(target, hi[i]) - eps, i)
           target <- max(target, new + eps)

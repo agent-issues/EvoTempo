@@ -22,13 +22,18 @@
 # of the tree density (-log n!, the 1 / width of tip-age intervals) do not
 # enter; the 2^|V| orientation factor varies with the number of sampled
 # ancestors, so it does not cancel, but both programs carry it identically
-# (R/MCMC.R; RevBayes lnProbTreeShape).  The programs' priors differ in one known
-# respect: EvoTempo does not allow a sampled ancestor at the root, RevBayes
-# does.  If the priors agree on every other tree, CET's prior is RevBayes's
-# conditioned on A = {no sampled ancestor at the root}, and
+# (R/MCMC.R; RevBayes lnProbTreeShape).  Chains run under EvoTempo builds
+# before #170 differ from RevBayes in one known respect: they do not allow a
+# sampled ancestor at the root, RevBayes does.  If the priors agree on every
+# other tree, such a CET prior is RevBayes's conditioned on A = {no sampled
+# ancestor at the root}, and
 #   log Z_CET = log Z_RB + log P_RB(A | characters) - log P_RB(A),
 # with P_RB(A) from the power-0 stones and P_RB(A | characters) from the
-# comparator's posterior.  The anchor checks this for CET (0, 0) against
+# comparator's posterior.  Chains from #170 on sample the full model, and the
+# correction is zero (#175).  Which model each CET chain sampled comes from its
+# checkpoint (`rootSA`, run-chain.R; CetRestricted() in ml-helpers.R; none
+# recorded: a build before #170).  ML_CET_MODEL=restricted or full decides
+# for chains without a checkpoint.  The anchor checks this for CET (0, 0) against
 # RevBayes strict; the remaining difference, CET's truncation of its priors
 # (+-4 sdlog on lambda, mu, psi and rate, 6e-5 of prior mass each; s on (0, 3];
 # theta has no RevBayes counterpart), is below 1e-3 nats.
@@ -139,6 +144,23 @@ if (length(problems)) {
   if (partial) warning(msg, call. = FALSE) else stop(msg, call. = FALSE)
 }
 cet <- cet[cet$exists, ]
+# Which model the ladder chains sampled: without a sampled ancestor at the root
+# (builds before #170) or the full model (#175)
+# (every CET chain read here, ladder or not; #175 review, M1).  The combine
+# that wrote <bayes-factors.csv> recorded its chains' model (cet-model*.txt):
+# they must agree
+cetRestricted <- CetRestricted(unique(cet$dir), Sys.getenv("ML_CET_MODEL"))
+bfModelFile <- file.path(dirname(bfFile), sub("^bayes-factors", "cet-model", sub("\\.csv$", ".txt", basename(bfFile))))
+if (file.exists(bfFile) && !is.na(cetRestricted)) {
+  if (!file.exists(bfModelFile)) {
+    warning(basename(bfFile), " has no ", basename(bfModelFile),
+            " (combine before #175): its chains' model is not checked", call. = FALSE)
+  } else if (readLines(bfModelFile, n = 1L) != if (cetRestricted) "restricted" else "full") {
+    stop(basename(bfFile), " bridges chains of the ", readLines(bfModelFile, n = 1L),
+         " model, but the ladder chains here sampled the ",
+         if (cetRestricted) "restricted" else "full", " one (#175)", call. = FALSE)
+  }
+}
 for (cell in ladderCells) {
   sel <- cet[cet$cell == cell, ]
   ladderReps <- sort(unique(sel$rep[sel$power != 1]))
@@ -282,9 +304,16 @@ Pool <- function(pattern) {
 }
 pi0 <- Pool("power 0$")
 post <- list(strict = Pool("strict posterior"), ucln = Pool("ucln posterior"))
-Corr <- function(clock) log1p(-post[[clock]][["p"]]) - log1p(-pi0[["p"]])
-CorrSe <- function(clock) sqrt((post[[clock]][["se"]] / (1 - post[[clock]][["p"]]))^2 +
-                               (pi0[["se"]] / (1 - pi0[["p"]]))^2)
+# RevBayes's log Z on CET's support: zero correction when CET samples the full
+# model (#175)
+Corr <- function(clock) {
+  if (!isTRUE(cetRestricted)) return(0)
+  log1p(-post[[clock]][["p"]]) - log1p(-pi0[["p"]])
+}
+CorrSe <- function(clock) {
+  if (!isTRUE(cetRestricted)) return(0)
+  sqrt((post[[clock]][["se"]] / (1 - post[[clock]][["p"]]))^2 + (pi0[["se"]] / (1 - pi0[["p"]]))^2)
+}
 
 # ---- Prior check: CET t = 0 against RevBayes power 0 -------------------------------
 if (!is.null(cetPrior) && !is.null(rbPrior)) {
@@ -293,13 +322,16 @@ if (!is.null(cetPrior) && !is.null(rbPrior)) {
   for (s in unique(cetPrior$source)) sets[[s]] <- cetPrior[cetPrior$source == s, ]
   sets[["RevBayes power 0, all"]] <- rbPrior
   sets[["RevBayes power 0, no root SA"]] <- rbPrior[!rbPrior$rootSA, ]
-  ref <- sets[["RevBayes power 0, no root SA"]]
+  # CET's prior matches RevBayes's on CET's support: without a root sampled
+  # ancestor for chains before #170, all of it otherwise (#175)
+  ref <- sets[[if (isTRUE(cetRestricted)) "RevBayes power 0, no root SA" else "RevBayes power 0, all"]]
   pc <- do.call(rbind, lapply(names(sets), function(s) do.call(rbind, lapply(qs, function(q) {
     x <- sets[[s]][[q]]
     data.frame(sample = s, quantity = q, n = length(x), mean = mean(x),
                q05 = stats::quantile(x, 0.05, names = FALSE), median = stats::median(x),
                q95 = stats::quantile(x, 0.95, names = FALSE),
-               ksD_vs_RBnoRootSA = suppressWarnings(stats::ks.test(x, ref[[q]])$statistic[[1]]))
+               reference = if (isTRUE(cetRestricted)) "RevBayes power 0, no root SA" else "RevBayes power 0, all",
+               ksD_vs_reference = suppressWarnings(stats::ks.test(x, ref[[q]])$statistic[[1]]))
   }))))
   utils::write.csv(pc, file.path(outDir, "prior-check.csv"), row.names = FALSE)
 }
@@ -325,6 +357,11 @@ e01 <- Edge("b0g0", "b0g1"); e11 <- Edge("b1g0", "b1g1")
 pred <- Corr("strict")
 obs <- c00[1] - rs[1]
 anchor <- c(
+  sprintf("CET chains: %s (#175)", if (is.na(cetRestricted)) "none" else if (cetRestricted) {
+    "no sampled ancestor at the root (builds before #170); RevBayes is corrected to CET's support"
+  } else {
+    "full model, sampled ancestor at the root allowed (#170 on); no correction"
+  }),
   sprintf("P(root SA) under the RevBayes prior (power-0 stones, %d samples): %.4f (SE %.4f)",
           sum(rsa$n[grepl("power 0$", rsa$source)]), pi0[["p"]], pi0[["se"]]),
   sprintf("P(root SA | characters), RevBayes strict / UCLN posterior: %.4f / %.4f",
@@ -332,7 +369,12 @@ anchor <- c(
   sprintf("log Z, CET (0, 0):      %.3f (SE %.3f)", c00[1], c00[2]),
   sprintf("log Z, RevBayes strict: %.3f (SE %.3f)", rs[1], rs[2]),
   sprintf("observed  log Z_CET(0,0) - log Z_RB,strict = %.3f (SE %.3f)", obs, sqrt(c00[2]^2 + rs[2]^2)),
-  sprintf("predicted log(1 - P(root SA | ch)) - log(1 - P(root SA)) = %.3f (SE %.3f)", pred, CorrSe("strict")),
+  if (isTRUE(cetRestricted)) {
+    sprintf("predicted log(1 - P(root SA | ch)) - log(1 - P(root SA)) = %.3f (SE %.3f)", pred, CorrSe("strict"))
+  } else {
+    sprintf("predicted difference = 0 (both programs sample the full model; log(1 - P(root SA | ch)) - log(1 - P(root SA)) would be %.3f)",
+            log1p(-post$strict[["p"]]) - log1p(-pi0[["p"]]))
+  },
   sprintf("gap (observed - predicted) = %.3f (SE %.3f)", obs - pred,
           sqrt(c00[2]^2 + rs[2]^2 + CorrSe("strict")^2)))
 writeLines(anchor, file.path(outDir, "anchor.txt"))
@@ -342,7 +384,8 @@ cf <- data.frame(
             "RevBayes strict, on CET's support", "RevBayes UCLN, on CET's support",
             "RevBayes strict", "RevBayes UCLN"),
   how = c("ladder", "ladder (0, 0) + bridge (0, 0) -> (0, 1)", "ladder", "ladder (1, 0) + bridge (1, 0) -> (1, 1)",
-          "stepping-stone + root-SA term", "stepping-stone + root-SA term", "stepping-stone", "stepping-stone"),
+          rep(if (isTRUE(cetRestricted)) "stepping-stone + root-SA term" else "stepping-stone (CET samples the full model: no root-SA term)", 2),
+          "stepping-stone", "stepping-stone"),
   logZ = c(c00[1], c00[1] + e01[1], c10[1], c10[1] + e11[1], rs[1] + Corr("strict"), ru[1] + Corr("ucln"), rs[1], ru[1]),
   se = c(c00[2], sqrt(c00[2]^2 + e01[2]^2), c10[2], sqrt(c10[2]^2 + e11[2]^2),
          sqrt(rs[2]^2 + CorrSe("strict")^2), sqrt(ru[2]^2 + CorrSe("ucln")^2), rs[2], ru[2]))

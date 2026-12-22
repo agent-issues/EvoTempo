@@ -181,6 +181,67 @@ cost projection below therefore takes the pre-#65 pilot rate of 0.19 s per
 iteration times the mean ratio 1.603, i.e. 0.305 s per iteration.  A C++
 implementation in the package (#47) would remove most of the extra cost.
 
+## Sampled ancestor at the root (#175)
+
+EvoTempo builds before #170 refused a sampled ancestor at the root, so their chains sampled the FBD
+model conditioned on A = {no sampled ancestor at the root}. From #170 on, a chain with an origin
+samples the full model, as RevBayes does.
+
+**Every committed CET result in this README used the restricted model.** That covers stage 1
+(launched 11 Nov), the rerun of #127, the gamma ladders and the common-footing marginal
+likelihoods. Those chains stay valid for the model they sampled. Whether to rerun them is a
+separate choice (#127).
+
+The scripts now record the model rather than assume it, and refuse to mix the two:
+
+- `run-chain.R` probes the installed build (`RootSAAllowed()`, `ml-helpers.R`) and records the
+  result in the checkpoint as `rootSA`, together with the build (`PenguinBuild()`). Both also go
+  to `progress.txt`. The probe returns FALSE only for the samplers' own refusal; any other
+  error stops.
+  - A resume under a build of the other model stops. A checkpoint without `rootSA` (written
+    before #175, or by an older `run-chain.R` under a build from #170 on) records no model: the
+    chain's trees decide (below).
+  - A resume under another build of the same model is logged. A chain resumed from a checkpoint
+    without a build record keeps "unrecorded" as its build, not the resuming build.
+- `CetRestricted()` (`ml-helpers.R`) decides the model of a set of chains. A recorded `rootSA`
+  is used as is. For a chain without one, an override (below) decides if given, otherwise its
+  trees: any tree with a sampled ancestor at the root means the full model. Trees are written
+  to 6 decimals, so a tree counts only if its number of zero-length tips equals the sample's
+  `nAncestor`. The inference needs many draws: a full-model chain with few trees may show none
+  and be judged restricted. It stops if the
+  chains do not all share one model, if a chain taken as restricted has a tree with the state,
+  or if the override contradicts a record.
+- `bayes-factors.R combine` applies it to every chain it bridges and stops on a mix: a bridge
+  between the two models is biased by up to about 0.16 nats, comparable to the gamma edges'
+  SEs. It writes the model to `cet-model.txt` beside `bayes-factors.csv`. Override:
+  `CET_BF_MODEL=restricted` or `full`.
+- `stage1-results.R` applies it to every CET chain, production cells and rungs together. It
+  applies the same "no root SA" filter to CET and RevBayes draws, and reports P(root sampled
+  ancestor) for CET as recorded (no z against the structural zero of restricted chains). The
+  model goes to `versions.txt` and `headline.txt`. Override: `STAGE1_CET_MODEL`.
+- `ml-summary.R` applies it to every CET chain it reads and checks it against the
+  `cet-model.txt` of the `combine` it is given. It corrects RevBayes's log Z to CET's support
+  only for restricted chains; for full-model chains the correction is 0 and the prior check
+  compares against all RevBayes power-0 draws. Override: `ML_CET_MODEL`.
+- `prepare.R` now keeps a sampled ancestor at the root, in the CET and the RevBayes start trees.
+  `CET_PREPARE_NO_ROOT_SA=1` restores the old conversion to a fossil tip, which is how the
+  committed start trees were made (below). Start trees with a root SA can be used only with
+  builds from #170 on.
+
+**Resuming or extending the chains of #127.** They were written by `run-chain.R` and the
+library of 4678b96. Two routes keep their model:
+
+| Script | Library | Result |
+|---|---|---|
+| 4678b96 | 4678b96 | resumes (the chains' own pair) |
+| this version | a build of 2d99654 (the last commit before #170) | resumes, and records `rootSA = FALSE` |
+| this version | 4678b96 | fails: `TempoMCMC()` has no `nChain` (as on `main` since #120) |
+| this version | any build from #170 on | refused: the model would change part-way |
+
+Extending a group under a build from #170 on is therefore not an extension but a new chain of
+another model. Such a group must be rerun from the start, and so must every group it is bridged
+to, because `combine` refuses to bridge the two models.
+
 ## Starting tree
 
 The total-evidence baseline found that random FBD starting trees trap the
@@ -217,7 +278,7 @@ ConsTree 1.0.1 (ms609/ConsTree 6124244), Quartet 1.4.0.
 fossil tips as sampled ancestors, clamps fossil (and sampled-ancestor node)
 ages into their intervals, makes parents at least 0.01 Myr older than their
 children, turns a sampled ancestor that cannot stay one (e.g. at the root,
-which the samplers do not allow) into a fossil tip, and adds the origin as
+which the samplers did not allow before #170; see "Sampled ancestor at the root") into a fossil tip, and adds the origin as
 root edge.  On the round-4 sample it changed **nothing**
 (`data/start-tree-log.txt`): root 63.0588 Ma, origin 63.1419 Ma (root edge
 0.0831 Myr), 16 sampled ancestors, and no age outside its interval or closer
@@ -242,7 +303,8 @@ them uniformly without replacement (`set.seed(20261111); sample.int`).  Draw k
 goes to chain k = 4 (rep - 1) + cell, with cells in the order b0g0, b0g1, b1g0,
 b1g1, which is task k of `run-array.sh`.
 
-`prepare.R` turned *W. manneringi* from a root sampled ancestor into a fossil
+`prepare.R` (then without `CET_PREPARE_NO_ROOT_SA`; builds before #170 refused a root
+sampled ancestor, #175) turned *W. manneringi* from a root sampled ancestor into a fossil
 tip 0.01 Myr below the root in 8 draws (k = 1, 2, 3, 4, 8, 9, 10, 14).  In
 k = 6 it raised one node by 0.0046 Myr; the other 7 draws were unchanged.
 
@@ -883,7 +945,7 @@ clock-rate parameter and RevBayes's `clock_morph`; under rate variation
 
 **CET (0, 0) against RevBayes strict (R107-7).**  These are the same model up
 to one difference: RevBayes allows a sampled ancestor at the root and
-EvoTempo does not (#112).  RevBayes puts one there in 31.5% (strict) and
+the EvoTempo builds of these chains (before #170) did not (#112, #175).  RevBayes puts one there in 31.5% (strict) and
 41.6% (UCLN) of posterior draws.
 - So the comparison is made both unconditionally and on the RevBayes draws
   with no root sampled ancestor (`comparison.csv`, computed by
@@ -1046,7 +1108,7 @@ in data, character model, tree prior, priors on lambda, mu, psi, tip ages and
 starting tree, and differing in the clock: UCLN (non-centred), and strict
 as the RevBayes counterpart of cell (0, 0), a check of the pipeline (the two
 should agree on trees and FBD rates).  One further difference is structural:
-RevBayes allows a sampled ancestor at the root, and EvoTempo does not (#112;
+RevBayes allows a sampled ancestor at the root, and EvoTempo builds before #170 did not (#112, #175;
 "Deviations").  Smoke (600 iterations incl. 100
 tuning): strict 25 s, UCLN 137 s.  Four chains of each, 300 000 iterations
 (sample every 100, checkpoints every 5000), were launched on 2026-10-31 under
@@ -1149,8 +1211,9 @@ What this does not check: node ages against an exact oracle.
 - This is why the full-data evidences of "Bayes factors" are not comparable
   across programs, but these are.
 
-**The remaining difference: a sampled ancestor at the root.**  EvoTempo's
-samplers do not allow a sampled ancestor at the root; RevBayes does.  At the
+**The remaining difference: a sampled ancestor at the root.**  The EvoTempo
+builds of these chains (before #170) did not allow a sampled ancestor at the root; RevBayes does
+(builds from #170 on do too: "Sampled ancestor at the root").  At the
 stage-1 posterior, RevBayes puts one there in 31.5% (strict) and 41.6% (UCLN)
 of draws.  Suppose the two priors agree on every other tree; the stage-1
 posteriors support this (root age given no root sampled ancestor: 62.60 in
@@ -1276,8 +1339,8 @@ would replace them.
 - No DNA (stage 1 by design).
 - Starting trees: each production chain starts from its own random sample of
   the round-4 total-evidence posterior (shared clock), not from a summary tree.
-- No sampled ancestor at the root: EvoTempo's samplers exclude it
-  (`.NoRootAncestor`), while the RevBayes comparator allows it (#112).  At the stage-1 posterior, RevBayes puts one
+- No sampled ancestor at the root: EvoTempo's samplers excluded it before #170
+  (`.NoRootAncestor`), while the RevBayes comparator allows it (#112, #175).  At the stage-1 posterior, RevBayes puts one
   there in 31.5% (strict) and 41.6% (UCLN) of draws.  Excluding it shifts
   root and origin age (CET's are 0.46 Myr older unconditionally) and also
   lambda, mu, psi and nSA ("Stage-1 results").  Given no root sampled

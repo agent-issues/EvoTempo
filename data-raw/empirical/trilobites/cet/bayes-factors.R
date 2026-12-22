@@ -231,7 +231,7 @@ root <- args[[2]]
 stopifnot("combine: <run root> does not exist" = dir.exists(root))
 # No output of an earlier run survives a stop, or a run with fewer edges (R103-3)
 outputs <- file.path(root, c("bayes-factors.csv", "model-probabilities.csv", "closure.txt",
-                             "chains-used.csv", "logz-replicates.csv"))
+                             "chains-used.csv", "logz-replicates.csv", "cet-model.txt"))
 unlink(outputs)
 # Every cell with character-power chains must have a complete ladder, t = 0 to
 # t = 1 (the t = 1 rung is the cell's power-1 chains under the same root), with
@@ -274,6 +274,17 @@ ch <- chAll[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut &
               file.exists(file.path(chAll$dir, "cross.csv")), ]
 cross <- lapply(ch$dir, function(d) utils::read.csv(file.path(d, "cross.csv"), check.names = FALSE))
 names(cross) <- ch$label
+# One model for every chain bridged (#175): builds before #170 sample the FBD
+# model without a sampled ancestor at the root, later builds the full model,
+# and a bridge across the two is biased by log P(no root SA) terms.  Chains
+# that record no model need CET_BF_MODEL=restricted or full, unless their trees
+# show the state: the trilobite posterior puts almost no mass on it, so trees
+# cannot tell the models apart (CetRestricted(), penguin ml-helpers.R).  Every
+# chain of #134 predates the record and used a build before #170.
+# Every chain used, ladder stones included: those have no cross.csv, so `ch`
+# alone would miss them (#177 review, D3)
+cetRestricted <- CetRestricted(unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut]),
+                               Sys.getenv("CET_BF_MODEL"), inferRestricted = FALSE)
 # Refuse any cross.csv that did not pass eval's checks at the stricter of its
 # recorded and this tolerance (review of #91, A2), or whose chain has changed
 # since eval read it, or that does not record what eval read (R103-2)
@@ -281,6 +292,10 @@ problems <- CrossProblems(ch, cross, tol)
 if (length(problems)) {
   stop("combine: cross.csv refused; no Bayes factor is reported.\n  ",
        paste(problems, collapse = "\n  "), call. = FALSE)
+}
+# Written only once the cross.csv checks pass (#177 review)
+if (!is.na(cetRestricted)) {
+  writeLines(if (cetRestricted) "restricted" else "full", file.path(root, "cet-model.txt"))
 }
 utils::write.csv(ChainsUsed(chAll, leftOut, cross), file.path(root, "chains-used.csv"), row.names = FALSE)
 LogQ <- function(x, beta, gamma) {

@@ -157,6 +157,9 @@ for (k in seq_len(nDraw)) {
   # A sampled ancestor's node is at the fossil's exact age
   saShift <- abs(age[parent[sa]] - tipAge[sa])
   age[parent[sa]] <- tipAge[sa]
+  # No sampled ancestor at the root: builds before #170 refused one, and the
+  # comparator's posterior puts no mass there (README, deviation 4).  A drawn
+  # tree with one stops here rather than being changed (#175 review, L2)
   stopifnot(!(nTip + 1L) %in% parent[sa])
   # Parents strictly older than non-ancestor children (postorder)
   changed <- 0L

@@ -295,6 +295,11 @@ StartIndex <- function(cell, rep, nDraw = nrow(read.csv(file.path(cetDir, "data"
 }
 StartTreeFile <- function(k) file.path(cetDir, "data", sprintf("start-tree-%02d.nwk", k))
 
+# ---- Sampled ancestor at the root (#170, #175) ------------------------------
+# RootSAAllowed(), ChainRootSA() and CetRestricted() are shared with the penguin
+# pipeline
+source("data-raw/empirical/penguins/cet/ml-helpers.R")
+
 # Characters as MkCharacters() (rows = tips in the order `tipLabel`, which
 # must be the tip order of the tree they are scored on: bayes-factors.R eval
 # uses each chain's own; review of #91, F1): K and ordering per character
@@ -512,7 +517,11 @@ SegmentFingerprint <- function(dir) {
   n <- sum(vapply(f, function(x) nrow(utils::read.csv(x)), 0L))
   tmp <- tempfile()
   on.exit(unlink(tmp))
-  writeLines(paste(basename(f), unname(tools::md5sum(f))), tmp)
+  # Binary connection: "\n" line ends on every platform, so a cross.csv made
+  # on Linux is not stale on Windows (writeLines() to a path writes CRLF there)
+  con <- file(tmp, "wb")
+  writeLines(paste(basename(f), unname(tools::md5sum(f))), con)
+  close(con)
   # "md5:" keeps read.csv from reading an all-digit hash as a number
   list(samples = n, md5 = paste0("md5:", unname(tools::md5sum(tmp))))
 }

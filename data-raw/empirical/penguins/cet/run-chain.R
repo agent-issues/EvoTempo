@@ -57,7 +57,9 @@
 # origin age, which TempoMCMC()'s logPost also includes; and the iteration),
 # seg<k>_trees.nwk,
 # seg<k>_states.rds; acceptance.csv (per segment); checkpoint.rds (state at the
-# end of the last complete segment; written atomically); progress.txt.
+# end of the last complete segment; written atomically; it records whether
+# the build samples a sampled ancestor at the root, `rootSA`, and the build,
+# and a resume under a build of the other model stops: #175); progress.txt.
 t0 <- proc.time()[["elapsed"]]
 if (nzchar(Sys.getenv("CET_LOAD_ALL"))) {
   suppressMessages(pkgload::load_all(".", quiet = TRUE))
@@ -169,6 +171,12 @@ LogResumedMoves <- function() {
                     "->", rm$now[moved], collapse = ", "))
   }
 }
+# Sampled ancestor at the root (#175): builds from #170 on sample it, earlier
+# builds sampled the model without it.  A chain must not change model on
+# resume; a checkpoint written before this was recorded comes from a build
+# before #170.  The build itself is recorded for provenance.
+rootSA <- RootSAAllowed()
+build <- PenguinBuild()
 ckpFile <- file.path(outDir, "checkpoint.rds")
 if (file.exists(ckpFile)) {
   ckp <- readRDS(ckpFile)
@@ -218,6 +226,27 @@ if (file.exists(ckpFile)) {
     stop(sprintf("%s holds a chain with seed %s; this run has seed %s (CET_SEED)",
                  ckpFile, format(ckp$seed, digits = 12), format(seed, digits = 12)))
   }
+  # A checkpoint without the field (before #175, or an older run-chain.R under
+  # a build from #170 on) records no model: the chain's trees decide, as in
+  # CetRestricted() (ml-helpers.R)
+  ckpRootSA <- if (is.null(ckp$rootSA)) {
+    ChainRootSADraws(outDir)[["rootSA"]] > 0
+  } else {
+    isTRUE(ckp$rootSA)
+  }
+  if (!identical(ckpRootSA, rootSA)) {
+    stop(sprintf(paste("%s holds a chain of the model %s a sampled ancestor at the root%s;",
+                       "this build of EvoTempo samples the model %s it (#170, #175).",
+                       "Start a new chain, or resume under a build like the chain's"),
+                 ckpFile, if (ckpRootSA) "with" else "without",
+                 if (is.null(ckp$rootSA)) " (unrecorded before #175; judged from its trees)" else "",
+                 if (rootSA) "with" else "without"))
+  }
+  if (!is.null(ckp$build) && !identical(ckp$build, build)) {
+    Progress("%s resuming under another EvoTempo build: checkpoint %s (%s, md5 %s), now %s (%s, md5 %s)",
+             format(Sys.time()), ckp$build$version, ckp$build$sha, ckp$build$md5,
+             build$version, build$sha, build$md5)
+  }
   # The target's grid and the run's shape (#76).  A checkpoint written before
   # they were recorded is checked as far as it can be, and says what it cannot
   now <- list(nBin = model$nBin, zMax = max(model$zRange), thin = thin, seg = seg)
@@ -252,6 +281,8 @@ if (file.exists(ckpFile)) {
            format(Sys.time()), label, rep, beta, gamma, power, mkv, format(seed, digits = 12),
            model$nBin, nIter, burnin, thin, seg,
            paste(names(moves), moves, sep = "=", collapse = " "))
+  Progress("%s EvoTempo %s (%s, md5 %s): sampled ancestor at the root %s (#175)", format(Sys.time()),
+           build$version, build$sha, build$md5, if (rootSA) "allowed" else "not allowed (build before #170)")
   Progress("%s start tree %s (md5 %s); start parameters (CetStart(%d), %d draw(s), start logPost %.2f): %s",
            format(Sys.time()), startTree, startTreeMd5, startIndex, startInfo$attempts,
            startInfo$logPost, paste(names(startPar), signif(unlist(startPar), 5), sep = "=",
@@ -315,6 +346,12 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
               location = model$location, scheme = model$scheme,
               swapInterval = swapInterval,
               startTree = startTree, startTreeMd5 = startTreeMd5,
+              rootSA = rootSA,
+              # the build that started the chain; one resumed from a checkpoint
+              # without a record keeps none, rather than the resuming build's
+              build = if (is.null(ckp)) build else if (is.null(ckp$build)) {
+                list(version = NA_character_, sha = "unrecorded (before #175)", md5 = NA_character_)
+              } else ckp$build,
               start = if (is.null(ckp)) list(par = startPar, info = startInfo) else ckp$start)
   tmp <- paste0(ckpFile, ".tmp")
   saveRDS(ckp, tmp)

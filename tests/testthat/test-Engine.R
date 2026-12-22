@@ -239,12 +239,13 @@ test_that("Path samplers draw the same paths in both engines", {
   })
   expect_identical(cladeC$bin, as.integer(cladeR$bin))
   expect_equal(cladeC$paths, cladeR$paths, tolerance = 1e-9)
-  # `paths` may stop short of the clade's nodes: the list grows
+  # `paths` may stop short of the clade's nodes: the list grows, and keeps the
+  # paths it held
   for (engine in c("R", "cpp")) {
     short <- Draw(engine, 4, function() {
       .SampleClade(engineTree, set, msg, base$paths[1:6], base$bin, 7, base$bin[[6]])
     })
-    expect_equal(short$paths[7:8], (if (engine == "R") cladeR else cladeC)$paths[7:8])
+    expect_equal(short$paths[1:8], (if (engine == "R") cladeR else cladeC)$paths[1:8])
     expect_equal(short$bin, (if (engine == "R") cladeR else cladeC)$bin)
   }
   expect_error(WithEngine("cpp", .SampleClade(engineTree, set, msg, base$paths,

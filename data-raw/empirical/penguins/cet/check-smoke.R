@@ -14,6 +14,8 @@
 # EvoTempo build of the smoke.
 suppressMessages(library("EvoTempo"))
 source("data-raw/empirical/penguins/cet/common.R")
+# Every segment is checked, whatever cap bayes-factors.R was given
+Sys.unsetenv(c("CET_MAX_SEG", "CET_MAX_SEG_RUNG"))
 args <- commandArgs(trailingOnly = TRUE)
 W <- if (length(args)) args[[1]] else "/nobackup/pjjg18/evotempo-penguin-cet"
 mkv <- Sys.getenv("CET_MKV", "pattern")

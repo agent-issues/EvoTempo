@@ -444,6 +444,8 @@ is not comparable across samples and is not a fit statistic; use `charLL` (#172)
 
     W=/nobackup/pjjg18/evotempo-penguin-cet     # src/ = checkout, lib-<sha>/ = EvoTempo build
     cd $W/src
+    # the EvoTempo build, for the scripts called directly below (as smoke.sh sets it)
+    export R_LIBS=$W/lib-$(cat $W/out/build-sha.txt):/nobackup/pjjg18/evotempo-dev/lib
     Rscript data-raw/empirical/penguins/cet/select-start-tree.R \
       /nobackup/pjjg18/evotempo-penguins-rbdev-r4 $W/start-tree 0.25 shared
     Rscript data-raw/empirical/penguins/cet/prepare.R $W/start-tree/start-tree-sample.nex \

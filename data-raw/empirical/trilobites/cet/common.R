@@ -275,6 +275,11 @@ StartIndex <- function(cell, rep, nDraw = nrow(read.csv(file.path(cetDir, "data"
 }
 StartTreeFile <- function(k) file.path(cetDir, "data", sprintf("start-tree-%02d.nwk", k))
 
+# ---- Sampled ancestor at the root (#170, #175) ------------------------------
+# RootSAAllowed(), ChainRootSA() and CetRestricted() are shared with the penguin
+# pipeline
+source("data-raw/empirical/penguins/cet/ml-helpers.R")
+
 # Characters as MkCharacters() (rows = tips in the order `tipLabel`, which
 # must be the tip order of the tree they are scored on: bayes-factors.R eval
 # uses each chain's own; review of #91, F1): K and ordering per character

@@ -65,37 +65,117 @@ EvenPowers <- function(pw, powers) {
 # Sampled ancestor at the root (#175).  Builds of EvoTempo before #170 sampled
 # the FBD model conditioned on A = {no sampled ancestor at the root}; builds
 # from #170 on sample the full model, as RevBayes does.  run-chain.R records
-# which in the checkpoint (`rootSA`, from RootSAAllowed() in common.R);
-# checkpoints written before #175 record none and come from builds before #170.
-# ChainRootSA(): TRUE if the chain in `dir` sampled the full model, FALSE if
-# the restricted one, NA if the directory has no checkpoint.
+# which in the checkpoint (`rootSA`, from RootSAAllowed() below).
+# Checkpoints written before #175 record nothing, and nor does a chain run with
+# an older run-chain.R under a build from #170 on, so a missing field is not
+# evidence of either model: the chain's own trees decide (below).
+
+# RootSAAllowed(): whether the installed EvoTempo samples a sampled ancestor at
+# the root.  The package version does not mark the change (#170), so it is
+# probed: the samplers' own checks, .ForModel() and .NoRootAncestor(), on a
+# one-fossil tree below an origin.
+RootSAAllowed <- function() {
+  ns <- asNamespace("EvoTempo")
+  for (f in c(".ForModel", ".NoRootAncestor")) {
+    if (!exists(f, ns, inherits = FALSE)) {
+      stop("RootSAAllowed(): EvoTempo has no ", f, "; update the probe", call. = FALSE)
+    }
+  }
+  phy <- structure(list(edge = rbind(c(3L, 1L), c(3L, 2L)), edge.length = c(0, 1),
+                        tip.label = c("f", "a"), Nnode = 1L, root.edge = 1), class = "phylo")
+  tt <- EvoTempo::TempoTree(phy)
+  if (!isTRUE(tt$sampled[tt$root - tt$nTip])) {
+    stop("RootSAAllowed(): the probe tree has no sampled ancestor at the root", call. = FALSE)
+  }
+  model <- EvoTempo::DCETModel(nBin = 3, start = "origin")
+  # Before #170 both checks stopped on such a tree, saying "The samplers do not
+  # support a sampled ancestor at the root"; any other error is not the answer
+  tryCatch({
+    get(".NoRootAncestor", ns)(get(".ForModel", ns)(tt, model))
+    TRUE
+  }, error = function(e) {
+    if (!grepl("sampled ancestor at the root", conditionMessage(e), fixed = TRUE)) stop(e)
+    FALSE
+  })
+}
+
+# TreeRootSA(): whether a tree (sampled ancestors as zero-length tips) has a
+# sampled ancestor at the root, i.e. a zero-length tip whose parent is the root.
+TreeRootSA <- function(tr, tol = 1e-8) {
+  nTip <- length(tr$tip.label)
+  tipEdge <- match(seq_len(nTip), tr$edge[, 2])
+  any(tr$edge.length[tipEdge] < tol & tr$edge[tipEdge, 1] == nTip + 1L)
+}
+
+# ChainRootSADraws(): trees written by the chain in `dir` (seg*_trees.nwk), and
+# how many of them have a sampled ancestor at the root.
+ChainRootSADraws <- function(dir) {
+  f <- sort(Sys.glob(file.path(dir, "seg*_trees.nwk")))
+  nwk <- unlist(lapply(f, readLines))
+  nwk <- nwk[nzchar(nwk)]
+  if (!length(nwk)) return(c(n = 0, rootSA = 0))
+  tr <- ape::read.tree(text = nwk)
+  if (inherits(tr, "phylo")) tr <- list(tr)
+  c(n = length(tr), rootSA = sum(vapply(tr, TreeRootSA, NA)))
+}
+
+# ChainRootSA(): TRUE if the checkpoint in `dir` records the full model, FALSE
+# if it records the restricted one, NA if it records neither (no checkpoint, or
+# one without the field).
 ChainRootSA <- function(dir) {
   f <- file.path(dir, "checkpoint.rds")
   if (!file.exists(f)) return(NA)
-  isTRUE(readRDS(f)[["rootSA"]])
+  x <- readRDS(f)[["rootSA"]]
+  if (is.null(x)) NA else isTRUE(x)
 }
 
-# Whether the CET chains in `dirs` sampled the restricted model.  They must
-# agree.  `override` ("restricted" or "full", e.g. from an environment
-# variable) decides for chains without checkpoints; without it they stop.
-CetRestricted <- function(dirs, override = "") {
-  full <- vapply(dirs, ChainRootSA, NA)
-  known <- unique(full[!is.na(full)])
-  if (length(known) > 1L) {
-    stop("CET chains mix the model without a sampled ancestor at the root (builds before ",
-         "#170) and the full model: ", paste(basename(dirs[!is.na(full) & !full]), collapse = ", "),
-         " against ", paste(basename(dirs[!is.na(full) & full]), collapse = ", "), call. = FALSE)
+# CetRestricted(): whether the CET chains in `dirs` sampled the restricted
+# model (TRUE) or the full one (FALSE); NA for no chains.  For a chain that
+# records no model, `override` ("restricted" or "full") decides if given;
+# otherwise its trees do: any tree with a sampled ancestor at the root means
+# the full model, none means the restricted model (a full-model chain that
+# never visits the state in all its draws puts no posterior mass there, so the
+# two models then agree).  Stops if the chains did not all sample one model,
+# if a chain taken as restricted has a tree with the state, or if the override
+# contradicts a recorded model.  With `inferRestricted = FALSE` (trilobites,
+# whose posterior puts almost no mass on the state, so that trees cannot tell
+# the models apart) an unrecorded chain without such a tree needs the override.
+# `draws` is ChainRootSADraws (replaceable in tests).
+CetRestricted <- function(dirs, override = "", draws = ChainRootSADraws, inferRestricted = TRUE) {
+  if (!length(dirs)) return(NA)
+  if (nzchar(override) && !override %in% c("restricted", "full")) {
+    stop("The CET model override must be \"restricted\" or \"full\", not \"", override, "\"",
+         call. = FALSE)
   }
-  if (anyNA(full)) {
-    if (!override %in% c("restricted", "full")) {
-      stop("No checkpoint, so no record of the CET model (#175), in: ",
-           paste(basename(dirs[is.na(full)]), collapse = ", "),
+  full <- vapply(dirs, ChainRootSA, NA)
+  if (nzchar(override) && any(!is.na(full) & full != (override == "full"))) {
+    stop("The override (", override, ") contradicts the model recorded in: ",
+         paste(basename(dirs[!is.na(full) & full != (override == "full")]), collapse = ", "),
+         call. = FALSE)
+  }
+  d <- vapply(dirs, function(x) draws(x)[["rootSA"]], 0)
+  unrecorded <- is.na(full)
+  if (any(unrecorded)) {
+    if (!nzchar(override) && !inferRestricted && any(d[unrecorded] == 0)) {
+      stop("No record of the CET model (#175), and no tree with a sampled ancestor at the root, ",
+           "in: ", paste(basename(dirs[unrecorded & d == 0]), collapse = ", "),
            "; set the override to \"restricted\" or \"full\"", call. = FALSE)
     }
-    if (length(known) && known != (override == "full")) {
-      stop("The override (", override, ") contradicts the checkpoints", call. = FALSE)
-    }
-    return(override == "restricted")
+    full[unrecorded] <- if (nzchar(override)) override == "full" else d[unrecorded] > 0
+    message("CET model not recorded (#175) for ", sum(unrecorded), " chain(s); ",
+            if (nzchar(override)) paste0("taken as ", override, " (override)") else
+              "decided from their trees")
   }
-  !known
+  bad <- !full & d > 0
+  if (any(bad)) {
+    stop("CET chain(s) taken as the model without a sampled ancestor at the root have trees ",
+         "with one: ", paste(sprintf("%s (%d)", basename(dirs[bad]), d[bad]), collapse = ", "),
+         call. = FALSE)
+  }
+  if (length(unique(full)) > 1L) {
+    stop("CET chains mix the model without a sampled ancestor at the root (builds before ",
+         "#170) and the full model: ", paste(basename(dirs[!full]), collapse = ", "),
+         " against ", paste(basename(dirs[full]), collapse = ", "), call. = FALSE)
+  }
+  !full[[1]]
 }

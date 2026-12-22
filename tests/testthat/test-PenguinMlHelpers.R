@@ -59,28 +59,69 @@ test_that("EvenPowers() keeps t = 1 when a power is missing", {
   expect_identical(env$EvenPowers(c(powers[-2], 1), powers), c(TRUE, TRUE, FALSE, TRUE))
 })
 
-test_that("CetRestricted() reads the chains' model from their checkpoints (#175)", {
+test_that("TreeRootSA() and ChainRootSADraws() find a sampled ancestor at the root (#175)", {
+  env <- LoadMlHelpers()
+  withRoot <- ape::read.tree(text = "(f:0,(a:1,b:1):2);")
+  inside <- ape::read.tree(text = "(c:3,((f:0,a:1):1,b:2):1);")
+  expect_true(env$TreeRootSA(withRoot))
+  expect_false(env$TreeRootSA(inside))
+  d <- withr::local_tempdir()
+  writeLines(c(ape::write.tree(withRoot), ape::write.tree(inside)), file.path(d, "seg0001_trees.nwk"))
+  writeLines(ape::write.tree(inside), file.path(d, "seg0002_trees.nwk"))
+  expect_equal(env$ChainRootSADraws(d), c(n = 3, rootSA = 1))
+  expect_equal(env$ChainRootSADraws(withr::local_tempdir()), c(n = 0, rootSA = 0))
+})
+
+test_that("CetRestricted() takes the model from the record, else the override, else the trees (#175)", {
   env <- LoadMlHelpers()
   root <- withr::local_tempdir()
-  Chain <- function(name, ckp) {
+  nRoot <- list()
+  Chain <- function(name, ckp, rootSA = 0) {
     d <- file.path(root, name)
     dir.create(d)
     if (!is.null(ckp)) saveRDS(ckp, file.path(d, "checkpoint.rds"))
+    nRoot[[d]] <<- rootSA
     d
   }
-  old <- Chain("old", list(segment = 1L))            # before #175: restricted
-  full <- Chain("full", list(rootSA = TRUE))
+  Draws <- function(d) c(n = 100, rootSA = nRoot[[d]])
+  old <- Chain("old", list(segment = 1L))                 # unrecorded, no root SA
+  oldFull <- Chain("oldFull", list(segment = 1L), 40)     # unrecorded, root SA seen
+  full <- Chain("full", list(rootSA = TRUE), 30)
   restr <- Chain("restr", list(rootSA = FALSE))
+  restrBad <- Chain("restrBad", list(rootSA = FALSE), 2)
   none <- Chain("none", NULL)
-  expect_false(env$ChainRootSA(old))
+  expect_identical(env$ChainRootSA(old), NA)              # a missing field is no record
+  expect_false(env$ChainRootSA(restr))
   expect_true(env$ChainRootSA(full))
   expect_identical(env$ChainRootSA(none), NA)
-  expect_true(env$CetRestricted(c(old, restr)))
-  expect_false(env$CetRestricted(full))
-  expect_error(env$CetRestricted(c(old, full)), "mix")
-  # Without a checkpoint the override decides, and must agree with the others
-  expect_error(env$CetRestricted(c(full, none)), "override")
-  expect_false(env$CetRestricted(c(full, none), "full"))
-  expect_true(env$CetRestricted(none, "restricted"))
-  expect_error(env$CetRestricted(c(full, none), "restricted"), "contradicts")
+  expect_identical(env$CetRestricted(character(0)), NA)
+  CR <- function(...) suppressMessages(env$CetRestricted(..., draws = Draws))
+  expect_true(CR(c(old, restr)))
+  expect_false(CR(c(full, oldFull)))                      # trees decide an unrecorded chain
+  expect_error(CR(c(restr, full)), "mix")
+  expect_error(CR(c(old, oldFull)), "mix")
+  expect_error(CR(restrBad), "have trees with one")
+  expect_error(CR(oldFull, "restricted"), "have trees with one")
+  # The override decides unrecorded chains and must agree with the record
+  expect_false(CR(c(full, old), "full"))
+  expect_error(CR(c(full, old), "restricted"), "contradicts")
+  expect_error(CR(old, "maybe"), "must be")
+  # Strict mode (trilobites): no tree with the state is no evidence
+  expect_error(CR(old, inferRestricted = FALSE), "override")
+  expect_true(CR(old, "restricted", inferRestricted = FALSE))
+  expect_false(CR(oldFull, inferRestricted = FALSE))
+  expect_message(env$CetRestricted(old, draws = Draws), "decided from their trees")
+})
+
+test_that("RootSAAllowed() reports the installed build and passes on other errors (#175)", {
+  env <- LoadMlHelpers()
+  skip_if_not_installed("EvoTempo")
+  ns <- asNamespace("EvoTempo")
+  expect_type(env$RootSAAllowed(), "logical")
+  expect_length(env$RootSAAllowed(), 1L)
+  local_mocked_bindings(.NoRootAncestor = function(tt) stop("The samplers do not support a sampled ancestor at the root"),
+                        .package = "EvoTempo")
+  expect_false(env$RootSAAllowed())
+  local_mocked_bindings(.NoRootAncestor = function(tt) stop("something else"), .package = "EvoTempo")
+  expect_error(env$RootSAAllowed(), "something else")
 })

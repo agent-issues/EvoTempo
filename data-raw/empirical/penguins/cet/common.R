@@ -998,34 +998,9 @@ TargetDiff <- function(ckp, now) {
 }
 
 # ---- Sampled ancestor at the root (#112, #170, #175) -------------------------------
-# Builds of EvoTempo before #170 refuse a sampled ancestor at the root, so their
-# chains sampled a restricted model: the FBD prior conditioned on A = {no root
-# sampled ancestor}.  Builds from #170 on sample the full model, as RevBayes
-# does.  The package version does not mark the change, so it is probed: the
-# samplers' own checks, .ForModel() and .NoRootAncestor(), on a one-fossil tree below
-# an origin.
-RootSAAllowed <- function() {
-  ns <- asNamespace("EvoTempo")
-  for (f in c(".ForModel", ".NoRootAncestor")) {
-    if (!exists(f, ns, inherits = FALSE)) {
-      stop("RootSAAllowed(): EvoTempo has no ", f, "; update the probe", call. = FALSE)
-    }
-  }
-  phy <- structure(list(edge = rbind(c(3L, 1L), c(3L, 2L)), edge.length = c(0, 1),
-                        tip.label = c("f", "a"), Nnode = 1L, root.edge = 1), class = "phylo")
-  tt <- EvoTempo::TempoTree(phy)
-  if (!isTRUE(tt$sampled[tt$root - tt$nTip])) {
-    stop("RootSAAllowed(): the probe tree has no sampled ancestor at the root", call. = FALSE)
-  }
-  # Before #170 both checks stopped on such a tree
-  tryCatch({
-    get(".NoRootAncestor", ns)(get(".ForModel", ns)(tt, EvoTempo::DCETModel(nBin = 3, start = "origin")))
-    TRUE
-  }, error = function(e) FALSE)
-}
-
-# ChainRootSA() and CetRestricted(), which read what run-chain.R records, are
-# in ml-helpers.R (used by ml-summary.R and stage1-results.R).
+# RootSAAllowed(), ChainRootSA() and CetRestricted() are in ml-helpers.R, shared
+# with the trilobite pipeline and with ml-summary.R and stage1-results.R.
+source("data-raw/empirical/penguins/cet/ml-helpers.R")
 
 # The installed EvoTempo build: version, commit (BUILD_SHA, written by the
 # Hamilton build scripts, if present) and md5 of the compiled code and R

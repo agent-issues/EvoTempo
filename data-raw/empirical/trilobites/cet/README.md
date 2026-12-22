@@ -50,13 +50,22 @@ reproduced by the package (`check-mkv.R`).
 - **Constraint.** Ingroup (all but the three fallotaspidoids) monophyletic, as the comparator and
   the source analyses (**Ingroup constraint**).
 
-**Sampled ancestor at the root (#175).** Every committed trilobite CET result, including the
-pilots and the production of #134, used EvoTempo builds before #170. Those builds refused a
+**Sampled ancestor at the root (#175).** Every committed trilobite CET *chain* result, including
+the pilots and the production of #134, used EvoTempo builds before #170. Those builds refused a
 sampled ancestor at the root, so the chains sampled the FBD model conditioned on having none,
 whereas the RevBayes comparator allows one. From #170 on, a chain with an origin samples the full
-model. `run-chain.R` already refuses to resume under another build (`BuildId()`), so no chain can
-change model mid-run. Compare the two programs on the same support, as the penguin pipeline does
-(`../../penguins/cet/README.md`, "Sampled ancestor at the root").
+model. (The window check's `window-check/*-root-sa.*` files and the rerun calibration were made
+with code from #170 on.)
+- `run-chain.R` records the model in the checkpoint (`rootSA`) and in `progress.txt`. It already
+  refuses to resume under another build (`BuildId()`), so no chain can change model mid-run.
+- `bayes-factors.R combine` stops if the chains it bridges mix the two models, and writes the
+  model to `cet-model.txt`. Chains that record no model, including all of #134's, need
+  `CET_BF_MODEL=restricted` (or `full`): the posterior puts almost no mass on the state, so their
+  trees cannot tell the models apart.
+- `summarise.R` has no root-sampled-ancestor filter and does not report P(root SA): the
+  comparator's posterior puts no mass there (deviation 4), so the two programs' posteriors
+  agree on either support. The marginal likelihoods differ by log P(no root SA) under each
+  prior, which is why combine refuses a mix.
 
 ## Time origin and conditioning
 

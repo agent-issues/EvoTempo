@@ -114,7 +114,7 @@ TreeFacts <- function(tr) {
   tipEdge <- match(seq_len(nTip), tr$edge[, 2])
   sa <- tr$edge.length[tipEdge] < 1e-8 & tr$tip.label %in% fossils
   # A sampled ancestor at the root (zero-length tip whose parent is the root):
-  # RevBayes allows it; EvoTempo's samplers do not (.NoRootAncestor)
+  # RevBayes allows it; EvoTempo's samplers allow it from #170 on (#175)
   rootSA <- any(sa & tr$edge[tipEdge, 1] == nTip + 1L)
   pp <- prop.part(tr)
   sizes <- lengths(pp)
@@ -211,15 +211,13 @@ LoadRb <- function(dir) {
   list(params = params, nwk = tr$fbd_tree[keep], n = nrow(lg), lastIteration = max(lg$Iteration))
 }
 analyses <- list()
-cetRestricted <- list()
+cellDirs <- list()
 for (cell in c("b0g0", "b0g1", "b1g0", "b1g1")) {
   dirs <- sort(Sys.glob(file.path(cetRoot, paste0(cell, "_run*"))))
   dirs <- dirs[grepl("_run[0-9]+$", dirs)]
   analyses[[cell]] <- stats::setNames(lapply(dirs, LoadCet), basename(dirs))
-  if (length(dirs)) cetRestricted[[cell]] <- CetRestricted(dirs, Sys.getenv("STAGE1_CET_MODEL"))
+  cellDirs[[cell]] <- dirs
 }
-cetModelNote <- sprintf("CET %s: %s (#175)", names(cetRestricted), ifelse(unlist(cetRestricted),
-  "no sampled ancestor at the root (EvoTempo before #170)", "full model, root sampled ancestor allowed"))
 for (clock in c("strict", "ucln")) {
   dirs <- sort(Sys.glob(file.path(rbRoot, paste0(clock, "_run*"))))
   if (length(dirs)) analyses[[paste0("revbayes_", clock)]] <- stats::setNames(lapply(dirs, LoadRb), basename(dirs))
@@ -229,6 +227,12 @@ rungs <- list()
 rungDirs <- list.dirs(cetRoot, recursive = FALSE)
 rungDirs <- rungDirs[grepl("^b[0-9.]+g[0-9.]+_run[0-9]+$", basename(rungDirs)) &
                        !sub("_run[0-9]+$", "", basename(rungDirs)) %in% productionCells]
+# One model for every CET chain, cells and rungs alike (#175 review, M1):
+# CetRestricted() stops on a mix
+cetAll <- CetRestricted(c(unlist(cellDirs), rungDirs), Sys.getenv("STAGE1_CET_MODEL"))
+cetRestricted <- lapply(Filter(length, cellDirs), function(d) cetAll)
+cetModelNote <- sprintf("CET chains (cells and rungs): %s (#175)", if (isTRUE(cetAll)) {
+  "no sampled ancestor at the root (EvoTempo before #170)" } else "full model, root sampled ancestor allowed")
 for (cell in sort(unique(sub("_run[0-9]+$", "", basename(rungDirs))))) {
   dirs <- sort(rungDirs[sub("_run[0-9]+$", "", basename(rungDirs)) == cell])
   rungs[[cell]] <- stats::setNames(lapply(dirs, LoadCet), basename(dirs))
@@ -437,7 +441,8 @@ comparison <- rbind(comparison, do.call(rbind, lapply(pairs, function(pr) {
   se <- sqrt(stats::var(m1) / length(m1) + stats::var(m2) / length(m2))
   data.frame(cet = pr[1], revbayes = pr[2], revbayesDraws = "all", quantity = "P(root sampled ancestor)",
              cetMean = mean(m1), revbayesMean = mean(m2), diff = mean(m1) - mean(m2), se = se,
-             z = if (se > 0) (mean(m1) - mean(m2)) / se else NA, ksD = NA)
+             # no z against a structural zero (restricted CET chains)
+             z = if (se > 0 && !isTRUE(cetAll)) (mean(m1) - mean(m2)) / se else NA, ksD = NA)
 })))
 print(comparison, digits = 4, row.names = FALSE)
 utils::write.csv(comparison, file.path(outDir, "comparison.csv"), row.names = FALSE)

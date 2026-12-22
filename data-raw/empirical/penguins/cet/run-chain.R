@@ -226,13 +226,20 @@ if (file.exists(ckpFile)) {
     stop(sprintf("%s holds a chain with seed %s; this run has seed %s (CET_SEED)",
                  ckpFile, format(ckp$seed, digits = 12), format(seed, digits = 12)))
   }
-  ckpRootSA <- isTRUE(ckp$rootSA)
+  # A checkpoint without the field (before #175, or an older run-chain.R under
+  # a build from #170 on) records no model: the chain's trees decide, as in
+  # CetRestricted() (ml-helpers.R)
+  ckpRootSA <- if (is.null(ckp$rootSA)) {
+    ChainRootSADraws(outDir)[["rootSA"]] > 0
+  } else {
+    isTRUE(ckp$rootSA)
+  }
   if (!identical(ckpRootSA, rootSA)) {
     stop(sprintf(paste("%s holds a chain of the model %s a sampled ancestor at the root%s;",
                        "this build of EvoTempo samples the model %s it (#170, #175).",
                        "Start a new chain, or resume under a build like the chain's"),
                  ckpFile, if (ckpRootSA) "with" else "without",
-                 if (is.null(ckp$rootSA)) " (unrecorded: checkpoint from before #175)" else "",
+                 if (is.null(ckp$rootSA)) " (unrecorded before #175; judged from its trees)" else "",
                  if (rootSA) "with" else "without"))
   }
   if (!is.null(ckp$build) && !identical(ckp$build, build)) {
@@ -339,7 +346,12 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
               location = model$location, scheme = model$scheme,
               swapInterval = swapInterval,
               startTree = startTree, startTreeMd5 = startTreeMd5,
-              rootSA = rootSA, build = if (is.null(ckp) || is.null(ckp$build)) build else ckp$build,
+              rootSA = rootSA,
+              # the build that started the chain; one resumed from a checkpoint
+              # without a record keeps none, rather than the resuming build's
+              build = if (is.null(ckp)) build else if (is.null(ckp$build)) {
+                list(version = NA_character_, sha = "unrecorded (before #175)", md5 = NA_character_)
+              } else ckp$build,
               start = if (is.null(ckp)) list(par = startPar, info = startInfo) else ckp$start)
   tmp <- paste0(ckpFile, ".tmp")
   saveRDS(ckp, tmp)

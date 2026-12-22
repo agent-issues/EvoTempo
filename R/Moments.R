@@ -157,7 +157,7 @@ TempoDistribution <- function(times, Q, lambda, mu, start, normalize = TRUE,
 #' diversity, and equals \eqn{\sum_k r_k p_k}.
 #' For a valid tridiagonal generator, the eigenpair is found by a bisection in
 #' which the entries of `Q` never cancel, so it is accurate however widely they
-#' range; with no net diversification the detailed-balance law is returned
+#' range; if every bin has the same net rate, the detailed-balance law is returned
 #' directly.
 #'
 #' @inheritParams ExtinctionProbability
@@ -189,16 +189,17 @@ TempoEquilibrium <- function(Q, lambda = 0, mu = 0) {
   up <- Q[cbind(lower, lower + 1L)]
   down <- Q[cbind(lower + 1L, lower)]
   if (all(Q[abs(row(Q) - col(Q)) > 1L] == 0) && all(up > 0) && all(down > 0)) {
-    if (all(r == 0)) {
-      logPi <- c(0, cumsum(log(up) - log(down)))
-      p <- exp(logPi - max(logPi))
-      return(list(p = p / sum(p), growth = 0))
-    }
     # .EquilibriumCpp() takes the rows of Q to sum to zero: add any real excess
     # to r, but not round-off, which may dwarf the growth rate
     excess <- rowSums(Q)
     roundOff <- abs(excess) <= 4 * .Machine[["double.eps"]] * rowSums(abs(Q))
-    return(.EquilibriumCpp(up, down, r + ifelse(roundOff, 0, excess)))
+    r <- r + ifelse(roundOff, 0, excess)
+    if (all(r == r[[1]])) {
+      logPi <- c(0, cumsum(log(up) - log(down)))
+      p <- exp(logPi - max(logPi))
+      return(list(p = p / sum(p), growth = r[[1]]))
+    }
+    return(.EquilibriumCpp(up, down, r))
   }
   eig <- eigen(t(Q) + diag(r))
   dominant <- which.max(Re(eig[["values"]]))

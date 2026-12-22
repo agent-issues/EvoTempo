@@ -129,8 +129,10 @@ Acceptance rates, move counts and the state are those of the cold level.
 
 \code{logPost} includes the density of the sampled tempo paths, which changes with
 their number of jumps, so it can rise by thousands without a better fit. Use
-it to check mixing, not to compare samples or models; the fit to the
-characters is their log-likelihood alone, which \code{\link[=MkLikelihood]{MkLikelihood()}} evaluates.
+it to check mixing, not to compare samples or models. The fit to the
+characters is their log-likelihood alone: \code{\link[=MkLikelihood]{MkLikelihood()}} evaluates it, given
+branch lengths in expected changes, which depend on the tempo paths and are not
+stored in \code{samples}.
 }
 \description{
 Samples parameters jointly with the tempo path on every branch of a time

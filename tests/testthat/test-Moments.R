@@ -119,8 +119,50 @@ test_that("Equilibrium agrees with a dense eigensolver at moderate rates", {
       p <- abs(Re(eig$vectors[, lead]))
       expect_equal(eq$growth, Re(eig$values[[lead]]), tolerance = 1e-9)
       expect_equal(eq$p, p / sum(p), tolerance = 1e-9)
+      # Each bin's own balance, relative to its share: rare bins count too
+      flow <- as.vector(eq$p %*% (Q - diag(diag(Q))))
+      loss <- eq$growth - (bin$lambda - bin$mu) - diag(Q)
+      expect_lt(max(abs(flow / (loss * eq$p) - 1)), 1e-10)
     }
   }
+})
+
+test_that("Equilibrium resolves rates below the last digit of the net rates", {
+  # Where s is large and mu > lambda, the slowest bin holds nearly all species
+  # and leaves at a rate that vanishes beside its net rate
+  grid <- TempoGrid(26, c(-5, 5), 7)
+  bin <- BinRates(grid, 0.136, 0.47, beta = 0.25)
+  Q <- TempoGenerator(grid, 0.05)
+  eq <- TempoEquilibrium(Q, bin$lambda, bin$mu)
+  # Noda iteration in 700-digit arithmetic
+  expect_equal(eq$growth, -1.157753355829096e-07, tolerance = 1e-13)
+  expected <- c(1, 4.0711326205793597e-19, 8.3484120732566268e-37, 1.1079649834899696e-53)
+  expect_lt(max(abs(eq$p[1:4] / expected - 1)), 1e-11)
+  # The same with the bins in reverse order
+  mirror <- TempoEquilibrium(Q[26:1, 26:1], rev(bin$lambda), rev(bin$mu))
+  expect_lt(max(abs(mirror$p[26:23] / expected - 1)), 1e-11)
+
+  # Equal net rates leave the stationary law, here a discretized Gaussian
+  grid <- TempoGrid(26, c(-5, 5), 5)
+  bin <- BinRates(grid, 0.47, 0.136, beta = 0)
+  Q <- TempoGenerator(grid, 0.05)
+  gaussian <- dnorm(grid$z) / sum(dnorm(grid$z))
+  expect_equal(TempoEquilibrium(Q, bin$lambda, bin$mu)$p, gaussian, tolerance = 1e-13)
+  # Almost equal net rates: the solver, not the closed form
+  fastest <- replace(numeric(26), 26, 1e-15)
+  nearly <- TempoEquilibrium(Q, bin$lambda + fastest, bin$mu)
+  expect_equal(nearly$p, gaussian, tolerance = 1e-9)
+})
+
+test_that("Round-off in Q's diagonal does not reach the growth rate", {
+  grid <- TempoGrid(16, c(-3, 3), 12, location = "bm")
+  Q <- TempoGenerator(grid, 0.306)
+  bin <- BinRates(grid, 0.47, 0.136)
+  rounded <- Q
+  diag(rounded) <- diag(Q) * (1 + rep_len(c(2, -2), 16) * .Machine$double.eps)
+  expect_identical(TempoEquilibrium(rounded, bin$lambda, bin$mu),
+                   TempoEquilibrium(Q, bin$lambda, bin$mu))
+  expect_equal(TempoEquilibrium(Q - 0.1 * diag(16))$growth, -0.1, tolerance = 1e-13)
 })
 
 test_that("Equilibrium handles equal and tiny net rates", {

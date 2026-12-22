@@ -37,21 +37,16 @@ class Elimination {
     for (int k = K_ - 1; k >= 0; --k) {
       bottom_[k] = c - r_[k] + (k + 1 < K_ ? FromAbove(k) : 0.0);
     }
-    // Join the two eliminations where their equation is closest to singular
+    // Join the two eliminations at the least defect, i.e. near the mode of the
+    // product of the left and right eigenvectors
     int join = 0;
     double least = std::numeric_limits<double>::infinity();
     for (int k = 0; k < K_; ++k) {
-      double defect = c - r_[k], size = std::fabs(defect);
-      if (k) {
-        defect += FromBelow(k);
-        size += down_[k - 1];
-      }
-      if (k + 1 < K_) {
-        defect += FromAbove(k);
-        size += up_[k];
-      }
-      if (std::fabs(defect) < least * size) {
-        least = std::fabs(defect) / size;
+      const double defect = std::fabs(
+        c - r_[k] + (k ? FromBelow(k) : 0.0) + (k + 1 < K_ ? FromAbove(k) : 0.0)
+      );
+      if (defect < least) {
+        least = defect;
         join = k;
       }
     }
@@ -83,13 +78,11 @@ class Elimination {
   const NumericVector up_, down_, r_;
   std::vector<double> top_, bottom_;
 };
-}  // namespace
 
-// [[Rcpp::export(name = ".EquilibriumCpp")]]
-List EquilibriumCpp(NumericVector up, NumericVector down, NumericVector r) {
-  Elimination solve(up, down, r);
-  // The growth rate is a weighted mean of r.  Bisect to adjacent doubles, on
-  // a log scale while the bounds differ by orders of magnitude
+// Least double found to exceed the growth rate, a weighted mean of r.  Bisects
+// to adjacent doubles, on a log scale while the bounds differ by orders of
+// magnitude
+double Growth(Elimination& solve, const NumericVector& r) {
   double lo = min(r), hi = max(r);
   hi += std::max(4 * std::numeric_limits<double>::epsilon() * std::fabs(hi),
                  std::numeric_limits<double>::min());
@@ -106,5 +99,23 @@ List EquilibriumCpp(NumericVector up, NumericVector down, NumericVector r) {
     (solve.Exceeds(c) ? hi : lo) = c;
   }
   solve.Exceeds(hi);
-  return List::create(_["p"] = solve.Equilibrium(hi), _["growth"] = hi);
+  return hi;
+}
+}  // namespace
+
+// [[Rcpp::export(name = ".EquilibriumCpp")]]
+List EquilibriumCpp(NumericVector up, NumericVector down, NumericVector r) {
+  Elimination rough(up, down, r);
+  const double growth = Growth(rough, r);
+  // The growth rate may differ from a bin's net rate by less than its last
+  // digit, and that difference sets p: solve again relative to the nearest rate
+  double origin = r[0];
+  for (double rk : r) {
+    if (std::fabs(rk - growth) < std::fabs(origin - growth)) origin = rk;
+  }
+  const NumericVector shifted = r - origin;
+  Elimination solve(up, down, shifted);
+  const double offset = Growth(solve, shifted);
+  return List::create(_["p"] = solve.Equilibrium(offset),
+                      _["growth"] = origin + offset);
 }

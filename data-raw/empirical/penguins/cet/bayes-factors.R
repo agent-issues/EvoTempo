@@ -10,11 +10,11 @@
 # have no counterpart (the tree-only evidence would integrate over every
 # labelled time tree), but the bridge does: all four cells share one state
 # space x = (time tree, tip ages, tempo paths and bins, lambda, mu, psi, theta,
-# s, rate) and one prior on it, so for cells A and B
+# s, rate, alpha) and one prior on it, so for cells A and B
 #   log q_B(x) - log q_A(x) = [log p(T, paths | Theta, beta_B)
 #                               - log p(T, paths | Theta, beta_A)]
-#                            + [log Mkv(D | T, paths, rate, gamma_B)
-#                               - log Mkv(D | T, paths, rate, gamma_A)],
+#                            + [log Mkv(D | T, paths, rate, alpha, gamma_B)
+#                               - log Mkv(D | T, paths, rate, alpha, gamma_A)],
 # both terms computable at any recorded state, and two-sample bridge sampling
 # (Meng & Wong 1996; BridgeTwo() as rung 7) on draws from both posteriors
 # estimates log Z_B / Z_A, the Bayes factor for all the data (characters, tip
@@ -101,6 +101,9 @@
 # cross.csv evaluated under another cap, naming the mismatch (#105 delta
 # review, C1-C4); ladder chains, which have no cross.csv, are fingerprinted
 # before and after combine reads them.
+# The character model (#47: ambiguity sets, Gamma rates among characters) is
+# recorded in each checkpoint, not in the label: eval refuses a chain of another
+# model than common.R's, and combine refuses a mix.
 # eval: no earlier cross.csv survives any stop of this run, including one
 # before the package loads or the tolerances are read (#105 review, R105-1)
 local({
@@ -146,12 +149,14 @@ LogAugAt <- function(state, beta, gamma) {
     infeasibleProposal = function(e) -Inf
   )
 }
+# Unpowered character log-likelihood (Mkv correction and Gamma mixture at the
+# state's alpha), as charLL in seg*_samples.csv
 CharLLAt <- function(state, gamma, characters) {
   model <- CetModel(0, gamma)
   x <- TempoGrid(model$nBin, model$zRange, state$par$s, model$location)$x
-  PartitionedMk(state$tree, characters,
-                get(".CharacterLengths", .ns)(state$tree, x, state$paths, state$par$rate, gamma),
-                power = 1)
+  CetMk(state$tree, characters,
+        get(".CharacterLengths", .ns)(state$tree, x, state$paths, state$par$rate, gamma),
+        alpha = state$par$alpha, power = 1)
 }
 
 if (args[[1]] == "eval") {
@@ -175,6 +180,10 @@ if (args[[1]] == "eval") {
   }
   if (ckp$mkv != me$mkv) {
     stop(sprintf("%s records mkv %s, but its label says %s", ckpFile, ckp$mkv, me$mkv))
+  }
+  if (!identical(CharModelOf(ckp), CharModelTag())) {
+    stop(sprintf("%s records character model '%s'; this eval has '%s' (CET_NRATECAT; #47)", ckpFile,
+                 CharModelOf(ckp), CharModelTag()))
   }
   for (f in c("beta", "gamma", "power")) {
     if (!is.null(ckp[[f]]) && !isTRUE(all.equal(ckp[[f]], me[[f]]))) {
@@ -222,7 +231,7 @@ if (args[[1]] == "eval") {
   s <- LoadSamples(dir)
   states <- LoadStates(dir)
   stopifnot(length(states) == nrow(s$samples))
-  sameTips <- vapply(states, function(st) identical(st$tree$tipLabel, rownames(dat$characters)), TRUE)
+  sameTips <- vapply(states, function(st) identical(st$tree$tipLabel, dat$characters$tipLabel), TRUE)
   if (!all(sameTips)) {
     stop(sprintf("%s: %d of %d states have a tip order other than the character rows of %s",
                  basename(dir), sum(!sameTips), length(states), startTree))
@@ -233,7 +242,7 @@ if (args[[1]] == "eval") {
     st <- states[[i]]
     aug <- vapply(betas, function(b) LogAugAt(st, b, me$gamma), 0)
     chr <- vapply(gammas, function(g) CharLLAt(st, g, dat$characters), 0)
-    lp <- sum(vapply(names(priors), function(p) priors[[p]](st$par[[p]]), 0))
+    lp <- CetLogPrior(st$par, priors)  # alpha included
     # The chain's logPost includes the origin age prior (TempoMCMC() adds the
     # prior of a free start age since #56; CetMoves() sets originAge = 1).  It
     # is the same for every model point, so it cancels in the Bayes factors
@@ -425,6 +434,11 @@ names(cross) <- ch$label
 # alone would miss them (#177 review, D3)
 cetRestricted <- CetRestricted(unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut]),
                                Sys.getenv("CET_BF_MODEL"))
+# One character model for every chain used (#47)
+charModelProblem <- CharModelProblems(unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut]))
+if (length(charModelProblem)) {
+  stop("combine: ", charModelProblem, "; no Bayes factor is reported.", call. = FALSE)
+}
 # Refuse a cross.csv whose chain has changed since eval read it, or that does
 # not record what eval read (#103 review, R103-2), or that did not pass eval's
 # checks at the stricter of combine's and eval's tolerances, or predates them

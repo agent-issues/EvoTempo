@@ -1,5 +1,5 @@
 #NEXUS
-[Penguin morphology for the CET comparator, Mkv partition K = 6: columns 11 19 106 146 of ../../../penguins_morph.nex; ambiguous cells as missing]
+[Penguin morphology for the CET comparator, Mkv partition K = 6: columns 11 19 106 146 of ../../../penguins_morph.nex; ambiguous cells as sets]
 BEGIN DATA;
   DIMENSIONS NTAX=55 NCHAR=4;
   FORMAT DATATYPE=STANDARD MISSING=? GAP=- SYMBOLS="012345";
@@ -15,7 +15,7 @@ BEGIN DATA;
   Eudyptes_filholi              12?4
   Eudyptes_moseleyi             1244
   Eudyptes_pachyrhynchus        1244
-  Eudyptes_robustus             12?4
+  Eudyptes_robustus             12{45}4
   Eudyptes_schlegeli            12?4
   Eudyptes_sclateri             1044
   Eudyptula_minor               0534

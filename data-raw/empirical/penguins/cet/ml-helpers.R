@@ -206,3 +206,27 @@ CetRestricted <- function(dirs, override = "", draws = ChainRootSADraws, inferRe
   }
   !full[[1]]
 }
+
+# Character model (#47).  run-chain.R records it in the checkpoint
+# (`charModel`, CharModelTag() in common.R); chains from before #47 record none
+# and had ambiguous cells as unknown and no rate variation among characters.
+# The chain labels do not tell the two apart.
+CharModelOf <- function(ckp) {
+  if (is.null(ckp$charModel)) {
+    "Mk, ambiguous cells unknown, equal rates (unrecorded, before #47)"
+  } else {
+    ckp$charModel
+  }
+}
+# Problem line (naming the chains) if the chains in `dirs` do not share one
+# character model; a directory without a checkpoint is not judged
+CharModelProblems <- function(dirs) {
+  files <- file.path(dirs, "checkpoint.rds")
+  files <- files[file.exists(files)]
+  model <- vapply(files, function(f) CharModelOf(readRDS(f)), "")
+  if (length(unique(model)) < 2L) return(NULL)
+  byModel <- split(basename(dirname(files)), model)
+  paste("the chains do not share one character model:",
+        paste0(vapply(byModel, paste, "", collapse = ", "), " under '", names(byModel), "'",
+               collapse = "; "))
+}

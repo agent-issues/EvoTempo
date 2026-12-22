@@ -107,7 +107,7 @@ for (l in unique(sub("_run[0-9]+$", "", basename(dirs)))) {
     smp <- do.call(rbind, lapply(f, utils::read.csv))
     tr <- unlist(lapply(sort(Sys.glob(file.path(dd, "seg*_trees.nwk"))), readLines))
     keep <- Keep(nrow(smp))
-    cols <- intersect(c("lambda", "mu", "psi", "theta", "s", "rate", "charLL",
+    cols <- intersect(c("lambda", "mu", "psi", "theta", "s", "rate", "alpha", "charLL",
                         "rootBin", "meanX", "nAncestor", "treeLength", "clock"), names(smp))
     list(params = smp[keep, cols], trees = read.tree(text = tr[keep]))
   })
@@ -124,7 +124,7 @@ if (!is.null(rbRoot)) {
       tt <- utils::read.delim(sub("\\.log$", ".trees", f), stringsAsFactors = FALSE)
       n <- min(nrow(lg), nrow(tt))
       keep <- Keep(n)
-      cols <- intersect(c("lambda", "mu", "psi", "clock_morph", "ucld_sd", "Posterior",
+      cols <- intersect(c("lambda", "mu", "psi", "clock_morph", "alpha_morph", "ucld_sd", "Posterior",
                           "Likelihood", "num_samp_anc", "origin_time"), names(lg))
       list(params = lg[seq_len(n)[keep], cols, drop = FALSE],
            trees = read.tree(text = gsub("\\[[^]]*\\]", "", tt[[ncol(tt)]][seq_len(n)[keep]])))

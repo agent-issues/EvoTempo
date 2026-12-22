@@ -19,11 +19,15 @@
 #                    the same command to continue from the checkpoint
 #   CET_POWER        power on the character likelihood (default 1)
 #   CET_MKV          Mkv correction: "pattern" (default; one per missing-data
-#                    pattern, as RevBayes coding = "variable"), "allTips" (the
-#                    variant before #65) or "none".  A non-default variant is
-#                    part of the label (<cell>_mkv<variant>[_t<power>]), and
-#                    every variant is stored in the checkpoint and checked on
+#                    pattern, as RevBayes coding = "variable") or "none"
+#                    ("allTips", the variant before #65, was retired with
+#                    #47).  A non-default variant is part of the label
+#                    (<cell>_mkv<variant>[_t<power>]), and every variant is stored in the checkpoint and checked on
 #                    resume (#74)
+#   CET_NRATECAT     Gamma rate categories among characters (default 4; 1 is a
+#                    diagnostic variant without rate variation).  Not part of the
+#                    label: the checkpoint records the character model, and a
+#                    resume under another stops (#47)
 #   CET_SEED         RNG seed.  Default: 1000 * cell + rep for the production cells
 #                    (cell 1-4, power 1, default Mkv variant); for any other
 #                    chain a seed derived from its full label (DefaultSeed()),
@@ -51,10 +55,11 @@
 #                    any differs (#76)
 #   CET_STATES       "true" (default) to save per-sample states for
 #                    bayes-factors.R
-# Outputs per segment k: seg<k>_samples.csv (TempoMCMC() samples plus charLL,
-# the character log-likelihood; logPrior, the log prior of the parameters,
-# as in bayes-factors.R's cross.csv; logOriginPrior, the log prior of the
-# origin age, which TempoMCMC()'s logPost also includes; and the iteration),
+# Outputs per segment k: seg<k>_samples.csv (TempoMCMC() samples, alpha
+# included, plus charLL, the character log-likelihood (Mkv correction and Gamma
+# mixture included) at power 1; logPrior, the log prior of the parameters,
+# alpha included, as in bayes-factors.R's cross.csv; logOriginPrior, the log
+# prior of the origin age, which TempoMCMC()'s logPost also includes; and the iteration),
 # seg<k>_trees.nwk,
 # seg<k>_states.rds; acceptance.csv (per segment); checkpoint.rds (state at the
 # end of the last complete segment; written atomically; it records whether
@@ -150,6 +155,7 @@ startTreeMd5 <- unname(tools::md5sum(startTree))
 dat <- LoadPenguins(startTree)
 model <- CetModel(beta, gamma)
 priors <- CetPriors()
+charPriors <- CetCharPriors()
 moves <- CetMoves(dat$tree, dat$characters, model)
 Progress <- function(...) {
   cat(sprintf(...), "\n", file = file.path(outDir, "progress.txt"), append = TRUE)
@@ -189,6 +195,12 @@ if (file.exists(ckpFile)) {
                  ckpFile, ckpMkv, format(ckp$power), format(ckp$beta), format(ckp$gamma),
                  mkv, format(power), format(beta), format(gamma)))
   }
+  # The character model (#47): ambiguity sets and Gamma rates; checkpoints
+  # written before record none
+  if (!identical(CharModelOf(ckp), CharModelTag())) {
+    stop(sprintf("%s holds a chain with character model '%s'; this run has '%s': start a new chain",
+                 ckpFile, CharModelOf(ckp), CharModelTag()))
+  }
   if (!is.null(ckp$startTree) &&
       (!identical(ckp$startTree, startTree) || !identical(ckp$startTreeMd5, startTreeMd5))) {
     stop(sprintf("%s started from %s (md5 %s); this run would load %s (md5 %s)", ckpFile,
@@ -210,7 +222,7 @@ if (file.exists(ckpFile)) {
                        "CET_NCHAIN = %d, CET_DELTA_HEAT = %g, CET_SWAP = %g"),
                  ckpFile, ckpChains, nChain, deltaHeat, swapInterval))
   }
-  if (!identical(ckp$captured$st$tree$tipLabel, rownames(dat$characters))) {
+  if (!identical(ckp$captured$st$tree$tipLabel, dat$characters$tipLabel)) {
     stop("the checkpoint's tip order differs from the character rows of ", startTree)
   }
   # Seed and cell origin (#93): a job that names the production chain's
@@ -281,6 +293,7 @@ if (file.exists(ckpFile)) {
            format(Sys.time()), label, rep, beta, gamma, power, mkv, format(seed, digits = 12),
            model$nBin, nIter, burnin, thin, seg,
            paste(names(moves), moves, sep = "=", collapse = " "))
+  Progress("%s character model: %s", format(Sys.time()), CharModelTag())
   Progress("%s EvoTempo %s (%s, md5 %s): sampled ancestor at the root %s (#175)", format(Sys.time()),
            build$version, build$sha, build$md5, if (rootSA) "allowed" else "not allowed (build before #170)")
   Progress("%s start tree %s (md5 %s); start parameters (CetStart(%d), %d draw(s), start logPost %.2f): %s",
@@ -298,14 +311,15 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
     run <- TempoMCMC(dat$tree, model, startPar, priors, nIter = seg, burnin = burnin,
                      thin = thin, nSlice = nSlice, moves = moves,
                      characters = dat$characters, agePriors = CetAgePriors(),
-                     nChain = nChain, deltaHeat = deltaHeat, swapInterval = swapInterval)
+                     charPriors = charPriors, nChain = nChain, deltaHeat = deltaHeat,
+                     swapInterval = swapInterval)
   } else {
     .cet$resume <- ckp$captured
     run <- TempoMCMC(ckp$captured$st$tree, model, ckp$captured$st$par, priors,
                      nIter = seg, burnin = 0, thin = thin, nSlice = nSlice,
                      moves = moves, characters = dat$characters,
-                     agePriors = CetAgePriors(), nChain = nChain, deltaHeat = deltaHeat,
-                     swapInterval = swapInterval)
+                     agePriors = CetAgePriors(), charPriors = charPriors, nChain = nChain,
+                     deltaHeat = deltaHeat, swapInterval = swapInterval)
     stopifnot(.cet$injected)
     LogResumedMoves()
   }
@@ -314,11 +328,9 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
   stopifnot(length(rec) == nrow(run$samples))
   smp <- run$samples
   smp$charLL <- vapply(rec, `[[`, 0, "charLL")
-  # logPrior: the parameters only, as cross.csv; the origin age prior, which
-  # the chain's logPost includes, is a separate column (#74)
-  smp$logPrior <- vapply(seq_len(nrow(smp)), function(i) {
-    sum(vapply(names(priors), function(p) priors[[p]](rec[[i]]$state$par[[p]]), 0))
-  }, 0)
+  # logPrior: the parameters (with alpha), as cross.csv; the origin age prior,
+  # which the chain's logPost includes, is a separate column (#74)
+  smp$logPrior <- vapply(rec, function(r) CetLogPrior(r$state$par, priors, charPriors), 0)
   smp$logOriginPrior <- vapply(rec, function(r) CetAgePriors()$origin(
     r$state$tree$age[[r$state$tree$root]] + r$state$tree$stem), 0)
   smp$iteration <- (k - 1) * seg + seq(thin, seg, by = thin)
@@ -340,7 +352,8 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
                        col.names = !file.exists(swapFile), append = file.exists(swapFile))
   }
   ckp <- list(segment = k, captured = .cet$captured, label = label, beta = beta, gamma = gamma,
-              power = power, mkv = mkv, rep = rep, thin = thin, seg = seg,
+              power = power, mkv = mkv, nRateCat = .cet$nRateCat,
+              charModel = CharModelTag(), rep = rep, thin = thin, seg = seg,
               nBin = model$nBin, zMax = if (is.null(ckp)) max(model$zRange) else ckp[["zMax"]], seed = if (is.null(ckp)) seed else ckp$seed,
               cell = if (is.null(ckp)) cell else ckp$cell,
               location = model$location, scheme = model$scheme,

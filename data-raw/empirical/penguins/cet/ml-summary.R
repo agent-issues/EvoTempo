@@ -14,7 +14,7 @@
 #   cells (edges b0g0 -> b0g1 and b1g0 -> b1g1).
 #
 # What each side estimates.  Both anneal only the character likelihood: CET
-# raises PartitionedMk() to the power t (common.R), RevBayes's powerPosterior()
+# raises the character likelihood (CetMk(), common.R) to the power t, RevBayes's powerPosterior()
 # only the clamped phy_morph nodes.  The tree (FBD with tip-age intervals),
 # clock and FBD parameters stay at their prior, so each estimates
 #   log p(characters | tip-age intervals, model) = log E_prior[ L(characters) ],
@@ -150,6 +150,10 @@ cet <- cet[cet$exists, ]
 # that wrote <bayes-factors.csv> recorded its chains' model (cet-model*.txt):
 # they must agree
 cetRestricted <- CetRestricted(unique(cet$dir), Sys.getenv("ML_CET_MODEL"))
+# One character model for every CET chain (#47).  RevBayes output records none:
+# the comparator has Gamma rates and ambiguity sets from the same change on
+charModelProblem <- CharModelProblems(unique(cet$dir))
+if (length(charModelProblem)) stop("ml-summary.R: ", charModelProblem, call. = FALSE)
 bfModelFile <- file.path(dirname(bfFile), sub("^bayes-factors", "cet-model", sub("\\.csv$", ".txt", basename(bfFile))))
 if (file.exists(bfFile) && !is.na(cetRestricted)) {
   if (!file.exists(bfModelFile)) {

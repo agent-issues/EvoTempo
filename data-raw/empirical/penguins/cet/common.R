@@ -1,29 +1,21 @@
 # Penguin CET pipeline: definitions shared by run-chain.R, bayes-factors.R and
 # summarise.R.  Source from the package root after loading EvoTempo.
 #
-# The engine (EvoTempo on origin-root-age-18, PR #43) lacks four things this
-# empirical analysis needs; as in rung 7 (data-raw/rung7-power.R), this file
-# rebinds two functions inside the EvoTempo namespace for the duration of a
-# run, without changing the package:
+# The characters use the package's model (#47, #97, #98), as the Hymenoptera
+# pipeline: MkCharacters() with the number of states of each character
+# (K = 2-7), ambiguity sets, the Mkv correction per missing-data pattern
+# (coding = "variable", as RevBayes dnPhyloCTMC(coding = "variable"); #65) and
+# Gamma(4) rates among characters, whose shape alpha is a parameter of
+# TempoMCMC() (start$alpha) with prior Exp(1) (CetCharPriors()).  Until #47 this
+# file scored the characters itself (PartitionedMk()), without rate variation
+# and with ambiguous cells as unknown.
 #
-# 1. MkLikelihood() takes one number of states for all characters, and no
-#    ascertainment correction.  The penguin matrix has partitions with K = 2-7
-#    states and only variable characters, so the rebound MkLikelihood() scores
-#    each K-partition separately and applies the Mkv correction (Lewis 2001)
-#    per missing-data pattern, as RevBayes dnPhyloCTMC(coding = "variable")
-#    does (#65): for each partition and each distinct set of observed tips
-#    among its characters, log L - n_pattern log(1 - K P(all observed tips in
-#    state 0)), with P from a constant dummy column in which the unobserved
-#    tips are unknown (ConstantPatternLogLik()).  Under symmetric Mk with a
-#    uniform root, P(all observed tips in state j) is the same for every j.
-#    `.cet$mkv = "allTips"` (environment CET_MKV; part of the chain label
-#    and checkpoint, see run-chain.R) restores the earlier
-#    variant (one constant column with every tip observed, which
-#    under-corrects when tips are missing); "none" drops the correction.  The rebound function also raises the
-#    character likelihood, correction included, to a power (`.cet$power`)
-#    for character-power stepping-stone runs.  It applies only to character
-#    matrices that carry the attributes "parts" and "mkv" (from
-#    LoadPenguins()).
+# What the engine still lacks, this file adds by rebinding two functions inside
+# the EvoTempo namespace for the duration of a run, without changing the package:
+#
+# 1. The rebound MkLikelihood() (CetMk()) raises the character likelihood, Mkv
+#    correction and Gamma mixture included, to a power (`.cet$power`) for
+#    character-power stepping-stone runs.
 # 2. TempoMCMC() returns no per-sample trees or states.  The rebound
 #    .TreeStats(), which TempoMCMC() calls at every stored sample, reads the
 #    chain state `st` from its caller's frame and records the tree (Newick),
@@ -31,11 +23,11 @@
 #    log-likelihood.
 # 3. TempoMCMC() cannot checkpoint or resume.  The same hook captures, at
 #    every stored sample, everything that the sampling phase carries from one
-#    iteration to the next (st, step sizes, move counts, the RNG state); on
-#    the first call of a run (TempoMCMC() calls .TreeStats() once before its
-#    loop) it can inject a captured state, so a chain runs as a series of
-#    segments that continue each other exactly (run-chain.R; tested in
-#    smoke.sh).  With Metropolis-coupled chains it captures and injects
+#    iteration to the next (st, step sizes, that of the alpha move included,
+#    move counts, the RNG state); on the first call of a run (TempoMCMC() calls
+#    .TreeStats() once before its loop) it can inject a captured state, so a
+#    chain runs as a series of segments that continue each other exactly
+#    (run-chain.R; tested in smoke.sh).  With Metropolis-coupled chains it captures and injects
 #    TempoMCMC()'s `mc3` too (every level's state and tuning).
 # 4. Priors are independent per parameter, so the FBD prior of the source
 #    analysis (on net diversification, turnover and sampling proportion) cannot
@@ -46,12 +38,20 @@ suppressMessages(library(ape))
 .ns <- asNamespace("EvoTempo")
 .cet <- new.env()
 .cet$power <- 1
+# Mkv variant: "pattern" (one correction per missing-data pattern) or "none".
+# "allTips" (the correction before #65) can no longer be run (MkvCoding()), but
+# its labels are still read, so that `combine` handles roots that hold such chains
 .cet$mkv <- Sys.getenv("CET_MKV", "pattern")
 stopifnot("CET_MKV must be \"pattern\", \"allTips\" or \"none\"" =
             .cet$mkv %in% c("pattern", "allTips", "none"))
 # Label suffix of a non-default Mkv variant (run-chain.R, bayes-factors.R,
 # check-smoke.R): "" for the default, "_mkv<variant>" otherwise (#74)
 MkvSuffix <- function(mkv = .cet$mkv) if (mkv == "pattern") "" else paste0("_mkv", mkv)
+# Number of discrete Gamma rate categories among characters, as the comparator
+# (fnDiscretizeGamma(alpha_morph, alpha_morph, 4)).  CET_NRATECAT = 1 (no rate
+# variation; alpha is then not a parameter) is a diagnostic variant
+.cet$nRateCat <- as.integer(Sys.getenv("CET_NRATECAT", "4"))
+stopifnot("CET_NRATECAT must be a whole number >= 1" = isTRUE(.cet$nRateCat >= 1L))
 .cet$records <- list()
 .cet$resume <- NULL
 .cet$captured <- NULL
@@ -61,187 +61,44 @@ if (!exists(".mkOriginal")) {
   .statsOriginal <- get(".TreeStats", .ns)
 }
 
-PartitionedMk <- function(tree, characters, lengths, nState = 2L,
-                          engine = getOption("EvoTempo.engine", "cpp"),
-                          power = .cet$power, mkv = .cet$mkv) {
-  parts <- attr(characters, "parts")
-  if (is.null(parts)) {
-    return(.mkOriginal(tree, characters, lengths, nState, engine))
+# ---- Characters -----------------------------------------------------------------
+# Coding of the Mkv variant: "pattern" is RevBayes coding = "variable" (one
+# correction per missing-data pattern, #65); "none" is coding = "all"
+MkvCoding <- function(mkv = .cet$mkv) {
+  switch(mkv, pattern = "variable", none = "all",
+         stop("Mkv variant \"", mkv, "\" cannot be scored: MkCharacters() has \"pattern\" ",
+              "and \"none\" (\"allTips\" was retired with PartitionedMk(), #47)"))
+}
+# Characters of LoadPenguins(): `cells` (taxon x character, row names the tip
+# labels; a state, a set such as "{01}", or "" for unknown) and `partitions`
+# (data/partitions.csv: nState per character)
+CetCharacters <- function(cells, partitions, mkv = .cet$mkv, nRateCat = .cet$nRateCat) {
+  stopifnot(!is.null(rownames(cells)), ncol(cells) == nrow(partitions))
+  MkCharacters(cells, nState = partitions$nState, coding = MkvCoding(mkv), nRateCat = nRateCat)
+}
+# The character model of this run, recorded in the chain's checkpoint: chains of
+# two models have the same label, so a resume, eval, combine and the summaries
+# compare this tag (CharModelOf(), CharModelProblems() in ml-helpers.R)
+CharModelTag <- function(nRateCat = .cet$nRateCat) {
+  paste0("Mk, ambiguity sets, ",
+         if (nRateCat > 1L) sprintf("Gamma(%d) rates, alpha ~ Exp(1)", nRateCat) else "equal rates")
+}
+# The rebound MkLikelihood(): power x the package's character log-likelihood
+# (Mkv correction and Gamma mixture included).  Input other than MkCharacters()
+# goes to the package's function unchanged.
+CetMk <- function(tree, characters, lengths, nState = 2L,
+                  engine = getOption("EvoTempo.engine", "cpp"), alpha = NULL,
+                  power = .cet$power) {
+  if (!inherits(characters, "MkCharacters")) {
+    return(.mkOriginal(tree, characters, lengths, nState, engine, alpha))
   }
   if (power == 0) {
     return(0)
   }
-  tree <- TempoTree(tree)
-  pat <- attr(characters, "mkv")
-  oneCall <- NULL
-  if (.hasMkSet && mkv == "pattern" && identical(engine, "cpp") && !is.null(pat) &&
-      !isFALSE(getOption("EvoTempo.mkCache"))) {
-    # Every partition and constant-pattern matrix in one C++ call; the values,
-    # and the order in which they are combined, are those of the route below
-    s <- MkSetFor(parts, pat, tree[["nTip"]])
-    checking <- !Sys.getenv("EVOTEMPO_MK_CACHE_CHECK") %in% c("", "0")
-    v <- if (checking) {
-      # The handle against the matrices and numbers of states of this call
-      kU <- unique(pat$k)
-      .mkSetLogLik(s$set, tree, lengths,
-                   c(lapply(parts, function(p) p$x), unname(pat$const[as.character(kU)])),
-                   as.integer(c(vapply(parts, function(p) p$k, 0), kU)))
-    } else {
-      .mkSetLogLik(s$set, tree, lengths)
-    }
-    ll <- 0
-    for (i in s$part) {
-      ll <- ll + v[[i]]
-    }
-    oneCall <- power * (ll + -sum(pat$count * log1p(-pat$k * exp(v[s$pattern]))))
-    if (!checking) {
-      return(oneCall)
-    }
-  }
-  ll <- 0
-  for (p in parts) {
-    ll <- ll + .mkOriginal(tree, p$x, lengths, p$k, engine)
-  }
-  ll <- ll + switch(
-    mkv,
-    pattern = {
-      # Without the attribute, ConstantPatternLogLik() would return numeric(0)
-      # and the correction would silently become 0 (#74)
-      stopifnot("characters with \"parts\" need the \"mkv\" attribute (MkvPatterns())" =
-                  !is.null(pat))
-      -sum(pat$count * log1p(-pat$k * exp(PatternLogLik(tree, pat, lengths, engine))))
-    },
-    allTips = -sum(vapply(parts, function(p) {
-      ncol(p$x) * log1p(-p$k * exp(.mkOriginal(tree, p$const, lengths, p$k, engine)))
-    }, 0)),
-    none = 0,
-    stop("`.cet$mkv` must be \"pattern\", \"allTips\" or \"none\""))
-  # Under EVOTEMPO_MK_CACHE_CHECK both routes run: this also checks the handle's
-  # index maps (MkSetFor()), which the C++ check cannot see
-  if (!is.null(oneCall) && !identical(oneCall, power * ll)) {
-    stop("the character likelihood in one call (", format(oneCall, digits = 17),
-         ") differs from one call per matrix (", format(power * ll, digits = 17), ")")
-  }
-  power * ll
+  power * .mkOriginal(tree, characters, lengths, nState, engine, alpha)
 }
 
-# Handle (.MkSet(), #110) to the cached pruners of the partitions `parts` and of
-# the constant-pattern matrices of `pat`, one per K; kept with the attributes it
-# was built from, and rebuilt when PartitionedMk() is given others.  `part` and
-# `pattern` index the values of .MkSetLogLik(): one per partition, then one per
-# pattern, in the order of `pat$k`.  Builds without .MkSet() use the route of
-# one call per matrix.
-.hasMkSet <- exists(".MkSetLogLik", .ns)
-if (.hasMkSet) {
-  .mkSetLogLik <- get(".MkSetLogLik", .ns)
-}
-MkSetFor <- function(parts, pat, nTip) {
-  s <- .cet$mkSet
-  if (is.null(s) || !identical(s$parts, parts) || !identical(s$pat, pat)) {
-    kU <- unique(pat$k)
-    pattern <- integer(length(pat$k))
-    at <- length(parts)
-    for (k in kU) {
-      i <- which(pat$k == k)
-      pattern[i] <- at + seq_along(i)
-      at <- at + length(i)
-    }
-    s <- list(
-      parts = parts, pat = pat, part = seq_along(parts), pattern = pattern,
-      set = get(".MkSet", .ns)(
-        nTip, c(lapply(parts, `[[`, "x"), unname(pat$const[as.character(kU)])),
-        c(vapply(parts, `[[`, 0, "k"), kU),
-        rep(c(FALSE, TRUE), c(length(parts), length(kU)))
-      )
-    )
-    .cet$mkSet <- s
-  }
-  s
-}
-
-# Distinct missing-data patterns within each K-partition: for every pattern,
-# K, the tips observed (logical, one row per tip) and the number of
-# characters that share it
-MkvPatterns <- function(x, nState) {
-  observed <- !is.na(x)
-  # The Mkv conditional assumes that every character varies among its observed
-  # tips; a character constant there (such as character 81, which prepare.R
-  # drops) must be removed first (#74)
-  varies <- apply(x, 2, function(col) length(unique(col[!is.na(col)])) > 1L)
-  if (!all(varies)) {
-    stop("characters constant among their observed tips: ",
-         paste(utils::head(which(!varies), 10), collapse = ", "))
-  }
-  key <- paste(nState, apply(observed, 2, function(o) paste(which(o), collapse = ",")))
-  first <- !duplicated(key)
-  pat <- list(k = nState[first], observed = observed[, first, drop = FALSE],
-              count = tabulate(match(key, key[first]), sum(first)))
-  # A pattern with fewer than two observed tips is constant whatever the
-  # states, so its correction would be log(0)
-  stopifnot(all(colSums(pat$observed) >= 2), sum(pat$count) == ncol(x))
-  # Constant columns per K (observed tips in state 0, the rest unknown)
-  pat$const <- lapply(split(seq_along(pat$k), pat$k), function(i) {
-    ifelse(pat$observed[, i, drop = FALSE], 0L, NA_integer_)
-  })
-  pat
-}
-
-# log P(every observed tip in state 0) under Mk with K states and a uniform
-# root, for each pattern of `pat` (MkvPatterns()): pruning of one constant
-# column per pattern, with the tips not observed in it as unknown.  Under
-# symmetric Mk every partial likelihood of such a column has the form
-# (L0, L1, ..., L1), so two numbers per node and pattern suffice, and all the
-# patterns of all partitions are pruned together.  Same recursion and
-# per-node rescaling as the R engine of MkLikelihood(); check-mkv.R checks it
-# against MkLikelihood() column by column.
-# ConstantPatternLogLik() by the C++ engine, whose pruner caches partial
-# likelihoods between calls (#110), one constant matrix per K.  Builds without
-# .MkSiteLogLik() (before #110) use the R route.
-PatternLogLik <- function(tree, pat, lengths, engine) {
-  if (TempoEngine(engine) != "cpp" || !exists(".MkSiteLogLik", .ns)) {
-    return(ConstantPatternLogLik(tree, pat, lengths))
-  }
-  out <- numeric(length(pat$k))
-  for (k in unique(pat$k)) {
-    i <- which(pat$k == k)
-    out[i] <- get(".MkSiteLogLik", .ns)(tree, pat$const[[as.character(k)]], lengths, k)
-  }
-  out
-}
-
-ConstantPatternLogLik <- function(tree, pat, lengths) {
-  nTip <- tree[["nTip"]]
-  k <- pat$k
-  kU <- unique(k)
-  ki <- match(k, kU)
-  # One column per node (contiguous), one row per pattern
-  L0 <- matrix(1, length(k), nTip + tree[["nNode"]])
-  L1 <- L0
-  L1[, seq_len(nTip)] <- t(1 - pat$observed)
-  kids <- tree[["kids"]]
-  logScale <- 0
-  for (v in tree[["postorder"]]) {
-    a0 <- 1
-    a1 <- 1
-    for (kid in kids[v - nTip, ]) {
-      # Per distinct K: P(stay), and (K - 1) P(move) = 1 - P(stay)
-      stay <- 1 / kU + (kU - 1) / kU * exp(-kU * lengths[[kid]] / (kU - 1))
-      off <- 1 - stay
-      same <- stay + (kU - 2) / (kU - 1) * off
-      l0 <- L0[, kid]
-      l1 <- L1[, kid]
-      a0 <- a0 * (stay[ki] * l0 + off[ki] * l1)
-      a1 <- a1 * ((off / (kU - 1))[ki] * l0 + same[ki] * l1)
-    }
-    scale <- pmax(a0, a1)
-    L0[, v] <- a0 / scale
-    L1[, v] <- a1 / scale
-    logScale <- logScale + log(scale)
-  }
-  root <- tree[["root"]]
-  log((L0[, root] + (k - 1) * L1[, root]) / k) + logScale
-}
-
+# ---- Recording and exact resume -------------------------------------------------
 # Move counts of a resumed segment, on the move names of the running
 # TempoMCMC().  The schedule of this run (`current`) applies, so that a move
 # switched on or rescaled since the checkpoint takes effect (#144), except that
@@ -274,7 +131,7 @@ RecordingStats <- function(tree, lengths = NULL, inverse = NULL) {
     r <- .cet$resume
     if (!is.null(r)) {
       # First call of a resumed segment: continue the captured chain
-      for (v in c("st", "step", "jointStep", "ageStep")) {
+      for (v in c("st", "step", "jointStep", "ageStep", "alphaStep")) {
         assign(v, r[[v]], envir = pf)
       }
       # TempoMCMC() has expanded this run's schedule over its move names;
@@ -287,7 +144,7 @@ RecordingStats <- function(tree, lengths = NULL, inverse = NULL) {
         # tuning of every level; acceptance and swap counters restart
         m <- get("mc3", envir = pf, inherits = FALSE)
         m[c("chain", "slot")] <- r[["mc3"]][c("chain", "slot")]
-        keep <- c("step", "jointStep", "ageStep")
+        keep <- c("step", "jointStep", "ageStep", "alphaStep")
         for (level in seq_along(m[["tune"]])) {
           m[["tune"]][[level]][keep] <- r[["mc3"]][["tune"]][[level]][keep]
           m[["tune"]][[level]][["moves"]] <- AlignMoves(
@@ -307,24 +164,26 @@ RecordingStats <- function(tree, lengths = NULL, inverse = NULL) {
       st[["charLL"]]
     } else {
       chars <- get("characters", envir = pf, inherits = FALSE)
-      if (is.null(chars)) 0 else PartitionedMk(
+      if (is.null(chars)) 0 else CetMk(
         st[["tree"]], chars,
         get(".CharacterLengths", .ns)(st[["tree"]], st[["set"]][["grid"]][["x"]],
                                       st[["paths"]], st[["par"]][["rate"]],
-                                      model[["gamma"]]), power = 1)
+                                      model[["gamma"]]),
+        alpha = st[["par"]][["alpha"]], power = 1)
     }
     .cet$records[[length(.cet$records) + 1L]] <- list(
       newick = TempoNewick(st[["tree"]]), charLL = charLL,
       state = st[c("tree", "par", "paths", "bin")])
     .cet$captured <- list(st = st, step = get("step", pf), jointStep = get("jointStep", pf),
-                          ageStep = get("ageStep", pf), moves = get("moves", pf),
+                          ageStep = get("ageStep", pf), alphaStep = get("alphaStep", pf),
+                          moves = get("moves", pf),
                           requested = .cet$requested, mc3 = get("mc3", pf),
                           seed = get(".Random.seed", globalenv()))
   }
   .statsOriginal(tree, lengths, inverse)
 }
 
-utils::assignInNamespace("MkLikelihood", PartitionedMk, ns = "EvoTempo")
+utils::assignInNamespace("MkLikelihood", CetMk, ns = "EvoTempo")
 utils::assignInNamespace(".TreeStats", RecordingStats, ns = "EvoTempo")
 
 # Newick of a TempoTree, with branch lengths from ages; sampled ancestors are
@@ -375,7 +234,8 @@ System2Env <- function(command, args = character(), env = character(), unset = c
   suppressWarnings(system2(command, args, stdout = TRUE, stderr = TRUE))
 }
 
-LoadPenguins <- function(startTree = file.path(cetDir, "data", "start-tree.nwk")) {
+LoadPenguins <- function(startTree = file.path(cetDir, "data", "start-tree.nwk"),
+                         mkv = .cet$mkv, nRateCat = .cet$nRateCat) {
   tips <- read.csv("data-raw/empirical/penguins/penguins_tips.csv")
   tr <- read.tree(startTree)
   nTip <- Ntip(tr)
@@ -394,17 +254,17 @@ LoadPenguins <- function(startTree = file.path(cetDir, "data", "start-tree.nwk")
   fos <- which(tipType == "fossil")
   age[fos] <- pmin(pmax(age[fos], ranges[fos, 1]), ranges[fos, 2])
   tt <- TempoTree(tr, ages = age, tipType = tipType, ranges = ranges)
-  chars <- read.csv(file.path(cetDir, "data", "characters.csv"), check.names = FALSE)
+  chars <- read.csv(file.path(cetDir, "data", "characters.csv"), check.names = FALSE,
+                    colClasses = "character", na.strings = character(0))
   parts <- read.csv(file.path(cetDir, "data", "partitions.csv"))
-  x <- as.matrix(chars[match(tr$tip.label, chars$taxon), -1])
-  storage.mode(x) <- "integer"
-  rownames(x) <- tr$tip.label
-  attr(x, "parts") <- lapply(sort(unique(parts$nState)), function(k) {
-    cols <- which(parts$nState == k)
-    list(k = k, x = x[, cols, drop = FALSE], const = matrix(0L, nTip, 1))
-  })
-  attr(x, "mkv") <- MkvPatterns(x, parts$nState)
-  list(tree = tt, characters = x, tips = info)
+  # One row per tip, in the tree's tip order, with the tip labels as row names
+  # (MkCharacters() keeps them and they must equal the tree's tip labels)
+  cells <- as.matrix(chars[match(tr$tip.label, chars$taxon), -1])
+  stopifnot(!anyNA(cells), identical(colnames(cells), paste0("c", parts$column)))
+  rownames(cells) <- tr$tip.label
+  x <- CetCharacters(cells, parts, mkv, nRateCat)
+  stopifnot(identical(x$tipLabel, tt$tipLabel))
+  list(tree = tt, characters = x, cells = cells, partitions = parts, tips = info)
 }
 
 # ---- Model, priors, moves -------------------------------------------------------
@@ -814,6 +674,18 @@ CetPriors <- function() {
        psi = LnTrunc(log(0.05), 1.5), theta = LnTrunc(log(0.05), 1),
        s = GammaTrunc(0.5396, 0.3819, 3), rate = LnTrunc(-5.5, 2))
 }
+# Shape of the Gamma rates among characters, alpha ~ Exp(1), as the comparator's
+# alpha_morph ~ dnExponential(1) and the Hymenoptera pipeline;
+# TempoMCMC(charPriors = ).  Empty without rate variation.
+CetCharPriors <- function(nRateCat = .cet$nRateCat) {
+  if (nRateCat > 1L) list(alpha = function(a) if (is.finite(a) && a > 0) -a else -Inf) else list()
+}
+# Log prior of all parameters (for outputs outside TempoMCMC()): the parameters
+# of `priors`, and alpha if it is one
+CetLogPrior <- function(par, priors = CetPriors(), charPriors = CetCharPriors()) {
+  all <- c(priors, charPriors)
+  sum(vapply(names(all), function(p) all[[p]](par[[p]]), 0))
+}
 # Gamma prior truncated to (0, hi], renormalised.  The bound matters for s: in
 # the (0, 0) cell, where s enters only the path density, the burn-in step size
 # for s grew to 12.8 and a proposal of s = 86.8 reached the generator, whose
@@ -832,9 +704,10 @@ CetAgePriors <- function() {
   list(origin = function(a) if (a > 0 && a < 160) -log(160) else -Inf)
 }
 # Starting parameters: the round-1 total-evidence posterior means (lambda
-# 0.20, mu 0.16; psi from the sampling proportion; clock_morph 0.017), each
-# multiplied by exp(N(0, 1)) for every chain, replicate 1 included (#89 review,
-# R89-5: dispersed starts; before, exp(N(0, 0.2^2)) and none for replicate 1).
+# 0.20, mu 0.16; psi from the sampling proportion; clock_morph 0.017), and the
+# prior mean 1 of alpha, each multiplied by exp(N(0, 1)) for every chain,
+# replicate 1 included (#89 review, R89-5: dispersed starts; before,
+# exp(N(0, 0.2^2)) and none for replicate 1).
 # The draw uses its own stream, set.seed(9000 + index), and leaves the chain's
 # random-number state untouched.  A draw is rejected, and the next one from the
 # same stream taken, while its log posterior is not finite: the log prior, the
@@ -845,7 +718,7 @@ CetAgePriors <- function() {
 # attributes "attempts" and "logPost".
 CetStartLogPost <- function(par, tree, model, characters, priors, nSlice = 20) {
   tryCatch({
-    lp <- sum(vapply(names(priors), function(p) priors[[p]](par[[p]]), 0))
+    lp <- CetLogPrior(par, priors)
     if (!is.finite(lp)) return(-Inf)
     tt <- get(".NoRootAncestor", .ns)(get(".ForModel", .ns)(TempoTree(tree), model))
     la <- CetAgePriors()$origin(get(".StartAge", .ns)(tt))
@@ -853,16 +726,17 @@ CetStartLogPost <- function(par, tree, model, characters, priors, nSlice = 20) {
     msg <- get(".Messages", .ns)(tt, set)
     draw <- get(".SampleTree", .ns)(tt, set, msg)
     aug <- get(".LogAugmented", .ns)(tt, set, draw[["paths"]], draw[["bin"]])
-    chr <- get("MkLikelihood", .ns)(tt, characters,
-                                    get(".CharacterLengths", .ns)(tt, set[["grid"]][["x"]],
-                                                                 draw[["paths"]], par[["rate"]],
-                                                                 model[["gamma"]]), 2L)
+    len <- get(".CharacterLengths", .ns)(tt, set[["grid"]][["x"]], draw[["paths"]],
+                                         par[["rate"]], model[["gamma"]])
+    chr <- CetMk(tt, characters, len, alpha = par[["alpha"]])
     lp + la + aug + chr
   }, error = function(e) structure(-Inf, error = conditionMessage(e)))
 }
 CetStart <- function(index, tree = NULL, model = NULL, characters = NULL, priors = CetPriors(),
                      nSlice = 20, sdlog = 1, maxAttempts = 100L) {
   centre <- list(lambda = 0.2, mu = 0.15, psi = 0.05, theta = 0.05, s = 0.2, rate = 0.017)
+  # Last, so that the first draw of the others is what it was before #47
+  if (.cet$nRateCat > 1L) centre$alpha <- 1
   old <- if (exists(".Random.seed", globalenv())) get(".Random.seed", globalenv())
   on.exit(if (!is.null(old)) assign(".Random.seed", old, envir = globalenv()))
   set.seed(9000 + index)

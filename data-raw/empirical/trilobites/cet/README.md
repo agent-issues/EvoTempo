@@ -83,7 +83,9 @@ was checked here before being relied on:
    all six earlier start trees, with nBif 101-106).  `TempoMCMC()` adds nBif ln 2 to every tree-move
    ratio (`.TreeMove()`), so the tree density it samples is RevBayes's + ln(107!), the same constant
    for every tree.  The samples' `logPost` does **not** include nBif ln 2, so it is not the log of the
-   sampled target, and it is not comparable with RevBayes's `Posterior` (F10).  Negative controls fail
+   sampled target, and it is not comparable with RevBayes's `Posterior` (F10).  Nor is it comparable
+   across samples: it includes the augmented tempo-path density, which scales with the number of path
+   jumps, so it is not a fit statistic; use `charLL` (#172).  Negative controls fail
    as they should: `condition = "none"` gives a spread of 2.76 nats over the grid, and putting the
    present at the youngest tip (486.0 Ma) instead of 485.4 Ma gives 3.16 nats.
 2. **Forward simulation at beta = 1** (`check-window.R`; design and criteria fixed in its header
@@ -493,6 +495,8 @@ exact resume over 10 samples x 23 columns; `eval` on six chains, |recomputed - l
 `combine` runs on the smoke chains and refuses them once one `cross.csv`'s check column is
 corrupted.  Peak memory in the first smoke 303-304 MB per chain.
 
+Both pilot tables below list logPost as a mixing check only; it is not a fit measure (#172).
+
 **Pilot with Gamma rates** (`smoke.sh` with 500 burn-in + 3000 iterations, thin 10, one chain per
 cell from draws 01-04, `shared`; Slurm 19473080, summarised by 19473317 (`check-pilot.R`);
 `smoke-results/pilot-gamma-*`).  ESS (MkPrime) of the 2000 iterations after the first segment:
@@ -571,8 +575,11 @@ limit, a resume in a second process, and a kill between `acceptance.csv` and the
 (20 000 iterations) of every chain of a cell, and again at the planned end, `summarise.R` gives per
 quantity the MkPrime rank-normalised split R-hat over the cell's 4 chains (`rhat`) and the bulk ESS
 over chains (`bulkEss`, `MkPrime:::.EssBulk()`), after discarding the first 25% of each chain.  The
-quantities: lambda, mu, psi, theta, s, rate, alpha, logPost, charLL, meanX, treeLength, rootMa,
-originMa.  A cell's run is long enough when **every** quantity has R-hat <= 1.01 and bulk ESS >= 400.
+quantities (as `summarise.R` computes them): lambda, mu, psi, theta, s, rate, alpha, logPost, charLL,
+rootBin, meanX, nAncestor, treeLength, clock, rootMa, ingroupMa and originMa.  logPost is a mixing
+check here, not a fit measure: its scale depends on the number of path jumps (#172), but R-hat and ESS
+are rank-normalised, so its heavy tails cannot fail the rule.  A cell's run is long enough when **every** quantity has
+R-hat <= 1.01 and bulk ESS >= 400.
 - At 20 000 iterations: project the length that reaches bulk ESS 400 from the ESS per iteration.
   If the projection exceeds 400 000 iterations per chain, report to the maintainer before
   continuing (the moves would need tuning rather than more iterations).

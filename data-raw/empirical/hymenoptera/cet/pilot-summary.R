@@ -17,6 +17,9 @@ EssTail <- get(".EssTail", asNamespace("MkPrime"))
 cells <- c("b0g0", "b0g1", "b1g0", "b1g1")
 qs <- c("lambda", "mu", "psi", "theta", "s", "rate", "alpha", "logD", "logitTurnover", "logPost",
         "charLL", "rootAge", "holoAge", "hymCrownAge", "treeLength", "meanNodeAge", "nAncestor")
+# logPost is kept as a mixing check only.  It includes the augmented tempo-path
+# density, which scales with the number of path jumps, so its mean and
+# quantiles are not a fit measure (the fit statistic is charLL; #172).
 ess <- list(); speed <- list()
 for (cl in cells) {
   d <- file.path(dir, paste0(cl, "_run1"))

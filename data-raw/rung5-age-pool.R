@@ -23,7 +23,7 @@ runs <- lapply(files, function(f) {
 })
 quantities <- c("lambda", "mu", "psi", "theta", "s", "treeLength", "meanNodeAge", "rootAge",
                 "originAge", "oldestFossil", "youngestFossil", "clock", "inverseClock",
-                "nAncestor", "cherries")
+                "nAncestor", "rootAncestor", "cherries")
 probs <- c(0.05, 0.25, 0.5, 0.75, 0.95)
 Finite <- function(v) v[is.finite(v)]
 pooled <- list()
@@ -46,7 +46,7 @@ for (cs in unique(vapply(runs, `[[`, "", "case"))) {
     }
     cm <- vapply(per, mean, 0)
     pooled[[length(pooled) + 1L]] <- Row("mean", mean(s), cm, stats::var(s))
-    if (q %in% c("nAncestor", "cherries")) {
+    if (q %in% c("nAncestor", "rootAncestor", "cherries")) {
       for (v in sort(unique(s))) {
         ps <- mean(s == v)
         pooled[[length(pooled) + 1L]] <- Row(paste0("P(=", v, ")"), ps,

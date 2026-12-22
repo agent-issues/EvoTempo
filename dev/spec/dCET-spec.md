@@ -416,7 +416,12 @@ its prior and the process resimulated at that age until it survives (`data-raw/r
 With an origin, the stem carries its own path from the origin bin k_o ~ π to the root; the root is an ordinary bifurcation
 with factor λ_{k(root)}; survival is that of the single stem lineage (S unsquared), and with extant conditioning any
 sampled extant tip satisfies it. The root age is then an ordinary node age (no separate prior), moved within (children,
-τ_o). A sampled ancestor at the root (a fossil on the stem that is ancestral to every other sample) is excluded.
+τ_o).
+
+The root may instead be a sampled ancestor (#112): a fossil on the stem that is ancestral to every other sample, as the FBD
+model and RevBayes allow. The stem path then ends at the fossil, the root age is the fossil's age, and the root has the factor
+of any sampled ancestor, ψ(1 − r_rm), in place of λ_{k(root)}; it is not a bifurcation, so it has no orientation factor 2.
+A crown start excludes this state, because its root is a bifurcation.
 
 ---
 

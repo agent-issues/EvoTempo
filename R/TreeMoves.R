@@ -317,11 +317,17 @@
                                             min(range[f, 2], age[[parent[[f]]]]))
         nodes <- f
       } else {
+        # A host at the root lies below the stem, whose top (the origin)
+        # stays fixed
         host <- parent[[f]]
         cont <- setdiff(.PathKids(tree, host), f)
+        top <- .TopAge(tree, host)
         lo <- max(range[f, 1], age[[cont]])
-        hi <- min(range[f, 2], age[[parent[[host]]]])
+        hi <- min(range[f, 2], top)
         newTree[["age"]][host] <- stats::runif(1, lo, hi)
+        if (host == tree[["root"]]) {
+          newTree[["stem"]] <- top - newTree[["age"]][[host]]
+        }
         nodes <- c(host, cont)
       }
       newTree <- .Rebuild(newTree)
@@ -412,18 +418,25 @@
       if (!length(fossils)) return(NULL)
       f <- fossils[[.Sample1(rep(1, length(fossils)))]]
       p <- parent[[f]]
-      if (p == tree[["root"]]) return(NULL)
-      pp <- parent[[p]]
+      # With an origin the root may be a sampled ancestor (#112): the branch
+      # above it is the stem, whose top (the origin) stays fixed
+      atRoot <- p == tree[["root"]]
+      if (atRoot && !.Origin(tree)) return(NULL)
+      top <- .TopAge(tree, p)
+      kTop <- .TopBin(tree, bin, p)
       newTree <- tree
+      sib <- setdiff(tree[["kids"]][p - nTip, ], f)
       if (tree[["tipType"]][[f]] == "fossil") {
         # Tip to sampled ancestor: p moves down to the fossil's age
-        sib <- setdiff(tree[["kids"]][p - nTip, ], f)
         if (tree[["sampled"]][p - nTip] || !(age[[f]] > age[[sib]])) return(NULL)
         newTree[["tipType"]][f] <- "ancestor"
         newTree[["age"]][p] <- age[[f]]
+        if (atRoot) {
+          newTree[["stem"]] <- top - age[[f]]
+        }
         newTree <- .Rebuild(newTree)
-        lwNew <- .NodeLogWeights(newTree, set, p, set[["psi"]], bin[[pp]], sib, bin[[sib]])
-        lwOld <- .NodeLogWeights(tree, set, p, set[["lambda"]], bin[[pp]],
+        lwNew <- .NodeLogWeights(newTree, set, p, set[["psi"]], kTop, sib, bin[[sib]])
+        lwOld <- .NodeLogWeights(tree, set, p, set[["lambda"]], kTop,
                                  c(sib, f), c(bin[[sib]], NA))
         draw <- .DrawFromLog(lwNew)
         newBin <- bin
@@ -433,19 +446,22 @@
         newPaths[f] <- list(NULL)
         list(tree = newTree, bin = newBin, paths = newPaths,
              logHastings = OldQ(c(p, sib)) + .LogTipQ(tree, set, f, paths[[f]]) +
-               lwOld[[bin[[p]]]] - .LogSumExp(lwOld) - log(age[[pp]] - age[[f]]) -
+               lwOld[[bin[[p]]]] - .LogSumExp(lwOld) - log(top - age[[f]]) -
                fwd[["logQ"]] - draw[["logQ"]])
       } else {
-        # Sampled ancestor to tip: p rises uniformly towards its parent
-        sib <- setdiff(tree[["kids"]][p - nTip, ], f)
+        # Sampled ancestor to tip: p rises uniformly towards the top of its
+        # branch
         newTree[["tipType"]][f] <- "fossil"
-        newTree[["age"]][p] <- stats::runif(1, age[[f]], age[[pp]])
+        newTree[["age"]][p] <- stats::runif(1, age[[f]], top)
+        if (atRoot) {
+          newTree[["stem"]] <- top - newTree[["age"]][[p]]
+        }
         newTree[["age"]][f] <- age[[f]]
         newTree <- .Rebuild(newTree)
         newTree[["age"]][f] <- age[[f]]
-        lwNew <- .NodeLogWeights(newTree, set, p, set[["lambda"]], bin[[pp]],
+        lwNew <- .NodeLogWeights(newTree, set, p, set[["lambda"]], kTop,
                                  c(sib, f), c(bin[[sib]], NA))
-        lwOld <- .NodeLogWeights(tree, set, p, set[["psi"]], bin[[pp]], sib, bin[[sib]])
+        lwOld <- .NodeLogWeights(tree, set, p, set[["psi"]], kTop, sib, bin[[sib]])
         draw <- .DrawFromLog(lwNew)
         newBin <- bin
         newBin[p] <- draw[["k"]]
@@ -456,7 +472,7 @@
         newPaths[[f]] <- tip[["path"]]
         list(tree = newTree, bin = newBin, paths = newPaths,
              logHastings = OldQ(c(p, sib)) + lwOld[[bin[[p]]]] - .LogSumExp(lwOld) +
-               log(age[[pp]] - age[[f]]) - fwd[["logQ"]] - draw[["logQ"]] -
+               log(top - age[[f]]) - fwd[["logQ"]] - draw[["logQ"]] -
                tip[["logQ"]])
       }
     }

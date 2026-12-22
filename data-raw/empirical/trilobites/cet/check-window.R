@@ -21,7 +21,7 @@
 #   Simulator, "survival": draw the origin age from its prior; draw a start bin
 #   and simulate forward to age 0 with rho = 0, repeating at the same origin
 #   age (new start bin each time) until the stem leaves at least one fossil;
-#   accept if it left exactly 4 and the root is not a sampled ancestor.
+#   accept if it left exactly 4.  The root may be a sampled ancestor (#112).
 #   Simulator, "none": the same without the repeat (one forward run per
 #   origin draw).
 #   MCMC: prior-only TempoMCMC() with every tree move (nodeAge, fossilAge,
@@ -98,7 +98,7 @@ SimOne <- function(condition) {
     if (is.null(tree)) next
     inv <- ReconstructedTree(h, gamma = -1)
     tt <- TempoTree(tree, present = T0)
-    if (tt$sampled[tt$root - tt$nTip] || any(tt$tipType == "extant")) next
+    if (any(tt$tipType == "extant")) next
     stats <- c(.TreeStats(tt, attr(tree, "characterLength"), attr(inv, "characterLength")),
                originAge = T0)
     return(list(tree = tree, T0 = T0, stats = stats))

@@ -12,10 +12,10 @@
 # Simulator: draw the start age from its prior (and the parameters from theirs
 # when free); resimulate at those values until the conditioning holds (both
 # crown daughters, or the stem lineage, with a sampled extant descendant);
-# accept if there are exactly nExtant extant tips and nFossil fossil samples
-# and, with an origin, the root is not a sampled ancestor (TempoMCMC() does
-# not support one).  Rejection on these data features may redraw the start age
-# and the parameters (AGENTS.md, "Validation simulators").
+# accept if there are exactly nExtant extant tips and nFossil fossil samples.
+# With an origin the root may be a sampled ancestor (#112); `rootAncestor`
+# tests its probability.  Rejection on these data features may redraw the
+# start age and the parameters (AGENTS.md, "Validation simulators").
 # Usage, from the package root (EvoTempo installed, or EVOTEMPO_LOAD_ALL=1):
 #   Rscript data-raw/rung5-age-validation.R <case> <fixed|free> [nIter] [nChain] [nSim]
 # Environment: EVOTEMPO_RUNG5_OUT (default data-raw/rung5-age-results),
@@ -124,7 +124,6 @@ SimOne <- function() {
     inv <- ReconstructedTree(history, gamma = -1)
     if (!origin) tree$root.edge <- NULL
     tt <- TempoTree(tree, present = T0)
-    if (origin && tt$sampled[tt$root - tt$nTip]) next
     stats <- c(unlist(par), rootBin = k,
                .TreeStats(tt, attr(tree, "characterLength"), attr(inv, "characterLength")),
                if (origin) c(originAge = T0))
@@ -154,6 +153,9 @@ sims <- parLapply(cl, seq_len(nCore), function(i) {
 })
 simTime <- difftime(Sys.time(), t0, units = "mins")
 sims <- as.data.frame(do.call(rbind, sims))
+# The root is a sampled ancestor when it is as old as the oldest fossil
+RootAncestor <- function(x) as.numeric(abs(x$rootAge - x$oldestFossil) < 1e-8)
+sims$rootAncestor <- RootAncestor(sims)
 
 # Starting tree: one simulated tree, fossil ranges wide enough never to bind
 set.seed(18000 + seedOffset)
@@ -162,13 +164,14 @@ tt0 <- TempoTree(start$tree, present = start$T0)
 tt <- TempoTree(start$tree, present = start$T0,
                 ranges = cbind(0, ifelse(tt0$tipType == "extant", 0, 1e3)))
 clusterExport(cl, c("tt", "priors", "agePriors", "moves", "nIter", "burnin", "thin",
-                    "nSlice", "start", "seedOffset"))
+                    "nSlice", "start", "seedOffset", "RootAncestor"))
 t0 <- Sys.time()
 chains <- parLapply(cl, seq_len(nChain), function(i) {
   set.seed(18700 + i + seedOffset)
   run <- TempoMCMC(tt, model, if (fixedPar) medians else start$par,
                    if (fixedPar) list() else priors, nIter = nIter, burnin = burnin,
                    thin = thin, nSlice = nSlice, moves = moves, agePriors = agePriors)
+  run$samples$rootAncestor <- RootAncestor(run$samples)
   list(samples = run$samples, acceptance = run$acceptance)
 })
 chainTime <- difftime(Sys.time(), t0, units = "mins")
@@ -178,7 +181,8 @@ stopCluster(cl)
 # statistic; the MCMC error is the between-chain spread of chain estimates
 quantities <- intersect(c(names(meanlog), "treeLength", "meanNodeAge", "rootAge",
                           "originAge", "oldestFossil", "youngestFossil", "clock",
-                          "inverseClock", "nAncestor", "cherries"), names(sims))
+                          "inverseClock", "nAncestor", "rootAncestor", "cherries"),
+                        names(sims))
 if (fixedPar) quantities <- setdiff(quantities, names(meanlog))
 # A start age that is held fixed is not tested
 quantities <- quantities[vapply(quantities, function(q) stats::var(sims[[q]]) > 0, TRUE)]
@@ -193,7 +197,7 @@ for (q in quantities) {
   rows[[length(rows) + 1L]] <- data.frame(
     quantity = q, stat = "mean", sim = mean(s), mcmc = mean(cm),
     z = (mean(cm) - mean(s)) / sqrt(stats::var(cm) / length(cm) + stats::var(s) / length(s)))
-  if (q %in% c("nAncestor", "cherries")) {
+  if (q %in% c("nAncestor", "rootAncestor", "cherries")) {
     for (v in sort(unique(s))) {
       ps <- mean(s == v)
       pc <- vapply(per, function(x) mean(x == v), 0)

@@ -1,0 +1,5 @@
+"mcmc","simulation","tests","maxAbsZ","at","role","criterion","pass"
+"none","none",57,2.14879886245618,"meanNodeAge q05","own target","max |z| < 3.5",TRUE
+"none","survival",57,5.99612797402943,"originAge mean","negative control","max |z| >= 5",TRUE
+"survival","none",57,6.85008217013768,"originAge q25","negative control","max |z| >= 5",TRUE
+"survival","survival",57,2.31584132427609,"nAncestor P(=2)","own target","max |z| < 3.5",TRUE

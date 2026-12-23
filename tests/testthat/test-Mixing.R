@@ -232,3 +232,16 @@ test_that("Invalid move counts are rejected (#53)", {
                            minAcceptance = minAcc), "`minAcceptance` must")
   }
 })
+
+test_that("Step sizes stop growing at the cap (#48)", {
+  expect_equal(.Adapt(c(a = 1, b = 4), c(0.5, 1)), c(a = exp(0.2), b = log(100)))
+  # Every proposal of a parameter flat in the log is accepted
+  set.seed(1)
+  chain <- .RunParameterChain(
+    list(a = 1), list(a = function(x) -log(x)), nIter = 200, burnin = 200, thin = 1,
+    Target = function(par, current, propParam) list(value = 0)
+  )
+  jump <- abs(diff(log(chain[["a"]])))
+  expect_lte(max(jump), log(10) + 1e-9)
+  expect_gt(max(jump), 0.9 * log(10))
+})

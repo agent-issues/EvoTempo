@@ -1,0 +1,40 @@
+# Rung 4b, psi: pre-registered rerun of the one-parameter oracle
+
+Committed before the run. Part of #4.
+
+## Why
+
+`data-raw/tempo-location-results/README.md` leaves psi open. Its posterior median came out above the reference in three
+comparisons (z = 5.7 in rung 4a(i); 2.73, then 1.46, in the one-parameter oracle of rung 4b), and two of these were
+lengthened after a failure. The two oracle runs shared seeds, so they are not independent.
+
+## Design
+
+**Script.** `data-raw/rung4b-psi-oracle.R [nCore]`.
+
+- **Tree, model, truth:** the rung 4b fixture (`data-raw/rung5-results/rung4b.rds`; 10 tips, K = 11 on [-2, 2]) with
+  `location = "mean"` and the SqRA scheme, as in the earlier runs. All parameters but psi are fixed at the truth.
+- **Exact posterior:** `TreeLikelihood()` times the prior at 401 points of log psi, over 5 prior SDs either side of the
+  prior median; trapezoid rule. The same with every second point measures the grid's error.
+- **Chains:** `TempoMCMC()` with `tree = 1, node = 2, tip = 2, branch = 2`, `nSlice = 20`, from the truth; the first 200
+  iterations are dropped.
+
+| Arm | Chains x iterations | Seeds |
+|---|---|---|
+| With the character | 64 x 20 000 | 51 001-51 064 |
+| Without it | 32 x 20 000 | 52 001-52 032 |
+
+The first arm has 13 times the iterations of the last run, so an offset of the size seen there (0.4% of psi at the
+median) should give z of about 5.
+
+## Statistics and decision rule
+
+For each arm and each p in 0.05, 0.25, 0.5, 0.75, 0.95: the fraction of samples at or below the exact p-quantile, minus
+p; its SE is the SD of the chains' fractions over the square root of their number.
+
+- **Pass:** abs(z) < 3 in all 10 tests (family-wise error of at most about 4%, by Bonferroni with the t distribution).
+- **Fail in the first arm only:** the character likelihood or its use in the psi update is suspect.
+- **Fail in both:** the psi update or the path moves are suspect.
+
+The run is not lengthened or repeated, whatever the result. The offset of the median is reported with its 95% interval
+either way.

@@ -31,3 +31,8 @@ distribution). The run is not lengthened or repeated, whatever the result.
 
 The gamma statistic and imbalance: with three extant tips the only shape statistic is the number of cherries, which
 `rung5-validation.R` compares.
+
+## Result (2026-12-23)
+
+**Pass:** 13 bins reached the threshold, so there were 16 tests; the largest abs(z) is 2.05
+(`data-raw/rung5-paths-results/result.csv`). Mean number of jumps: 26.12 (SE 0.13) simulated, 26.00 (0.02) sampled.

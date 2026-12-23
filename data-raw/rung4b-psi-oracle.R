@@ -20,7 +20,7 @@ model$scheme <- "sqra"
 prior <- TempoPriors()["psi"]
 arms <- list(character = fixture$character, none = NULL)
 
-# Exact posterior of log psi: quantiles and mean
+# Exact posterior of log psi: quantiles, mean, and density at the median
 Exact <- function(character, by = 1L) {
   lx <- seq(log(0.1) - 2.5, log(0.1) + 2.5, length.out = 401)[seq(1, 401, by = by)]
   logPost <- vapply(lx, function(l) {
@@ -31,10 +31,11 @@ Exact <- function(character, by = 1L) {
   dens <- exp(logPost - max(logPost))
   mid <- (dens[-1] + dens[-length(dens)]) / 2
   cdf <- c(0, cumsum(mid)) / sum(mid)
-  c(approx(cdf, lx, probs, ties = "ordered")$y, sum(lx * dens) / sum(dens))
+  q <- approx(cdf, lx, probs, ties = "ordered")$y
+  c(q, sum(lx * dens) / sum(dens), approx(lx, dens / sum(mid * diff(lx)), q[[3]])$y)
 }
-exact <- vapply(arms, Exact, double(6))
-gridError <- exact - vapply(arms, Exact, double(6), by = 2L)
+exact <- vapply(arms, Exact, double(7))
+gridError <- exact - vapply(arms, Exact, double(7), by = 2L)
 
 jobs <- rbind(data.frame(arm = "character", seed = 51000 + 1:64), data.frame(arm = "none", seed = 52000 + 1:32))
 cl <- makeCluster(nCore)
@@ -65,9 +66,18 @@ result <- do.call(rbind, lapply(names(arms), function(arm) {
   x <- as.matrix(chains[chains$arm == arm, -(1:3)])
   ref <- c(probs, exact[6, arm])
   se <- apply(x, 2, stats::sd) / sqrt(nrow(x))
-  data.frame(arm = arm, quantity = colnames(x), exactLogPsi = exact[, arm], gridError = gridError[, arm],
+  data.frame(arm = arm, quantity = colnames(x), exactLogPsi = exact[1:6, arm], gridError = gridError[1:6, arm],
              reference = ref, estimate = colMeans(x), se = se, z = (colMeans(x) - ref) / se)
 }))
 utils::write.csv(result, file.path(outDir, "result.csv"), row.names = FALSE)
 print(result, digits = 3, row.names = FALSE)
 cat("largest |z| of the 10 tests:", max(abs(result$z[result$quantity != "meanLog"])), "\n")
+
+# Offset of the median of log psi: minus the excess below it, over the density there
+median <- result[result$quantity == "below0.5", ]
+density <- exact[7, median$arm]
+offset <- data.frame(arm = median$arm, offset = -(median$estimate - 0.5) / density, se = median$se / density)
+offset$lower <- offset$offset - 1.96 * offset$se
+offset$upper <- offset$offset + 1.96 * offset$se
+utils::write.csv(offset, file.path(outDir, "median-offset.csv"), row.names = FALSE)
+print(offset, digits = 3, row.names = FALSE)

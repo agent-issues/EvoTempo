@@ -43,3 +43,19 @@ either way.
 
 - **2026-12-23.** The first run was cut off part-way, when the session that ran it ended. It had saved and shown nothing. The script now
   keeps each finished chain, and the run starts again with the same design, seeds and rule.
+- **2026-12-23.** For the last part of the run a second process took chains from the end of the list, with the same
+  code and seeds. After the result was known, the script gained the offset of the median, which the rule above asks for.
+
+## Result
+
+**Pass:** the largest abs(z) of the 10 tests is 2.40 (`data-raw/rung4b-psi-results/result.csv`).
+
+| Arm | z at 0.05, 0.25, 0.5, 0.75, 0.95 | Offset of the median of log psi (95% interval) |
+|---|---|---|
+| With the character | 0.34, 2.40, 1.70, 1.59, 1.97 | -0.0018 (-0.0039, 0.0003) |
+| Without it | -0.87, -0.30, 2.17, 1.12, -0.98 | -0.0025 (-0.0048, -0.0002) |
+
+A positive z means too many samples below the exact quantile, so psi too low: the opposite of the three earlier
+comparisons. All z of the first arm are positive, but the tests within an arm are correlated. Without the character,
+the interval of the median just excludes zero, which is unremarkable among 10 tests. Any bias of the median is
+below 0.5%.

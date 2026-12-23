@@ -88,12 +88,14 @@ the error budget as follows:
 | 4b | Likelihood check (`rung4b-likelihood-check.csv`) | abs(z) <= 1.34 |
 | 4b | One-parameter exact posterior, 8 chains (`log-onepar2.txt`) | lambda q25 z = -2.02; **psi q50 z = 2.73**; others abs(z) < 2 |
 | 4b | One-parameter, s (`log-ones.txt`); psi again at 16 chains x 6000 (`log-onepsi.txt`) | s: abs(z) <= 0.58; psi: abs(z) <= 1.65 (q50 1.46) |
+| 4b | One-parameter, psi, pre-registered: 64 chains x 20 000 with the character, 32 without (`../../rung4b-psi-results/`) | **Pass.** 10 tests, max abs(z) 2.40 (limit 3) |
 | 4b | One-parameter, `shift` arm on theta, 16 chains (`log-shift.txt`) | max abs(z) 1.985; all five DA z positive (0.44-1.92) |
 | 4b | Theta identity (`rung4b-theta-identity.R`), 5 values of theta | abs(z) <= 0.82 without the character; <= 2.27 with it |
 | 4b | Shift move at fixed parameters (`rung4b-shift-fixed.R`) | Root-bin posterior: shift arm abs(z) <= 1.73, reference arm <= 1.77 |
 | 4c | Bridge Laplace transform | max abs(z) 1.95 |
 | 4d | Sum over paths | max abs(z) 2.19. Random matrices: says nothing about #116 |
 | 5 | Prior-only MCMC vs simulator (`rung5-*.csv`) | 55 quantiles, max abs(z) 2.00, KS p >= 0.10; discrete `rootBin` = 7: z = 2.40 |
+| 5 | Tempo occupancy and jumps at fixed parameters, pre-registered: 32 chains x 8000 against 8000 simulations (`../../rung5-paths-results/`) | **Pass.** 16 tests, max abs(z) 2.05 (limit 3.5) |
 | 5 | Tree moves at fixed parameters (`rung5-fixed-parameters.csv`) | abs(z) <= 1.91 |
 | 5 | Start-age oracle (`rung5-age-oracle.R`), root / origin | max abs(z) 1.16 / 1.51 |
 | 5 | Start-age validation (`rung5-age-validation.R`) | root: 2.59 over 80 tests; origin: 2.88 over 80; originFree: 2.02 over 86 |
@@ -108,7 +110,9 @@ the error budget as follows:
   - **psi in the one-parameter oracle:** q50 z = 2.73 at 8 chains; passes at 16 chains x 6000 (q50 z = 1.46).
   - **4a(ii):** see below.
 
-  psi's median has come out high three times (5.7, 2.73, 1.46). Read the psi results as open, not settled.
+  psi's median came out high three times (5.7, 2.73, 1.46), so psi was tested again with a rule fixed in advance
+  (`dev/plans/rung4b-psi-oracle.md`). It passes, and the excess is not there: the median is 0.18% low (95% interval
+  0.39% low to 0.03% high) with the character, and 0.25% low (0.48% to 0.02%) without it.
 - **4a(ii).**
   - **What #123 reported.** It first replaced the full 16 x 20 000 table with its second half and called the excess a
     start-up transient. That was wrong: `TempoMCMC()` starts from a frozen-FFBS draw, close to an exact target draw,

@@ -20,23 +20,16 @@ Png <- function(name, width = 17, height = 8.5) {
   par(mar = c(4.4, 4.8, 1.8, 0.8), mgp = c(3.3, 0.7, 0), las = 1, cex.main = 0.95)
 }
 
-# Clade-size summaries from P_n (start x = 0, T = 500)
-PnSummary <- function(p) {
-  if (is.null(p)) return(rep(NA, 5))
-  s <- 1 - p[1]
-  q <- p[-1] / s # P(n | n > 0), n = 1..nMax
-  n <- seq_along(q)
-  cdf <- cumsum(q)
-  tail <- 1 - cdf[length(cdf)]
-  # Sister groups: P(smaller share <= 0.05) = 2 sum_n q_n P(other >= 19 n)
-  Above <- function(k) ifelse(k <= length(q), 1 - c(0, cdf)[k], NA)
-  small <- n[19 * n <= length(q)]
-  share <- 2 * sum(q[small] * Above(19 * small))
-  rest <- 1 - cdf[max(small)] # mass with smaller sister > max(small)
-  c(lt1000 = cdf[999], gt50000 = tail, share = share,
-    shareUpper = share + 2 * rest * tail, mass = s)
+# Clade-size summaries (Figs 1A, 1B, 4B), from bm-clade-size.R
+sizes <- read.csv("data-raw/bm-results/clade-size.csv")
+fig4b <- read.csv("data-raw/bm-results/fig4b.csv")
+pnSum <- lapply(c(code = "budd-mann", converged = "central-101"), function(scheme) {
+  sizes[sizes$scheme == scheme, ][1, ]
+})
+Fig4b <- function(scheme) {
+  d <- fig4b[fig4b$scheme == scheme & fig4b$time %in% c(0, 100, 500), ]
+  sprintf("%s (n = %d)", Fmt(d$mean, 3), d$N[[1]])
 }
-pnSum <- lapply(pn, PnSummary)
 
 # --- Figure 1: convergence of Fig 1A quantities ---
 central <- cv[cv$scheme == "central" & cv$zMax == 10, ]
@@ -178,13 +171,12 @@ rung1 <- rbind(
     Fmt(co$experienced, 6), Pct(cd$experienced, co$experienced)),
   c("ratio experienced / mean", "c. 8", Fmt(cd$experienced / cd$meanClade, 3),
     Fmt(our$experienced / our$meanClade, 3), Fmt(co$experienced / co$meanClade, 3), ""),
-  c("Fig 1A P(n < 1000 | n > 0)", "c. 1/3", "not run (evalQ)", Fmt(pnSum$code["lt1000"], 3),
-    Fmt(pnSum$converged["lt1000"], 3), ""),
-  c("Fig 1A P(n > 50 000 | n > 0)", "c. 1/4", "not run (evalQ)", Fmt(pnSum$code["gt50000"], 3),
-    Fmt(pnSum$converged["gt50000"], 3), ""),
+  c("Fig 1A P(n < 1000 | n > 0)", "c. 1/3", "not run (evalQ)", Fmt(pnSum$code[["lt1000"]], 3),
+    Fmt(pnSum$converged[["lt1000"]], 3), ""),
+  c("Fig 1A P(n > 50 000 | n > 0)", "c. 1/4", "not run (evalQ)", Fmt(pnSum$code[["gt50000"]], 3),
+    Fmt(pnSum$converged[["gt50000"]], 3), ""),
   c("Fig 1B P(smaller sister share <= 0.05)", "c. 0.5", "not run (evalQ)",
-    sprintf("%s - %s", Fmt(pnSum$code["share"], 3), Fmt(pnSum$code["shareUpper"], 3)),
-    sprintf("%s - %s", Fmt(pnSum$converged["share"], 3), Fmt(pnSum$converged["shareUpper"], 3)), ""),
+    Fmt(pnSum$code[["share"]], 3), Fmt(pnSum$converged[["share"]], 3), ""),
   c("Fig 2A N_x(100), x0 = -2 / 0 / 2", "-", Fmt(cd$N100), Fmt(our$N100), Fmt(co$N100), ""),
   c("Fig 2A N_x(500), x0 = -2 / 0 / 2", "-", Fmt(cd$N500), Fmt(our$N500), Fmt(co$N500), ""),
   c("Fig 2A log-slope 400-500 Myr", "\"fixed rate\"", Fmt(cd$slope), Fmt(our$slope), Fmt(co$slope),
@@ -204,6 +196,8 @@ rung1 <- rbind(
     Fmt(c(our$fig3bLow, our$fig3bHigh), 3), Fmt(c(co$fig3bLow, co$fig3bHigh), 3), ""),
   c("Fig 4A mean ancestral x, look-back 100/200/500", "plateau c. 0.6", Fmt(cd$fig4a, 3), Fmt(our$fig4a, 3),
     Fmt(co$fig4a, 3), ""),
+  c("Fig 4B mean x in a clade of experienced size, t = 0/100/500", "-", "not run (evalQ)", Fig4b("budd-mann"),
+    Fig4b("central-101"), ""),
   c("Fig 5A mean branch duration, x0 = -2/0/2", "-", paste0(Fmt(cd$fig5mean20, 3), " (truncated at 20 Myr, renormalized)"),
     Fmt(our$durations, 4), Fmt(co$durations, 4), ""),
   c("Fig 5B mean branch w (every bin)", "1/(lambda+mu) = 0.990099", "analytic in code",

@@ -15,7 +15,8 @@ sha-256 matches Dryad's metadata (`229618841af84dd29c510acc9aef79bc6e9cc55efd509
 - [bm_scheme_replica.py]({{artifact:5d0a72a5-a98b-4ca4-b955-69183cc78aab}}) is an independent Python replica of the same discrete operator, plus grid refinement.
   Output: [bm_scheme_replica_output.txt]({{artifact:cb32d2e0-313a-42a4-875b-5f344416dd5d}}). It reproduces the R values (mean 57 836 in both).
 - **Not re-run:** `evalQ`, the PGF/FFT inversion (MM = 2²¹ complex ODE solves; "days" per the code comment). Hence not reproduced:
-  Fig 1A's distribution, P(n < 1000), P(n > 50 000), Fig 1B and Fig 4B.
+  Fig 1A's distribution, P(n < 1000), P(n > 50 000), Fig 1B and Fig 4B. These were later computed with
+  `CladeSizeDistribution()`: see `data-raw/validation-report/validation-report.md`.
 
 ## 1. The scheme, block by block
 
@@ -120,7 +121,7 @@ Core parameters, x₀ = 0 unless stated.
 | Fig 1A mean clade size E(n \| n > 0) | c. 60 000 | **57 836** | **52 644** (B&M-scheme Richardson limit: 52 621†) | +9.9% |
 | Fig 1A experienced size E[n²]/E[n] | c. 400 000 | **425 699** | **352 938** (Richardson: 352 652†) | +20.6% |
 | ratio experienced/mean | "c. 8" | 7.36 | 6.70 | |
-| Fig 1A P(n < 1000 \| n > 0); P(n > 50 000 \| n > 0) | ≃ 1/3; ≃ 1/4 | not re-run (needs `evalQ`) | not computed | open |
+| Fig 1A P(n < 1000 \| n > 0); P(n > 50 000 \| n > 0) | ≃ 1/3; ≃ 1/4 | **0.315; 0.241** (EvoTempo on B&M's operator; `evalQ` not run) | **0.316; 0.237** (K = 101, z ∈ ±5) | confirmed |
 | Fig 2A N_x(100), x₀ = −2/0/2 | — | 1.19 / 3.75 / 11.76 | 1.19 / 3.70 / 11.47 | |
 | Fig 2A N_x(500), x₀ = −2/0/2 | — | 52.38 / 1236.38 / 4373.25 | 53.51 / 1134.77 / 3971.16 | −2% / +9% / +10% |
 | Fig 2A asymptotic slope | "fixed rate" | 0.014511 (log-slope 400–500) | 0.014332 (= Perron Λ) | +1.2% |

@@ -30,3 +30,34 @@ test_that("CladeSizeDistribution() agrees with moments and runs in parallel", {
   expect_equal(sum(n * n * p), mom$meanSquare[1, 11], tolerance = 1e-3)
   expect_equal(sum(p), 1, tolerance = 1e-6) # Truncated at nMax
 })
+
+test_that("CladeSizeDistribution(nNode = ) interpolates the contour", {
+  grid <- TempoGrid(11, c(-3, 3), location = "bm")
+  Q <- TempoGenerator(grid, 0.05)
+  rates <- BinRates(grid, 0.51, 0.5)
+  Size <- function(nNode, nPoint = 1024) {
+    CladeSizeDistribution(20, Q, rates$lambda, rates$mu, start = c(3, 6), nMax = 200,
+                          nPoint = nPoint, nNode = nNode)
+  }
+  every <- Size(NULL)
+  expect_equal(Size(20), every, tolerance = 1e-8)
+  expect_gt(max(abs(Size(4) - every)), 1e-6)
+  # An odd `nNode` has a node mid-arc, where contour points lie
+  expect_equal(Size(21), every, tolerance = 1e-8)
+  # `nPoint` need not be a power of two
+  expect_equal(Size(20, 1000), every, tolerance = 1e-8)
+})
+
+test_that(".ContourArcs() covers the half contour, and .InterpolateArcs() is exact at nodes", {
+  angle <- pi * (0:8) / 8
+  arcs <- .ContourArcs(angle, 3)
+  expect_length(arcs$node, 3 * 3)
+  expect_true(all(abs(arcs$position) <= 1 + 1e-12))
+  # Quadratics are reproduced by three nodes
+  expect_equal(.InterpolateArcs((1 + 2i) * arcs$node^2, arcs), (1 + 2i) * angle^2)
+  expect_equal(.ContourArcs(angle[c(1, 9)], 3)$arc, c(1, 1))
+  # A contour point that is a node takes the node's value
+  arcs$position[[4]] <- arcs$chebyshev[[2]]
+  g <- seq_along(arcs$node)
+  expect_equal(.InterpolateArcs(g, arcs)[[4]], matrix(g, 3)[2, arcs$arc[[4]]])
+})

@@ -12,12 +12,21 @@
 #' by `radius ^ -n`.  The defaults bound aliasing at \eqn{10^{-10}} with
 #' `nPoint` \eqn{\ge 4 (n_\mathrm{max} + 1)}.
 #'
+#' On the contour, \eqn{G_k} varies quickly only near \eqn{z = 1}.  With
+#' `nNode` set, it is solved at `nNode` Chebyshev nodes on each of about
+#' \eqn{\log_2}(`nPoint`) arcs, whose lengths halve towards \eqn{z = 1}, and
+#' interpolated to the contour points, which makes clade sizes in the millions
+#' practical.  Raising `nNode` tests the interpolation; for large
+#' \eqn{n}, where solver error is amplified, use a `radius` closer to 1.
+#'
 #' @inheritParams ExtinctionProbability
 #' @param time Numeric giving the clade age.
 #' @param start Integer vector giving the founding bins to report.
 #' @param nMax Integer giving the largest clade size to report.
 #' @param nPoint Even integer giving the number of contour points.
 #' @param radius Numeric giving the contour radius.
+#' @param nNode Integer giving the number of nodes per arc at which to solve;
+#' `NULL` solves at every contour point.
 #' @param cores Integer giving the number of parallel worker processes.
 #' @returns `CladeSizeDistribution()` returns a matrix with rows
 #' \eqn{n = 0, \dots, n_\mathrm{max}} and one column per element of `start`.
@@ -36,7 +45,7 @@
 CladeSizeDistribution <- function(time, Q, lambda, mu, start, nMax,
                                   nPoint = 2^ceiling(log2(4 * (nMax + 1))),
                                   radius = 1e-10^(1 / nPoint), cores = 1L,
-                                  rtol = 1e-10, atol = 1e-14) {
+                                  rtol = 1e-10, atol = 1e-14, nNode = NULL) {
   if (nPoint <= nMax || nPoint %% 2 != 0) {
     stop("`nPoint` must be even and exceed `nMax`")
   }
@@ -54,7 +63,9 @@ CladeSizeDistribution <- function(time, Q, lambda, mu, start, nMax,
     )[2, -1L][start]
   }
   half <- seq_len(nPoint %/% 2L + 1L)
-  z <- radius * exp(2i * pi * (half - 1) / nPoint)
+  angle <- 2 * pi * (half - 1) / nPoint
+  arcs <- if (!is.null(nNode)) .ContourArcs(angle, nNode)
+  z <- radius * exp(1i * if (is.null(arcs)) angle else arcs$node)
   values <- if (cores > 1L) {
     cl <- makeCluster(cores)
     on.exit(stopCluster(cl))
@@ -65,10 +76,53 @@ CladeSizeDistribution <- function(time, Q, lambda, mu, start, nMax,
   } else {
     lapply(z, Solve)
   }
-  values <- matrix(unlist(values), length(half), length(start), byrow = TRUE)
+  values <- matrix(unlist(values), length(z), length(start), byrow = TRUE)
   # G(conj(z)) = conj(G(z)): the second half of the contour is conjugate
   mirror <- rev(half[-c(1L, length(half))])
-  values <- rbind(values, Conj(values[mirror, , drop = FALSE]))
   n <- 0:nMax
-  apply(values, 2, function(g) Re(fft(g))[n + 1L]) / nPoint / radius^n
+  apply(values, 2, function(g) {
+    if (!is.null(arcs)) g <- .InterpolateArcs(g, arcs)
+    Re(fft(c(g, Conj(g[mirror]))))[n + 1L]
+  }) / nPoint / radius^n
+}
+
+# Arcs [0, a], [a, 2a], [2a, 4a], ..., [pi / 2, pi] of the upper half contour,
+# with `a` at most two contour points, and the Chebyshev nodes of each.  An arc
+# other than the first is as far from z = 1, the point nearest G's singularity,
+# as it is long, so interpolation on it converges geometrically in `nNode`.
+.ContourArcs <- function(angle, nNode) {
+  nArc <- max(1, ceiling(log2(length(angle) - 1)))
+  edge <- c(0, pi / 2^((nArc - 1):0))
+  k <- seq_len(nNode)
+  phase <- (2 * k - 1) * pi / (2 * nNode)
+  centre <- (edge[-1] + edge[-length(edge)]) / 2
+  halfWidth <- diff(edge) / 2
+  arc <- findInterval(angle, edge, rightmost.closed = TRUE)
+  list(
+    node = as.vector(outer(cos(phase), halfWidth) + rep(centre, each = nNode)),
+    arc = arc,
+    position = (angle - centre[arc]) / halfWidth[arc],
+    chebyshev = cos(phase),
+    weight = (-1)^k * sin(phase)
+  )
+}
+
+# Barycentric interpolation of the values `g` at the nodes to the contour points
+.InterpolateArcs <- function(g, arcs) {
+  nNode <- length(arcs$chebyshev)
+  g <- matrix(g, nNode)
+  above <- below <- 0
+  exact <- integer(length(arcs$arc))
+  for (j in seq_len(nNode)) {
+    gap <- arcs$position - arcs$chebyshev[[j]]
+    exact[gap == 0] <- j
+    w <- arcs$weight[[j]] / gap
+    above <- above + w * g[j, arcs$arc]
+    below <- below + w
+  }
+  out <- above / below
+  onNode <- which(exact > 0L)
+  out[onNode] <- g[cbind(exact[onNode], arcs$arc[onNode])]
+  # Return:
+  out
 }

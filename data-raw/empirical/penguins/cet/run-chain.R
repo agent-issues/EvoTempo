@@ -359,7 +359,8 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
   # A chain killed between these writes and its checkpoint runs segment k again:
   # its rows replace the first run's
   WriteRows <- function(x, f) {
-    if (file.exists(f)) {
+    # A kill can also leave an empty file
+    if (isTRUE(file.size(f) > 0)) {
       old <- utils::read.csv(f)
       x <- rbind(old[old$segment < k, ], x)
     }

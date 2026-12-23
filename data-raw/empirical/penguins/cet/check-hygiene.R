@@ -131,9 +131,11 @@ coupled <- c(CET_OUT = file.path(root, "coupled"), CET_NCHAIN = "2")
 swapFile <- file.path(root, "coupled", "b0g0_run1", "swaps.csv")
 first <- Run("run-chain.R", c("1", "1"), coupled)
 invisible(file.remove(file.path(dirname(swapFile), "checkpoint.rds")))
+invisible(file.create(file.path(dirname(swapFile), "acceptance.csv")))
 r <- Run("run-chain.R", c("1", "1"), coupled)
-Check(first$status == 0L && r$status == 0L && Once(swapFile, "hotter"),
-      "a coupled chain started again has its swaps once in swaps.csv")
+Check(first$status == 0L && r$status == 0L && Once(swapFile, "hotter") &&
+        Once(file.path(dirname(swapFile), "acceptance.csv"), "move"),
+      "a coupled chain started again has its swaps once in swaps.csv, and fills an empty acceptance.csv")
 if (r$status != 0L) cat(utils::tail(r$out, 5), sep = "\n")
 
 # ---- Line ends of prepare.R's files --------------------------------------------------

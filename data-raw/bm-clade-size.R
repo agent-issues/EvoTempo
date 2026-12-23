@@ -7,7 +7,7 @@
 #   clade-size.csv   Fig 1A and 1B summaries, for several numerical settings,
 #                    with the moments that DiversityMoments() gives
 #   fig4b.csv        Fig 4B: tempo at time t of members of a clade of size N
-# Run from the package root: about 20 min on one core.
+# Run from the package root: about 13 min on one core.
 library("EvoTempo")
 outDir <- "data-raw/bm-results"
 horizon <- 500
@@ -25,7 +25,7 @@ Summarize <- function(p) {
   n <- seq_along(q)
   cdf <- cumsum(q)
   # Two sister clades that both survive: P(smaller share <= 0.05), and the first
-  # bar of their Fig 1B, P(first sister's share < 0.05) as their code counts it
+  # bar of their Fig 1B, P(first sister's share < 0.05), strict as in their code
   small <- n[19 * n < length(q)]
   c(lt1000 = cdf[[999]], gt50000 = 1 - cdf[[50000]],
     share = 2 * sum(q[small] * (1 - cdf[19 * small - 1])),

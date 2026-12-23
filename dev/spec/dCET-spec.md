@@ -612,7 +612,7 @@ reference implementation.
 | 1.4 | Fig 1A mean clade size, surviving, T = 500, x_0 = 0 | "c. 60 000" | **52 644** converged (K = 401, z ∈ ±10); **B&M code: 57 836** (verbatim re-run) | Paper value = code value rounded; code is +9.9% vs converged |
 | 1.5 | Fig 1A experienced clade size = 1 + M₂/N, with M₂ = E[n(n−1)] from ∂_tM₂ = (Q+R)M₂ + 2λ diag(e^x)N², M₂(0) = 0 | "c. 400 000" | **352 938** converged; **B&M code: 425 699** | Ratio: paper "c. 8", code 7.36, converged 6.70; code is +20.6% |
 | 1.6 | Fig 1A P(n < 1000 \| n > 0) ≈ 1/3, P(n > 50 000 \| n > 0) ≈ 1/4 | as stated | converged **0.316, 0.237**; B&M operator **0.315, 0.241** | PGF solved on \|z\| < 1 + FFT (`data-raw/bm-clade-size.R`) |
-| 1.7 | Fig 1B P(larger sister ≥ 20× smaller) ≈ 0.5 | ≈ 0.5 | converged **0.499**; B&M operator **0.498** | P(smaller share ≤ 0.05) |
+| 1.7 | Fig 1B P(larger sister ≥ 19× smaller), i.e. smaller share ≤ 0.05 | ≈ 0.5 | converged **0.499**; B&M operator **0.498** | ≥ 20× gives 0.491 on the B&M operator |
 | 1.8 | Fig 2A N_x(500), x_0 = −2/0/2 | figure only | converged 53.5 / 1134.8 / 3971; B&M code 52.4 / 1236.4 / 4373.3 | N_x(100): converged 1.19 / 3.70 / 11.47; code 1.19 / 3.75 / 11.76 |
 | 1.9 | Fig 2A common asymptotic slope = Λ (Perron) = ⟨re^x⟩_{p*} | "fixed rate" | **0.014332 /Myr** converged; B&M code 0.014511 (log-slope 400–500) | Eigenvalue vs fitted log-slope agree to 1e−6 |
 | 1.10 | Fig 3A equilibrium (r = θ): mean, sd | mean 0 | 0 (exact, central/upwind), sd 0.833 | Mean residual ≤ 1e−12 |
@@ -756,5 +756,5 @@ Items 1–5 were checked against rendered crops of the typeset PDF ([bm-equation
    asymmetric allowed).
 6. **Reference values for rung 1.** Proposed rule: implement B&M's exact operator as a test fixture; it must reproduce the code column of the
    numerics notes to solver tolerance. The converged dCET column is the validation reference, and the paper text is qualitative only. P(n < 1000),
-   P(n > 50 000), Fig 1B and Fig 4B come from a damped-contour inversion on 2²² points (`data-raw/bm-clade-size.R`), not from `evalQ`.
+   P(n > 50 000), Fig 1B and Fig 4B come from a damped-contour inversion on 2²² points (2²⁰ for Fig 4B; `data-raw/bm-clade-size.R`), not from `evalQ`.
 7. **RevBayes oracle.** Whether `dnCDBDP` supports fossil sampling ψ, and where the local RevBayes checkout lives (memo decision 4).

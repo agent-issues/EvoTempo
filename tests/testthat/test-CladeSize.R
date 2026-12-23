@@ -44,8 +44,18 @@ test_that("CladeSizeDistribution(nNode = ) interpolates the contour", {
   expect_gt(max(abs(Size(4) - every)), 1e-6)
   # An odd `nNode` has a node mid-arc, where contour points lie
   expect_equal(Size(21), every, tolerance = 1e-8)
-  # `nPoint` need not be a power of two
+  # `nPoint` need not be a power of two; at 374 the last angle rounds above pi
+  expect_gt(2 * pi * 187 / 374, pi)
   expect_equal(Size(20, 1000), every, tolerance = 1e-8)
+  expect_equal(Size(20, 374), every, tolerance = 1e-6)
+  # Columns follow `start`
+  expect_equal(
+    CladeSizeDistribution(20, Q, rates$lambda, rates$mu, start = 6, nMax = 200, nPoint = 1024)[, 1],
+    every[, 2]
+  )
+  for (bad in list(0, 3, 24.5, NA)) {
+    expect_error(Size(bad), "`nNode` must be")
+  }
 })
 
 test_that(".ContourArcs() covers the half contour, and .InterpolateArcs() is exact at nodes", {

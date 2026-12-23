@@ -23,11 +23,12 @@ unless stated. Rung definitions: spec `dev/spec/dCET-spec.md` section 10; issues
    101-cell values 57 836 and 425 699. These are 9.9% and 20.6% above the converged values, because B&M's fixed-direction drift
    differencing is first order. Fig 4A's "c. 0.6" is a loose reading of the code's curve (0.46 at 100 Myr, 0.57 at 500 Myr).
 4. **Figs 1A, 1B and 4B, computed from the clade-size distribution** (B&M's `evalQ` was not run). Damped-contour inversion of
-   the PGF on 2^22 points, interpolated from 528 solves. Under B&M's scheme, P(n < 1000 | n > 0) = 0.315 and
+   the PGF on 2^22 points, interpolated from 504 solves. Under B&M's scheme, P(n < 1000 | n > 0) = 0.315 and
    P(n > 50 000 | n > 0) = 0.241: the paper's "c. 1/3" and "c. 1/4" are confirmed. So is Fig 1B's "c. 0.5": the smaller of two
    surviving sister clades holds at most 5% of the species with probability 0.498. Converged (central K = 101, z in +-5) the
-   values are 0.316, 0.237 and 0.499. Fig 4B: the lineages of a clade that reaches the experienced size start fast, at mean
-   x = 0.69 (converged 0.66), and slow to 0.07 by 100 Myr.
+   values are 0.316, 0.237 and 0.499. Fig 4B (eq. 8): a clade that reaches the experienced size starts fast, at mean
+   x = 0.69 (converged 0.66), and its expected tempo falls to 0.07 by 100 Myr. As in B&M's code, only the start bin is
+   conditioned on the final size; the tempo then follows the unconditioned mean from that bin.
 5. **Rung 2: met.** Branch tempo-time w is Exp(lambda + mu) from every start bin, for both simulators (KS p >= 0.28), and the
    beta = 0 negative control fails at x0 = +-2. Every Monte Carlo moment agrees with the dCET numerics within |z| < 1.6,
    with one exception, the x0 = 2 branch duration (below), which pools to z = -1.5. These cover:
@@ -69,15 +70,17 @@ on `BuddMannGenerator()`. Fig 2B "pdeC fixed" substitutes the single corrected r
 ![Mean diversity, tempo relaxation and ancestral tempo: converged dCET (solid) vs B&M's scheme (dashed)](fig-bm-curves.png)
 
 **Clade sizes (Figs 1A, 1B, 4B).** P_n from x0 = 0 at T = 500 by `CladeSizeDistribution(nNode = 24)`: the PGF is solved at
-24 nodes on each of 22 arcs that halve in length towards z = 1, interpolated to the contour of 2^22 points and radius
+24 nodes on each of 21 arcs that halve in length towards z = 1, interpolated to the contour of 2^22 points and radius
 0.01^(1/2^22), and inverted by FFT (`bm-clade-size.R`, about 13 min on one core for both grids). The checks:
-- P_0 = 0.9786225 equals 1 - S0(500) from the E-ODE to the printed digits.
+- P_0 = 0.9786225 equals 1 - S0(500) from the E-ODE to the printed digits, and no P_n is negative for n <= 50 000.
 - An independent 4096-point contour solved at every point (aliasing bound 1e-12) reproduces P_n for n <= 1000 to at most
   5.5e-5 relative.
 - 20 nodes per arc, or 2^21 points with radius 0.001^(1/2^21), change P(n < 1000), P(n > 50 000) and Fig 1B's probability by
   at most 1.3e-5 (`clade-size.csv`).
 - The mean and the experienced size summed from P_n are 0.06% and 0.6% below those of the moment equations (B&M grid; 0.02%
   and 0.2% converged). They weight the far tail, where the sum stops (n = 2^22) and solver error, amplified by radius^-n, grows.
+- Fig 4B needs P_n from every start bin, so it uses 2^20 points with radius 0.0001^(1/2^20). A run with 2^21 points, radius
+  0.001^(1/2^21) and 16 nodes changes the mean x at t = 0 by at most 6e-6.
 - The unit test against the geometric law of the constant-rate process passes to 1e-8.
 
 In the left panel the conditioned curve (solid) lies far above the geometric pmf with the same mean at small n. Budd & Mann's
@@ -214,7 +217,8 @@ dCET numerics at h = 0.4 / 0.2 / 0.1 show how fast the gap closes.
 ## Deviations and limits
 
 - **Fig 1A/1B/4B inversion.** `evalQ` itself (2^21 undamped points, each solved) was not run. Fig 4B takes the clade size
-  n = E[n^2]/E[n] over B&M's start law, as their code does: 581 791 (B&M scheme) and 476 970 (converged).
+  n = E[n^2]/E[n] over B&M's start law: 581 791 (B&M scheme) and 476 970 (converged). Their code's extra t dN/dt
+  term (Rung 1, above) would make these 581 798 and 476 977.
 - **Converged clade-size reference** uses central K = 101 on z in +-5 (mean clade size 52 673, within 0.06% of K = 401 on
   +-10) rather than K = 161 on +-8. That run was stopped after its estimated cost reached about 100 min.
 - **Monte Carlo sizes** (rung 2): 4000 branches per start and simulator (plus 40 000 / 30 000 at x0 = 2); 10 000 / 20 000 / 6000

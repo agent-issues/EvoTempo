@@ -16,8 +16,9 @@
 #' `nNode` set, it is solved at `nNode` Chebyshev nodes on each of about
 #' \eqn{\log_2}(`nPoint`) arcs, whose lengths halve towards \eqn{z = 1}, and
 #' interpolated to the contour points, which makes clade sizes in the millions
-#' practical.  Raising `nNode` tests the interpolation; for large
-#' \eqn{n}, where solver error is amplified, use a `radius` closer to 1.
+#' practical.  With 20-24 nodes the interpolation error is below that of the
+#' solver; raising `nNode` tests it.  For large \eqn{n}, where solver error is
+#' amplified, use a `radius` closer to 1, such as `1e-2 ^ (1 / nPoint)`.
 #'
 #' @inheritParams ExtinctionProbability
 #' @param time Numeric giving the clade age.
@@ -48,6 +49,9 @@ CladeSizeDistribution <- function(time, Q, lambda, mu, start, nMax,
                                   rtol = 1e-10, atol = 1e-14, nNode = NULL) {
   if (nPoint <= nMax || nPoint %% 2 != 0) {
     stop("`nPoint` must be even and exceed `nMax`")
+  }
+  if (!is.null(nNode) && !isTRUE(nNode >= 4 && nNode %% 1 == 0)) {
+    stop("`nNode` must be NULL or a whole number of at least 4")
   }
   nBin <- nrow(Q)
   lambda <- rep_len(lambda, nBin)
@@ -97,7 +101,7 @@ CladeSizeDistribution <- function(time, Q, lambda, mu, start, nMax,
   phase <- (2 * k - 1) * pi / (2 * nNode)
   centre <- (edge[-1] + edge[-length(edge)]) / 2
   halfWidth <- diff(edge) / 2
-  arc <- findInterval(angle, edge, rightmost.closed = TRUE)
+  arc <- findInterval(angle, edge, all.inside = TRUE)
   list(
     node = as.vector(outer(cos(phase), halfWidth) + rep(centre, each = nNode)),
     arc = arc,

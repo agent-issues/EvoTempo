@@ -65,7 +65,7 @@ partial <- nzchar(Sys.getenv("ML_ALLOW_PARTIAL"))
 suppressMessages(library(ape))
 dir.create(outDir, recursive = TRUE, showWarnings = FALSE)
 # No output of an earlier run survives a stop (#185).  A char-model.txt beside
-# Bayes factors is combine's
+# Bayes factors is combine's, of those chains, and is left alone (#187)
 hasBf <- length(Sys.glob(file.path(outDir, "bayes-factors*.csv"))) > 0L
 unlink(file.path(outDir, c(if (!hasBf) "char-model.txt", "ml-stones.csv", "ml-estimates.csv", "root-sa.csv",
                            "prior-check.csv", "anchor.txt", "common-footing.csv")))
@@ -194,7 +194,7 @@ if (file.exists(bfFile) && !is.na(cetRestricted)) {
          if (cetRestricted) "restricted" else "full", " one (#175)", call. = FALSE)
   }
 }
-writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
+if (!hasBf) writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 for (cell in ladderCells) {
   sel <- cet[cet$cell == cell, ]
   ladderReps <- sort(unique(sel$rep[sel$power != 1]))

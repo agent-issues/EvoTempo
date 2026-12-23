@@ -356,14 +356,13 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
   }
   acc <- data.frame(segment = k, move = names(run$acceptance), rate = unname(run$acceptance),
                     secs = secs, burnin = if (is.null(ckp)) burnin else 0)
-  accFile <- file.path(outDir, "acceptance.csv")
-  utils::write.table(acc, accFile, sep = ",", row.names = FALSE, col.names = !file.exists(accFile),
-                     append = file.exists(accFile))
-  if (nChain > 1) {
-    swapFile <- file.path(outDir, "swaps.csv")
-    utils::write.table(cbind(segment = k, run$swaps), swapFile, sep = ",", row.names = FALSE,
-                       col.names = !file.exists(swapFile), append = file.exists(swapFile))
+  # The first segment replaces what a chain killed before its first checkpoint left
+  Append <- function(x, f) {
+    old <- !is.null(ckp) && file.exists(f)
+    utils::write.table(x, f, sep = ",", row.names = FALSE, col.names = !old, append = old)
   }
+  Append(acc, file.path(outDir, "acceptance.csv"))
+  if (nChain > 1) Append(cbind(segment = k, run$swaps), file.path(outDir, "swaps.csv"))
   ckp <- list(segment = k, captured = .cet$captured, label = label, beta = beta, gamma = gamma,
               power = power, mkv = mkv, nRateCat = .cet$nRateCat,
               charModel = charRecord$charModel, charactersMd5 = charRecord$charactersMd5,

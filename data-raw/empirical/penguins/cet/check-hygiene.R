@@ -110,6 +110,8 @@ invisible(file.remove(seg2, paste0(ckpFile, ".bak")))
 r <- Run("run-chain.R", c("1", "1"))
 Check(r$status == 0L && file.exists(ckpFile) && identical(tools::md5sum(seg1), segMd5),
       "a chain killed before its first checkpoint starts again, and writes the same segment")
+acc <- utils::read.csv(file.path(chain, "acceptance.csv"))
+Check(nrow(acc) > 0L && !anyDuplicated(acc[, c("segment", "move")]), "and acceptance.csv has its moves once")
 r <- Run("run-chain.R", c("1", "1"), Next)
 Check(r$status == 0L && file.exists(file.path(chain, "seg0002_samples.csv")),
       "the same settings continue the chain to segment 2")

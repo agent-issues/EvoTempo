@@ -281,6 +281,15 @@ if (file.exists(ckpFile)) {
                      paste(unrecorded, collapse = ", "))
            } else "")
 } else {
+  # The summaries pool every segment of a directory, so a new chain must not
+  # start beside those of an earlier one (#185).  Segment 1 alone is what a chain
+  # killed before its first checkpoint leaves; the new chain writes it again
+  old <- basename(Sys.glob(file.path(outDir, "seg*_samples.csv")))
+  if (length(setdiff(old, "seg0001_samples.csv"))) {
+    stop(sprintf(paste("%s holds %d segment(s) (%s) but no checkpoint, so they belong to an earlier chain.",
+                       "Move or delete the directory, or set another CET_OUT"),
+                 outDir, length(old), paste(utils::head(old, 3), collapse = ", ")))
+  }
   set.seed(seed)
   ckp <- NULL
   # Dispersed starting parameters, seeded by chain (production chain k) or by

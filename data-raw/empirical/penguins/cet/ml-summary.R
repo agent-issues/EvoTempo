@@ -49,9 +49,10 @@
 # Refuses CET chains, RevBayes output or bridges of another character model or
 # character data than this checkout's (#47; ml-helpers.R).
 #
-# Outputs: char-model.txt; ml-stones.csv (per program, cell or clock, replicate and power: mean,
-# sd and ESS of the character log-likelihood), ml-estimates.csv, root-sa.csv,
-# prior-check.csv, anchor.txt, common-footing.csv.
+# Outputs (an earlier run's are deleted first): char-model.txt; ml-stones.csv (per
+# program, cell or clock, replicate and power: mean, sd and ESS of the character
+# log-likelihood), ml-estimates.csv, root-sa.csv, prior-check.csv, anchor.txt,
+# common-footing.csv.
 args <- commandArgs(trailingOnly = TRUE)
 stopifnot(length(args) >= 5L)
 cetRoot <- args[[1]]; rbmlRoot <- args[[2]]; rbRoot <- args[[3]]; bfFile <- args[[4]]
@@ -63,6 +64,11 @@ alpha <- as.numeric(Sys.getenv("ML_ALPHA", "0.2"))
 partial <- nzchar(Sys.getenv("ML_ALLOW_PARTIAL"))
 suppressMessages(library(ape))
 dir.create(outDir, recursive = TRUE, showWarnings = FALSE)
+# No output of an earlier run survives a stop (#185).  A char-model.txt beside
+# Bayes factors is combine's
+hasBf <- length(Sys.glob(file.path(outDir, "bayes-factors*.csv"))) > 0L
+unlink(file.path(outDir, c(if (!hasBf) "char-model.txt", "ml-stones.csv", "ml-estimates.csv", "root-sa.csv",
+                           "prior-check.csv", "anchor.txt", "common-footing.csv")))
 tips <- utils::read.csv("data-raw/empirical/penguins/penguins_tips.csv")
 extant <- tips$taxon[tips$status == "extant"]
 fossils <- tips$taxon[tips$status == "fossil"]
@@ -149,11 +155,18 @@ if (length(problems)) {
 cet <- cet[cet$exists, ]
 # One character model and data set, this run's, for every CET chain, the bridges
 # and the RevBayes output: its power-0 and power-1 stones and the comparator's
-# posterior (#47; review of #183)
+# posterior (#47; review of #183).  A partial summary leaves out a run without
+# any stone, so it does not need that run's logs (#185)
 RbLog <- function(root, run, suffix) {
   file.path(root, run, "output", paste0("penguins_morph_", run, suffix))
 }
-stoneLogs <- unlist(lapply(list.files(rbmlRoot, "_run[0-9]+$"), function(run) {
+rbmlRuns <- list.files(rbmlRoot, "_run[0-9]+$")
+if (partial) {
+  rbmlRuns <- rbmlRuns[vapply(rbmlRuns, function(run) {
+    any(file.exists(RbLog(rbmlRoot, run, sprintf("_pp_stone_%d.out", seq_len(cats)))))
+  }, NA)]
+}
+stoneLogs <- unlist(lapply(rbmlRuns, function(run) {
   f <- RbLog(rbmlRoot, run, sprintf("_stone_%d.log", c(1L, cats)))
   # A run with neither log is reported by the first
   f <- if (any(file.exists(f))) f[file.exists(f)] else f[1]
@@ -164,7 +177,6 @@ postLogs <- unlist(lapply(list.files(rbRoot, "^(strict|ucln)_run[0-9]+$"), funct
 }))
 StopOnProblems("ml-summary.R", c(CharModelProblems(unique(cet$dir)), RbModelProblems(c(stoneLogs, postLogs)),
                                  if (file.exists(bfFile)) BridgeModelProblems(bfFile)))
-writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 # Which model the ladder chains sampled: without a sampled ancestor at the root
 # (builds before #170) or the full model (#175)
 # (every CET chain read here, ladder or not; #175 review, M1).  The combine
@@ -182,6 +194,7 @@ if (file.exists(bfFile) && !is.na(cetRestricted)) {
          if (cetRestricted) "restricted" else "full", " one (#175)", call. = FALSE)
   }
 }
+writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 for (cell in ladderCells) {
   sel <- cet[cet$cell == cell, ]
   ladderReps <- sort(unique(sel$rep[sel$power != 1]))
@@ -392,6 +405,8 @@ anchor <- c(
   sprintf("observed  log Z_CET(0,0) - log Z_RB,strict = %.3f (SE %.3f)", obs, sqrt(c00[2]^2 + rs[2]^2)),
   if (isTRUE(cetRestricted)) {
     sprintf("predicted log(1 - P(root SA | ch)) - log(1 - P(root SA)) = %.3f (SE %.3f)", pred, CorrSe("strict"))
+  } else if (is.na(cetRestricted)) {
+    "predicted difference: none, as there are no CET chains"
   } else {
     sprintf("predicted difference = 0 (both programs sample the full model; log(1 - P(root SA | ch)) - log(1 - P(root SA)) would be %.3f)",
             log1p(-post$strict[["p"]]) - log1p(-pi0[["p"]]))
@@ -405,7 +420,9 @@ cf <- data.frame(
             "RevBayes strict, on CET's support", "RevBayes UCLN, on CET's support",
             "RevBayes strict", "RevBayes UCLN"),
   how = c("ladder", "ladder (0, 0) + bridge (0, 0) -> (0, 1)", "ladder", "ladder (1, 0) + bridge (1, 0) -> (1, 1)",
-          rep(if (isTRUE(cetRestricted)) "stepping-stone + root-SA term" else "stepping-stone (CET samples the full model: no root-SA term)", 2),
+          rep(if (is.na(cetRestricted)) "stepping-stone (no CET chains: no root-SA term)" else if (cetRestricted) {
+            "stepping-stone + root-SA term"
+          } else "stepping-stone (CET samples the full model: no root-SA term)", 2),
           "stepping-stone", "stepping-stone"),
   logZ = c(c00[1], c00[1] + e01[1], c10[1], c10[1] + e11[1], rs[1] + Corr("strict"), ru[1] + Corr("ucln"), rs[1], ru[1]),
   se = c(c00[2], sqrt(c00[2]^2 + e01[2]^2), c10[2], sqrt(c10[2]^2 + e11[2]^2),

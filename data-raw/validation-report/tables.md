@@ -6,7 +6,7 @@
 | ratio experienced / mean | c. 8 | 7.36 | 7.36 | 6.70 |  |
 | Fig 1A P(n < 1000 | n > 0) | c. 1/3 | not run (evalQ) | 0.315 | 0.316 |  |
 | Fig 1A P(n > 50 000 | n > 0) | c. 1/4 | not run (evalQ) | 0.241 | 0.237 |  |
-| Fig 1B P(smaller sister share <= 0.05) | c. 0.5 | not run (evalQ) | 0.439 - 0.727 | 0.444 - 0.728 |  |
+| Fig 1B P(smaller sister share <= 0.05) | c. 0.5 | not run (evalQ) | 0.498 | 0.499 |  |
 | Fig 2A N_x(100), x0 = -2 / 0 / 2 | - | 1.194 / 3.752 / 11.76 | 1.194 / 3.752 / 11.76 | 1.194 / 3.700 / 11.47 |  |
 | Fig 2A N_x(500), x0 = -2 / 0 / 2 | - | 52.38 / 1236. / 4373. | 52.38 / 1236. / 4373. | 53.42 / 1134. / 3968. |  |
 | Fig 2A log-slope 400-500 Myr | "fixed rate" | 0.01451 | 0.01451 | 0.01433 | +1.3% |
@@ -18,6 +18,7 @@
 | Fig 3A x0 = 0, t = 500: mean, sd | mean 0 | 0 / 0.831 | 0 / 0.831 | 0 / 0.833 |  |
 | Fig 3B mean at t = 500, x0 = 0: r = 0 / 2 theta | -1 (A.26 limit) | -0.777 / 0.711 | -0.777 / 0.711 | -0.804 / 0.635 |  |
 | Fig 4A mean ancestral x, look-back 100/200/500 | plateau c. 0.6 | 0.462 / 0.548 / 0.572 | 0.462 / 0.548 / 0.572 | 0.443 / 0.528 / 0.551 |  |
+| Fig 4B mean x in a clade of experienced size, t = 0/100/500 | - | not run (evalQ) | 0.687 / 0.0670 / 0.000148 (n = 581791) | 0.660 / 0.0678 / 0.000154 (n = 476970) |  |
 | Fig 5A mean branch duration, x0 = -2/0/2 | - | 5.83 / 0.995 / 0.136 (truncated at 20 Myr, renormalized) | 7.089 / 0.9998 / 0.1411 | 7.244 / 0.9998 / 0.1380 |  |
 | Fig 5B mean branch w (every bin) | 1/(lambda+mu) = 0.990099 | analytic in code | 0.9900990 / 0.9900990 | 0.9900990 / 0.9900990 |  |
 

@@ -13,9 +13,19 @@
   out <- if (length(tOut) == 1L) {
     matrix(y0, 1L)
   } else {
-    sol <- lsode(y0, tOut, function(t, y, p) list(Func(t, y)), parms = NULL,
-                 jacfunc = function(t, y, p) Jac(t, y), jactype = "fullusr",
-                 rtol = rtol, atol = atol, maxsteps = 1e6)
+    sol <- tryCatch(
+      lsode(y0, tOut, function(t, y, p) list(Func(t, y)), parms = NULL,
+            jacfunc = function(t, y, p) Jac(t, y), jactype = "fullusr",
+            rtol = rtol, atol = atol, maxsteps = 1e6),
+      error = function(e) {
+        # lsode() stops, rather than setting `istate`, where rates are so high
+        # that its first step is lost to round-off
+        if (startsWith(conditionMessage(e), "illegal input detected")) {
+          stop(.kSolverFailed)
+        }
+        stop(e)
+      }
+    )
     if (attr(sol, "istate")[[1]] < 0) {
       stop(.kSolverFailed)
     }

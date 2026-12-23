@@ -237,6 +237,20 @@ test_that("A failed E solve is an infeasible proposal, but not at the start", {
   )
 })
 
+test_that("A solve that cannot take its first step is infeasible in the R engine", {
+  model <- DCETModel(nBin = 26, zRange = c(-5, 5), location = "bm")
+  par <- list(lambda = 0.47, mu = 0.136, theta = 0.01, s = 100)
+  withr::with_options(list(EvoTempo.engine = "R"), capture.output(
+    expect_error(.Precompute(stiffTree, par, model), "^ODE solver failed$",
+                 class = "infeasibleProposal")
+  ))
+  # Other errors pass unchanged
+  expect_error(
+    .Integrate(1, 1, function(t, y) stop("Other"), function(t, y) matrix(0), 1e-8, 1e-8),
+    "^Other$"
+  )
+})
+
 test_that("Every solve in .Precompute() can signal an infeasible proposal", {
   WithR <- function(expr) {
     old <- options(EvoTempo.engine = "R")

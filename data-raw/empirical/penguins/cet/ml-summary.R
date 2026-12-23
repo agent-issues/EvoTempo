@@ -65,9 +65,9 @@ partial <- nzchar(Sys.getenv("ML_ALLOW_PARTIAL"))
 suppressMessages(library(ape))
 dir.create(outDir, recursive = TRUE, showWarnings = FALSE)
 # No output of an earlier run survives a stop (#185).  A char-model.txt beside
-# <bayes-factors.csv> is combine's
-sameDir <- normalizePath(outDir) == normalizePath(dirname(bfFile), mustWork = FALSE)
-unlink(file.path(outDir, c(if (!sameDir) "char-model.txt", "ml-stones.csv", "ml-estimates.csv", "root-sa.csv",
+# Bayes factors is combine's
+hasBf <- length(Sys.glob(file.path(outDir, "bayes-factors*.csv"))) > 0L
+unlink(file.path(outDir, c(if (!hasBf) "char-model.txt", "ml-stones.csv", "ml-estimates.csv", "root-sa.csv",
                            "prior-check.csv", "anchor.txt", "common-footing.csv")))
 tips <- utils::read.csv("data-raw/empirical/penguins/penguins_tips.csv")
 extant <- tips$taxon[tips$status == "extant"]
@@ -177,7 +177,6 @@ postLogs <- unlist(lapply(list.files(rbRoot, "^(strict|ucln)_run[0-9]+$"), funct
 }))
 StopOnProblems("ml-summary.R", c(CharModelProblems(unique(cet$dir)), RbModelProblems(c(stoneLogs, postLogs)),
                                  if (file.exists(bfFile)) BridgeModelProblems(bfFile)))
-writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 # Which model the ladder chains sampled: without a sampled ancestor at the root
 # (builds before #170) or the full model (#175)
 # (every CET chain read here, ladder or not; #175 review, M1).  The combine
@@ -195,6 +194,7 @@ if (file.exists(bfFile) && !is.na(cetRestricted)) {
          if (cetRestricted) "restricted" else "full", " one (#175)", call. = FALSE)
   }
 }
+writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 for (cell in ladderCells) {
   sel <- cet[cet$cell == cell, ]
   ladderReps <- sort(unique(sel$rep[sel$power != 1]))

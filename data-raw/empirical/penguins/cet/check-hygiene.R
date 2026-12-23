@@ -98,14 +98,41 @@ Check(length(Sys.glob(file.path(chain, "seg*_samples.csv"))) == 1L, "the refused
 # A fresh start beside segments of an earlier chain (#185): refused, nothing written
 ckpFile <- file.path(chain, "checkpoint.rds")
 invisible(file.rename(ckpFile, paste0(ckpFile, ".bak")))
-segMd5 <- tools::md5sum(file.path(chain, "seg0001_samples.csv"))
-Refused("segments without a checkpoint", character(), "1 segment\\(s\\) \\(seg0001_samples.csv\\) but no checkpoint")
-Check(!file.exists(ckpFile) && identical(tools::md5sum(file.path(chain, "seg0001_samples.csv")), segMd5),
-      "the refused fresh start wrote nothing")
-invisible(file.rename(paste0(ckpFile, ".bak"), ckpFile))
+seg1 <- file.path(chain, "seg0001_samples.csv")
+seg2 <- file.path(chain, "seg0002_samples.csv")
+segMd5 <- tools::md5sum(seg1)
+invisible(file.copy(seg1, seg2))
+Refused("segments without a checkpoint", character(),
+        "2 segment\\(s\\) \\(seg0001_samples.csv, seg0002_samples.csv\\) but no checkpoint")
+Check(!file.exists(ckpFile) && identical(tools::md5sum(seg1), segMd5), "the refused fresh start wrote nothing")
+invisible(file.remove(seg2, paste0(ckpFile, ".bak")))
+# Segment 1 alone: the chain was killed before its first checkpoint
+r <- Run("run-chain.R", c("1", "1"))
+Check(r$status == 0L && file.exists(ckpFile) && identical(tools::md5sum(seg1), segMd5),
+      "a chain killed before its first checkpoint starts again, and writes the same segment")
 r <- Run("run-chain.R", c("1", "1"), Next)
 Check(r$status == 0L && file.exists(file.path(chain, "seg0002_samples.csv")),
       "the same settings continue the chain to segment 2")
+
+# ---- Line ends of prepare.R's files --------------------------------------------------
+# Chains record md5s of them, so they are the same on every platform (#185)
+copy <- tempfile("prepare")
+from <- list.files("data-raw/empirical/penguins", full.names = TRUE)
+from <- from[!dir.exists(from)]
+dir.create(file.path(copy, cetDir), recursive = TRUE)
+invisible(file.copy(from, file.path(copy, "data-raw/empirical/penguins")))
+invisible(file.copy(file.path(cetDir, c("prepare.R", "data")), file.path(copy, cetDir), recursive = TRUE))
+prepared <- c("data/characters.csv", "data/partitions.csv")
+invisible(file.remove(file.path(copy, cetDir, prepared)))
+old <- setwd(copy)
+res <- system2(rscript, file.path(cetDir, "prepare.R"), stdout = TRUE, stderr = TRUE)
+setwd(old)
+Bytes <- function(f) readBin(f, "raw", file.size(f))
+prepared <- c(prepared, "revbayes/data/taxa.tsv", "revbayes/data/morph_2.nex")
+Check(all(vapply(file.path(copy, cetDir, prepared), function(f) {
+  file.exists(f) && file.size(f) > 0 && !any(Bytes(f) == as.raw(13L))
+}, NA)), "prepare.R writes no carriage returns")
+unlink(copy, recursive = TRUE)
 
 # ---- 3. A checkpoint from before the records -------------------------------------------
 legacyRoot <- file.path(root, "legacy")

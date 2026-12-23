@@ -221,7 +221,6 @@ rbRuns <- basename(unlist(rbDirs))
 rbLogs <- file.path(unlist(rbDirs), "output", sprintf("penguins_morph_%s.log", rbRuns))
 StopOnProblems("stage1-results.R", c(CharModelProblems(cetChains, cap = SegCap),
                                      RbModelProblems(stats::setNames(rbLogs, rbRuns))))
-writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 analyses <- list()
 cellDirs <- list()
 for (cell in c("b0g0", "b0g1", "b1g0", "b1g1")) {
@@ -242,6 +241,7 @@ rungDirs <- rungDirs[grepl("^b[0-9.]+g[0-9.]+_run[0-9]+$", basename(rungDirs)) &
 # One model for every CET chain, cells and rungs alike (#175 review, M1):
 # CetRestricted() stops on a mix
 cetAll <- CetRestricted(c(unlist(cellDirs), rungDirs), Sys.getenv("STAGE1_CET_MODEL"))
+writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 cetRestricted <- lapply(Filter(length, cellDirs), function(d) cetAll)
 cetModelNote <- sprintf("CET chains (cells and rungs): %s (#175)", if (is.na(cetAll)) "none" else if (cetAll) {
   "no sampled ancestor at the root (EvoTempo before #170)" } else "full model, root sampled ancestor allowed")

@@ -106,6 +106,13 @@ utils::write.csv(data.frame(from = character(), to = character(), logBF = numeri
                             seReplicates = numeric()), bfFile, row.names = FALSE)
 Check(Summary(partial = TRUE, out = dirname(bfFile))$status == 0L,
       "an output folder that holds the bridges keeps combine's char-model.txt")
+other <- file.path(root, "other")
+dir.create(other)
+invisible(file.copy(file.path(dirname(bfFile), c("bayes-factors.csv", "char-model.txt")), other))
+invisible(file.rename(rbml, paste0(rbml, "0")))
+Check(Summary(out = other)$status != 0L && file.exists(file.path(other, "char-model.txt")),
+      "a refused run leaves the char-model.txt of another combine")
+invisible(file.rename(paste0(rbml, "0"), rbml))
 
 old <- file.path(rb, "ucln_run1", "output", "penguins_morph_ucln_run1.log")
 x <- utils::read.delim(old)

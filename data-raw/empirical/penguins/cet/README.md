@@ -33,10 +33,10 @@ has a checkpoint with this checkout's record; `combine` writes the record to
 `char-model.txt`, which `ml-summary.R` requires beside `bayes-factors.csv`.
 The record covers the segments up to the checkpoint's, so `combine` and the
 summaries also refuse a chain that has a later segment among those they read, and
-`run-chain.R` does not start a new chain in a directory that holds segments but
-no checkpoint (#185).  A chain killed between writing a segment and its
-checkpoint looks the same: resume it, which writes that segment again, or, if it
-has no checkpoint at all, delete its directory.
+`run-chain.R` does not start a new chain in a directory that holds segments
+after the first but no checkpoint (#185).  A chain killed between writing a
+segment and its checkpoint looks the same to the summaries: run it again, which
+writes that segment again.
 To read results of the earlier model, use a checkout of 0f11135.
 
 **The RevBayes comparator must be rerun** with the current

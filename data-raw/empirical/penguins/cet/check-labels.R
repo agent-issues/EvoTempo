@@ -484,6 +484,8 @@ res <- CombineEnv(root9)
 Check(res$status != 0L && any(grepl("b1g0_run1: segment\\(s\\) 2 after the checkpoint's \\(1\\)", res$out)) &&
         !any(file.exists(file.path(root9, outs))),
       "#185 D1: a segment after the checkpoint's stops combine")
+res <- CombineEnv(root9, "CET_MAX_SEG=1")
+Check(!any(grepl("after the checkpoint's", res$out)), "#185 D1: but not one that the segment cap leaves out")
 ckp9 <- file.path(root9, "b1g0_run1", "checkpoint.rds")
 saveRDS(c(list(segment = 2L), CharRecord()), ckp9)
 res <- CombineEnv(root9)
@@ -640,6 +642,11 @@ saveRDS(list(segment = 1L), file.path(root11, "b1g1_t0.3_run1", "checkpoint.rds"
 res <- Combine(root11)
 Check(res$status == 3L && nrow(EdgeRows(root11)) == 4L,
       "#181 F1: nor does a skipped stone from before #47 stop the bridges")
+staleCross <- file.path(root11, "b1g1_t0.3_run1", "cross.csv")
+utils::write.csv(data.frame(evalSamples = 1), staleCross, row.names = FALSE)
+res <- Combine(root11)
+Check(res$status == 3L && nrow(EdgeRows(root11)) == 4L, "#181 F1: nor does its outdated cross.csv")
+invisible(file.remove(staleCross))
 Record("b0g0_t0.3", rootSA = FALSE)
 res <- Combine(root11)
 Check(!res$status %in% c(0L, 3L) && any(grepl("CET chains mix the model", res$out)) &&

@@ -260,7 +260,7 @@ LaterSegments <- function(dir, segment, cap = 0L) {
   later <- sort(k[k > segment & (cap == 0L | k <= cap)])
   if (!length(later)) return(NULL)
   sprintf(paste("segment(s) %s after the checkpoint's (%d), being written or left from an earlier chain:",
-                "let the chain finish, resume it, or remove them"),
+                "let the chain finish, resume it if it is unfinished, or remove them"),
           paste(later, collapse = ", "), as.integer(segment))
 }
 # Problem lines (NULL if none) for the chains in `dirs`: every chain with samples

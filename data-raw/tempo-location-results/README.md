@@ -88,16 +88,20 @@ the error budget as follows:
 | 4b | Likelihood check (`rung4b-likelihood-check.csv`) | abs(z) <= 1.34 |
 | 4b | One-parameter exact posterior, 8 chains (`log-onepar2.txt`) | lambda q25 z = -2.02; **psi q50 z = 2.73**; others abs(z) < 2 |
 | 4b | One-parameter, s (`log-ones.txt`); psi again at 16 chains x 6000 (`log-onepsi.txt`) | s: abs(z) <= 0.58; psi: abs(z) <= 1.65 (q50 1.46) |
+| 4b | One-parameter, psi, pre-registered: 64 chains x 20 000 with the character, 32 without (`../../rung4b-psi-results/`) | **Pass.** 10 tests, max abs(z) 2.40 (limit 3) |
 | 4b | One-parameter, `shift` arm on theta, 16 chains (`log-shift.txt`) | max abs(z) 1.985; all five DA z positive (0.44-1.92) |
 | 4b | Theta identity (`rung4b-theta-identity.R`), 5 values of theta | abs(z) <= 0.82 without the character; <= 2.27 with it |
 | 4b | Shift move at fixed parameters (`rung4b-shift-fixed.R`) | Root-bin posterior: shift arm abs(z) <= 1.73, reference arm <= 1.77 |
 | 4c | Bridge Laplace transform | max abs(z) 1.95 |
 | 4d | Sum over paths | max abs(z) 2.19. Random matrices: says nothing about #116 |
 | 5 | Prior-only MCMC vs simulator (`rung5-*.csv`) | 55 quantiles, max abs(z) 2.00, KS p >= 0.10; discrete `rootBin` = 7: z = 2.40 |
+| 5 | Tempo occupancy and jumps at fixed parameters, pre-registered: 32 chains x 8000 against 8000 simulations (`../../rung5-paths-results/`) | **Pass.** 16 tests, max abs(z) 2.05 (limit 3.5) |
+| 5 | Colless index, gamma statistic and tempo-scaled branch lengths, same design, pre-registered (`../../rung5-shape-results/`) | **Pass.** 7 tests, max abs(z) 2.12 (limit 3.5) |
 | 5 | Tree moves at fixed parameters (`rung5-fixed-parameters.csv`) | abs(z) <= 1.91 |
 | 5 | Start-age oracle (`rung5-age-oracle.R`), root / origin | max abs(z) 1.16 / 1.51 |
 | 5 | Start-age validation (`rung5-age-validation.R`) | root: 2.59 over 80 tests; origin: 2.88 over 80; originFree: 2.02 over 86 |
 | 6 | Full SBC, 200 replicates per cell, **K = 16 on [-3, 3]** (`sbc/`) | All four cells pass; 52 tests, smallest raw p 0.040, Holm-adjusted p = 1 |
+| 6 | Full SBC, 200 replicates per cell, **default grid** (`sbc-K26/`) | All four cells pass; 52 tests, smallest raw p 0.0089 (chi-squared) and 0.0023 (KS), Holm-adjusted 0.46 and 0.12 |
 
 **Notes on the rungs.**
 
@@ -107,7 +111,10 @@ the error budget as follows:
   - **psi in the one-parameter oracle:** q50 z = 2.73 at 8 chains; passes at 16 chains x 6000 (q50 z = 1.46).
   - **4a(ii):** see below.
 
-  psi's median has come out high three times (5.7, 2.73, 1.46). Read the psi results as open, not settled.
+  psi's median came out high three times (5.7, 2.73, 1.46), so psi was tested again with a rule fixed in advance
+  (`dev/plans/rung4b-psi-oracle.md`). It passes, and shows no excess when psi alone is free: the median is 0.18% low (95% interval
+  0.39% low to 0.03% high) with the character, and 0.25% low (0.48% to 0.02%) without it. The z = 5.7 came
+  from a run with all parameters free, which has not been repeated.
 - **4a(ii).**
   - **What #123 reported.** It first replaced the full 16 x 20 000 table with its second half and called the excess a
     start-up transient. That was wrong: `TempoMCMC()` starts from a frozen-FFBS draw, close to an exact target draw,
@@ -136,9 +143,14 @@ the error budget as follows:
     `run.sh` is the wrapper in `rungs/run.sh`. The committed `rung6-sbc-full-array.sh` was not used.
   - **What SBC can show.** Simulation and inference share `.Setup()`, so SBC cannot detect a wrong offset or drift
     centre; the L.3 identity and rung 2 do that.
-  - **Required by the 2026-11-30 decision (K = 26 everywhere), not done:** a K = 26 on [−5, 5] rerun of rung 6
-    SBC (about 1650 core-hours by the rung 6 README). The committed rung-6 run at K = 16 on [−3, 3] does not
-    exercise the default grid.
+  - **At the default grid** (`sbc-K26/`), as the 2026-11-30 decision requires: run on that day at 6ea6883, with the
+    same seeds and settings but K = 26 on [−5, 5]; 1160 core-hours. `provenance.csv` gives each replicate's grid,
+    location, scheme, seed and SHA, and `ranks.csv` its ranks. The smallest raw p values are mu in (0, 0) (chi-squared,
+    0.0089) and nAncestor in (1, 0) (KS, 0.0023); neither stands after Holm's adjustment, and neither was low at K = 16.
+    The KS p values depend a little on how tied ranks are broken at random: over many draws, the median of the smallest
+    Holm-adjusted p is 0.09. The files come from `rung6-sbc-full-summary.R` on the 800 replicates, which are not
+    committed; `ranks.csv` is its `rung6-full-ranks.csv` with one column per quantity.
+    **The code has changed since 6ea6883**, including existing path and tree moves, and has not been calibrated again.
 - **4b one-parameter oracle and the two rung 4b scripts.** These rebuild stored pre-#116 fixtures under
   `EVOTEMPO_LOCATION`.
 - **Stale fixtures.** The committed `data-raw/rung4-results/rung4-K26.rds` and `rung5-results/rung4b.rds` are still
@@ -146,6 +158,11 @@ the error budget as follows:
   not committed, so the rung tables here cannot be regenerated from the branch alone.
   `validation-report-default-grid/` still describes the `"bm"` results.
 - **Not run:**
+  - rung 4a: time in each bin for each branch separately (`rung4a-local-rerun.R` compares means per branch, and time in
+    each bin over the whole tree);
+  - rung 4b with all parameters free, against the exact product-space posterior: done for the `"bm"` model only. Under
+    `"mean"` there are the fixed-parameter likelihood check and one-parameter runs for lambda, mu, psi, theta and s, not
+    for `rate`. Rung 6 calibrates all of them together;
   - rung 3 castor MuSSE (not installed on Hamilton);
   - rung 3 RevBayes `dnCDBDP` with the new Q;
   - rung 7 (optional, V4);

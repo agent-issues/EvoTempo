@@ -35,4 +35,4 @@ The gamma statistic and imbalance: with three extant tips the only shape statist
 ## Result (2026-12-23)
 
 **Pass:** 13 bins reached the threshold, so there were 16 tests; the largest abs(z) is 2.05
-(`data-raw/rung5-paths-results/result.csv`). Mean number of jumps: 26.12 (SE 0.13) simulated, 26.00 (0.02) sampled.
+(`data-raw/rung5-paths-results/result.csv`). Mean number of jumps: 26.13 (SE 0.13) simulated, 26.01 (0.02) sampled.

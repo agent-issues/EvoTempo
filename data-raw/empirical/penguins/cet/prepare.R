@@ -45,6 +45,13 @@ here <- "data-raw/empirical/penguins"
 cet <- file.path(here, "cet")
 dir.create(file.path(cet, "data"), showWarnings = FALSE)
 dir.create(file.path(cet, "revbayes", "data"), showWarnings = FALSE, recursive = TRUE)
+# Chains record md5s of these files, so line ends must be "\n" on every
+# platform; R's text-mode files have CRLF on Windows, whatever `eol` says (#185)
+WriteLf <- function(path, Write) {
+  con <- file(path, "wb")
+  on.exit(close(con))
+  Write(con)
+}
 
 # ---- Morphology -------------------------------------------------------------
 nex <- readLines(file.path(here, "penguins_morph.nex"), warn = FALSE)
@@ -89,10 +96,12 @@ cat("Dropped (fewer than two states in unambiguous cells):", setdiff(seq_len(nCh
 states <- states[, keep]
 k <- k[keep]
 colnames(states) <- paste0("c", keep)
-write.csv(data.frame(taxon = rownames(states), states, check.names = FALSE),
-          file.path(cet, "data", "characters.csv"), row.names = FALSE, quote = 1)
-write.csv(data.frame(character = seq_along(keep), column = keep, nState = k),
-          file.path(cet, "data", "partitions.csv"), row.names = FALSE)
+WriteLf(file.path(cet, "data", "characters.csv"), function(con) {
+  write.csv(data.frame(taxon = rownames(states), states, check.names = FALSE), con, row.names = FALSE, quote = 1)
+})
+WriteLf(file.path(cet, "data", "partitions.csv"), function(con) {
+  write.csv(data.frame(character = seq_along(keep), column = keep, nState = k), con, row.names = FALSE)
+})
 print(table(nState = k))
 
 # RevBayes: one NEXUS per K, as the total-evidence baseline
@@ -111,13 +120,13 @@ for (K in sort(unique(k))) {
            "  MATRIX",
            sprintf("  %-30s%s", rownames(m), apply(m, 1, paste, collapse = "")),
            "  ;", "END;")
-  writeLines(out, file.path(cet, "revbayes", "data", sprintf("morph_%d.nex", K)))
+  WriteLf(file.path(cet, "revbayes", "data", sprintf("morph_%d.nex", K)), function(con) writeLines(out, con))
 }
 tips <- read.csv(file.path(here, "penguins_tips.csv"))
 stopifnot(setequal(tips$taxon, rownames(states)))
-write.table(tips[, c("taxon", "min_age", "max_age")],
-            file.path(cet, "revbayes", "data", "taxa.tsv"), sep = "\t",
-            quote = FALSE, row.names = FALSE)
+WriteLf(file.path(cet, "revbayes", "data", "taxa.tsv"), function(con) {
+  write.table(tips[, c("taxon", "min_age", "max_age")], con, sep = "\t", quote = FALSE, row.names = FALSE)
+})
 constraints <- read.csv(file.path(here, "penguins_constraints.csv"))
 stopifnot(nrow(constraints) == 0L)  # none in the source analysis
 
@@ -207,18 +216,23 @@ if (length(args) >= 1L) {
   } else file.path(cet, "data", "start-tree-log.txt")
   stopifnot(outLog != outTree)
   dir.create(dirname(outTree), recursive = TRUE, showWarnings = FALSE)
-  write.tree(tr, outTree, digits = 10)
+  WriteLf(outTree, function(con) writeLines(write.tree(tr, digits = 10), con))
   if (length(args) < 3L) {
     # RevBayes: no root edge; the origin goes in separately
     rbTree <- tr
     rbTree$root.edge <- NULL
-    write.tree(rbTree, file.path(cet, "revbayes", "data", "start_tree.nwk"), digits = 10)
-    writeLines(format(origin, digits = 10), file.path(cet, "revbayes", "data", "start_origin.txt"))
+    WriteLf(file.path(cet, "revbayes", "data", "start_tree.nwk"), function(con) {
+      writeLines(write.tree(rbTree, digits = 10), con)
+    })
+    WriteLf(file.path(cet, "revbayes", "data", "start_origin.txt"), function(con) {
+      writeLines(format(origin, digits = 10), con)
+    })
   }
-  writeLines(c(sprintf("source: %s", args[[1]]),
-               sprintf("root age %.4f, origin %.4f, sampled ancestors %d", rootAge,
-                       origin, sum(sa)), changes),
-             outLog)
+  WriteLf(outLog, function(con) {
+    writeLines(c(sprintf("source: %s", args[[1]]),
+                 sprintf("root age %.4f, origin %.4f, sampled ancestors %d", rootAge, origin, sum(sa)),
+                 changes), con)
+  })
   cat(sprintf("Start tree: root %.3f Ma, origin %.3f Ma, %d sampled ancestors, %d changes\n",
               rootAge, origin, sum(sa), length(changes)))
 }

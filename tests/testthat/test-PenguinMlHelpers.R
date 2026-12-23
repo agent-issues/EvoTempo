@@ -200,6 +200,24 @@ test_that("CharModelProblems() refuses other models, other data and missing chec
   expect_null(env$StopOnProblems("x.R", NULL))
 })
 
+test_that("CharModelProblems() refuses segments after the checkpoint's (#185)", {
+  env <- LoadMlHelpers()
+  fx <- CharFixture(env)
+  d <- fx$Chain("b0g0_run1", c(list(segment = 1L), fx$now))
+  expect_null(env$CharModelProblems(d, fx$now))
+  file.create(file.path(d, sprintf("seg%04d_samples.csv", c(3, 2, 12))))
+  expect_match(env$CharModelProblems(d, fx$now),
+               "b0g0_run1: segment\\(s\\) 2, 3, 12 after the checkpoint's \\(1\\)", all = FALSE)
+  # Under a segment cap, only the segments read count
+  expect_match(env$CharModelProblems(d, fx$now, cap = function(label) 2L), "segment\\(s\\) 2 after", all = FALSE)
+  expect_null(env$CharModelProblems(d, fx$now, cap = function(label) if (label == "b0g0_run1") 1L else 0L))
+  saveRDS(c(list(segment = 12L), fx$now), file.path(d, "checkpoint.rds"))
+  expect_null(env$CharModelProblems(d, fx$now))
+  # A checkpoint without a segment number cannot be checked
+  saveRDS(fx$now, file.path(d, "checkpoint.rds"))
+  expect_null(env$CharModelProblems(d, fx$now))
+})
+
 test_that("RbModelProblems() refuses RevBayes output from before #47", {
   env <- LoadMlHelpers()
   fx <- CharFixture(env)

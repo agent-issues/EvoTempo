@@ -15,7 +15,8 @@ CladeSizeDistribution(
   radius = 1e-10^(1/nPoint),
   cores = 1L,
   rtol = 1e-10,
-  atol = 1e-14
+  atol = 1e-14,
+  nNode = NULL
 )
 }
 \arguments{
@@ -39,6 +40,9 @@ rates, e.g. from \code{\link[=BinRates]{BinRates()}}; recycled to \code{nrow(Q)}
 
 \item{rtol, atol}{Numerics giving the relative and absolute tolerances of
 the stiff solver.}
+
+\item{nNode}{Integer giving the number of nodes per arc at which to solve;
+\code{NULL} solves at every contour point.}
 }
 \value{
 \code{CladeSizeDistribution()} returns a matrix with rows
@@ -57,6 +61,15 @@ The radius damps aliasing: mass at \eqn{n + m \cdot} \code{nPoint} contributes
 at most \code{radius ^ nPoint} relative error, while solver error is amplified
 by \code{radius ^ -n}.  The defaults bound aliasing at \eqn{10^{-10}} with
 \code{nPoint} \eqn{\ge 4 (n_\mathrm{max} + 1)}.
+
+On the contour, \eqn{G_k} varies quickly only near \eqn{z = 1}.  With
+\code{nNode} set, it is solved at \code{nNode} Chebyshev nodes on each of about
+\eqn{\log_2}(\code{nPoint}) arcs, whose lengths halve towards \eqn{z = 1}, and
+interpolated to the contour points, which makes clade sizes in the millions
+practical.  With 20-24 nodes and the default \code{radius}, the interpolation
+error is below that of the solver; raising \code{nNode} tests it.  For large
+\eqn{n}, where solver error is amplified, use a \code{radius} closer to 1, such as
+\code{1e-2 ^ (1 / nPoint)}.
 }
 \examples{
 grid <- TempoGrid(21, c(-3, 3))

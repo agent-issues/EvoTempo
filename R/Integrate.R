@@ -19,7 +19,7 @@
             rtol = rtol, atol = atol, maxsteps = 1e6),
       error = function(e) {
         # lsode() stops, rather than setting `istate`, where rates are so high
-        # that its first step is lost to round-off
+        # that its first step underflows to zero
         if (startsWith(conditionMessage(e), "illegal input detected")) {
           stop(.kSolverFailed)
         }

@@ -2,12 +2,15 @@
 # Pre-registered in dev/plans/rung4b-psi-oracle.md.  From the package root, with
 # EvoTempo installed:
 #   Rscript data-raw/rung4b-psi-oracle.R [nCore]
+# Each finished chain is kept in rung4b-psi-results/chains/, so that a run that is
+# stopped goes on from there.
 library("EvoTempo")
 library("parallel")
 
 nCore <- as.integer(c(commandArgs(trailingOnly = TRUE), "2")[[1]])
 outDir <- "data-raw/rung4b-psi-results"
-dir.create(outDir, showWarnings = FALSE)
+chainDir <- file.path(outDir, "chains")
+dir.create(chainDir, recursive = TRUE, showWarnings = FALSE)
 probs <- c(0.05, 0.25, 0.5, 0.75, 0.95)
 
 fixture <- readRDS("data-raw/rung5-results/rung4b.rds")
@@ -36,8 +39,10 @@ gridError <- exact - vapply(arms, Exact, double(6), by = 2L)
 jobs <- rbind(data.frame(arm = "character", seed = 51000 + 1:64), data.frame(arm = "none", seed = 52000 + 1:32))
 cl <- makeCluster(nCore)
 invisible(clusterEvalQ(cl, library("EvoTempo")))
-clusterExport(cl, c("fixture", "model", "prior", "arms", "exact", "jobs"))
+clusterExport(cl, c("fixture", "model", "prior", "arms", "exact", "jobs", "chainDir"))
 chains <- do.call(rbind, clusterApplyLB(cl, seq_len(nrow(jobs)), function(j) {
+  chainFile <- file.path(chainDir, paste0(jobs$seed[[j]], ".rds"))
+  if (file.exists(chainFile)) return(readRDS(chainFile))
   arm <- jobs$arm[[j]]
   character <- arms[[arm]]
   set.seed(jobs$seed[[j]])
@@ -46,7 +51,10 @@ chains <- do.call(rbind, clusterApplyLB(cl, seq_len(nrow(jobs)), function(j) {
     moves = c(tree = 1, node = 2, tip = 2, branch = 2, joint = 0, shift = 0),
     characters = if (!is.null(character)) matrix(character), minAcceptance = 0
   )$samples$psi
-  c(length(psi), colMeans(outer(log(psi), exact[1:5, arm], "<=")), mean(log(psi)))
+  x <- c(length(psi), colMeans(outer(log(psi), exact[1:5, arm], "<=")), mean(log(psi)))
+  saveRDS(x, paste0(chainFile, ".tmp"))
+  file.rename(paste0(chainFile, ".tmp"), chainFile)
+  x
 }))
 stopCluster(cl)
 colnames(chains) <- c("n", paste0("below", probs), "meanLog")

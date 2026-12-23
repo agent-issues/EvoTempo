@@ -38,3 +38,8 @@ p; its SE is the SD of the chains' fractions over the square root of their numbe
 
 The run is not lengthened or repeated, whatever the result. The offset of the median is reported with its 95% interval
 either way.
+
+## Changes after registration
+
+- **2026-12-23.** The first run was cut off part-way, when the session that ran it ended. It had saved and shown nothing. The script now
+  keeps each finished chain, and the run starts again with the same design, seeds and rule.

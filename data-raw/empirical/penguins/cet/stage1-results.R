@@ -211,9 +211,16 @@ LoadRb <- function(dir) {
   if ("alpha_morph" %in% names(p)) params$alpha <- p$alpha_morph
   list(params = params, nwk = tr$fbd_tree[keep], n = nrow(lg), lastIteration = max(lg$Iteration))
 }
-# Every CET chain, cells and rungs, of this run's character model and data (#47)
+# Every CET chain, cells and rungs, and the comparator are of this run's
+# character model and data (#47)
 cetChains <- list.files(cetRoot, "^b[0-9.]+g[0-9.]+_run[0-9]+$", full.names = TRUE)
-StopOnProblems("stage1-results.R", CharModelProblems(cetChains))
+rbDirs <- lapply(c(strict = "strict", ucln = "ucln"), function(clock) {
+  sort(Sys.glob(file.path(rbRoot, paste0(clock, "_run*"))))
+})
+rbRuns <- basename(unlist(rbDirs))
+rbLogs <- file.path(unlist(rbDirs), "output", sprintf("penguins_morph_%s.log", rbRuns))
+StopOnProblems("stage1-results.R", c(CharModelProblems(cetChains, cap = SegCap),
+                                     RbModelProblems(stats::setNames(rbLogs, rbRuns))))
 writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
 analyses <- list()
 cellDirs <- list()
@@ -223,10 +230,8 @@ for (cell in c("b0g0", "b0g1", "b1g0", "b1g1")) {
   analyses[[cell]] <- stats::setNames(lapply(dirs, LoadCet), basename(dirs))
   cellDirs[[cell]] <- dirs
 }
-for (clock in c("strict", "ucln")) {
-  dirs <- sort(Sys.glob(file.path(rbRoot, paste0(clock, "_run*"))))
-  rbLogs <- file.path(dirs, "output", sprintf("penguins_morph_%s.log", basename(dirs)))
-  StopOnProblems("stage1-results.R", RbModelProblems(stats::setNames(rbLogs, basename(dirs))))
+for (clock in names(rbDirs)) {
+  dirs <- rbDirs[[clock]]
   if (length(dirs)) analyses[[paste0("revbayes_", clock)]] <- stats::setNames(lapply(dirs, LoadRb), basename(dirs))
 }
 # Ladder rungs: convergence and ASDSF only (R107-1)
@@ -526,7 +531,10 @@ src <- unlist(lapply(fns, function(f) c(paste0("MkPrime:::", f, " <- "), deparse
 writeLines(src, file.path(outDir, "mkprime-functions.R"))
 md5 <- vapply(fns, function(f) {
   tmp <- tempfile(); on.exit(unlink(tmp))
-  writeLines(deparse(get(f, asNamespace("MkPrime"))), tmp)
+  # Binary connection: "\n" line ends on every platform (#181)
+  con <- file(tmp, "wb")
+  writeLines(deparse(get(f, asNamespace("MkPrime"))), con)
+  close(con)
   unname(tools::md5sum(tmp))
 }, "")
 evoSha <- file.path(Sys.getenv("W", "/nobackup/pjjg18/evotempo-penguin-cet"), "out", "build-sha.txt")

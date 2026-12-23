@@ -95,6 +95,14 @@ Refused("production chain named by label (CET_CELL=b0g0), same seed",
 Refused("production chain named by label (CET_CELL=b0g0), default seed", c(CET_START_TREE = tree1),
         "is a production chain: run it by cell index", cell = "b0g0")
 Check(length(Sys.glob(file.path(chain, "seg*_samples.csv"))) == 1L, "the refused resumes wrote nothing")
+# A fresh start beside segments of an earlier chain (#185): refused, nothing written
+ckpFile <- file.path(chain, "checkpoint.rds")
+invisible(file.rename(ckpFile, paste0(ckpFile, ".bak")))
+segMd5 <- tools::md5sum(file.path(chain, "seg0001_samples.csv"))
+Refused("segments without a checkpoint", character(), "1 segment\\(s\\) \\(seg0001_samples.csv\\) but no checkpoint")
+Check(!file.exists(ckpFile) && identical(tools::md5sum(file.path(chain, "seg0001_samples.csv")), segMd5),
+      "the refused fresh start wrote nothing")
+invisible(file.rename(paste0(ckpFile, ".bak"), ckpFile))
 r <- Run("run-chain.R", c("1", "1"), Next)
 Check(r$status == 0L && file.exists(file.path(chain, "seg0002_samples.csv")),
       "the same settings continue the chain to segment 2")

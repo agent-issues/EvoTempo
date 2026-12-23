@@ -31,6 +31,12 @@ included, records the character model and the md5 of `data/characters.csv` and
 `stage1-results.R` and `summarise.R` stop, naming the chains, unless every chain
 has a checkpoint with this checkout's record; `combine` writes the record to
 `char-model.txt`, which `ml-summary.R` requires beside `bayes-factors.csv`.
+The record covers the segments up to the checkpoint's, so `combine` and the
+summaries also refuse a chain that has a later segment among those they read, and
+`run-chain.R` does not start a new chain in a directory that holds segments but
+no checkpoint (#185).  A chain killed between writing a segment and its
+checkpoint looks the same: resume it, which writes that segment again, or, if it
+has no checkpoint at all, delete its directory.
 To read results of the earlier model, use a checkout of 0f11135.
 
 **The RevBayes comparator must be rerun** with the current
@@ -54,7 +60,7 @@ times as long as with the earlier script.
 | `data/start-trees/` | The 16 production start trees: `start-tree-<kk>.nex` (RevBayes samples), `start-tree-<kk>.nwk` and `-log.txt` (after `prepare.R`), `draws.csv` (chain, iteration and ages of each draw) |
 | `data/start-tree-round1.nwk` | The earlier starting tree (from the round-1 MCC tree); `check-mkv.R`'s RevBayes oracle was computed on it |
 | `common.R` | Model, priors, moves, data loading, and the two namespace rebindings (character log-likelihood raised to a power; per-sample recording and exact resume) |
-| `check-mkv.R` | Fixed-tree check of the character likelihood on `data/start-tree-round1.nwk`: without Gamma rates and sets against RevBayes `coding = "variable"` (#65); with them, C++ against R, the large-alpha limit and the power; character 81 is refused (#47) |
+| `check-mkv.R` | Fixed-tree check of the character likelihood on `data/start-tree-round1.nwk`: without Gamma rates and sets against RevBayes `coding = "variable"` (#65); with them, C++ against R, the large-alpha limit and the power; `CET_MKV=none` against a pruning in plain R (#185); character 81 is refused (#47) |
 | `run-chain.R` | One chain of one cell, in checkpointed segments |
 | `run-array.sh` | Slurm array for the production chains (16 tasks = 4 cells x 4 replicates).  One log per chain, `$W/out/run-<cell>[_mkv<variant>][_t<power>]-<rep>.txt` (#77) |
 | `smoke.sh`, `check-smoke.R` | Smoke run on the `test` partition and its checks (timing, acceptance, exact resume, `charLL` against `CetMk()` on the recorded states, alpha sampled) |
@@ -64,6 +70,7 @@ times as long as with the earlier script.
 | `check-seeds.R` | No two chains that the launch scripts can start share a seed (#68): the production chains keep `1000 * cell + rep`; the default seeds of 46 048 other labels (cells and rungs x Mkv variants x the powers of the three ladders x 8 replicates) and the explicit seeds of `rung-array.sh`, `ml-ladder.sh` and `mc3-pilot.sh` are all distinct; the hash equals an independent exact implementation; `run-chain.R` records these seeds |
 | `check-eval.sh` | `eval`'s side of #104 on a copy of a real chain: no `cross.csv` unless the checks pass; `smoke-results/check-eval.txt` |
 | `summarise.R` | Convergence (rank-normalised split R-hat, bulk and tail ESS from MkPrime's `.Rhat`, `.EssBulk`, `.EssTail`; ASDSF), clade and sampled-ancestor frequencies, crown/root/origin ages, CET and RevBayes side by side; charLL, not logPost, is the fit statistic (#94) |
+| `check-ml-summary.R` | `ml-summary.R` and `stage1-results.R` on synthetic RevBayes output without CET chains: what they refuse, and that a refused run leaves no earlier output (#181, #185) |
 | `check-hygiene.R`, `check-summarise.R` | Seeds and the resume and eval guards on tiny real chains (#93, #76, #140), and `summarise.R`'s diagnostics on synthetic chains (#94) |
 | `revbayes/penguins_morph_fbd.Rev`, `revbayes/run-hamilton.sh`, `revbayes/data/` | Morphology-only RevBayes comparator (UCLN, and strict as a pipeline check) on the project's RevBayes development build a2a8e2db (#66); `ML=true ML_MODE=stone` runs its stepping-stone one stone per Slurm task |
 | `revbayes/prior-check/` | Data-free check of the comparator's tree moves on a2a8e2db: sampled-ancestor count against BEAST2 and v1.4.1 (#66) |
@@ -504,7 +511,8 @@ root), or a launched rung has no finished segment or is not complete,
 missing rung (#88); it still writes the bridges, model probabilities and the
 other ladders, and then exits with status 3 (not 1, which is a stop), so that an unfinished ladder
 beside the production chains neither blocks the bridges nor hides a complete
-ladder (#96; `chains-used.csv` marks the skipped ladder's chains).  It leaves
+ladder (#96; `chains-used.csv` marks the skipped ladder's chains, whose model
+and data `combine` does not check: #181).  It leaves
 out a bridge edge that has no chains at one of its end points, saying which
 (#88), and prints only "No bridge edge" when no edge can be bridged.
 `combine` checks the chains it finds against the expected set (#101): the
@@ -1339,6 +1347,11 @@ branches and tip ages, and the FBD conditioning.
     so the per-replicate path-sampling estimates are correlated;
   - it stops if a ladder lacks the t = 1 rung or a power, or if a chain is
     missing (dangling link) or incomplete (`ML_ALLOW_PARTIAL=1` warns instead);
+  - every RevBayes ladder must have the parameter log of stone 1 or stone
+    `CATS`, which shows its character model (`alpha_morph`).
+    `ML_MODE=stone` writes both by default; `ML_MONITOR=false` and `ML_MODE=all`
+    write neither, so such a ladder is refused, also in a partial summary.
+    `ML_ALLOW_PARTIAL=1` leaves out runs without any stone (#185);
   - path sampling (trapezoid) as a second estimator.
   - It also computes P(root SA) under the prior and the posterior, the anchor,
     and the comparison.

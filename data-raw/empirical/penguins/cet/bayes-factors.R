@@ -429,20 +429,21 @@ ch <- chAll[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut &
               file.exists(file.path(chAll$dir, "cross.csv")), ]
 cross <- lapply(ch$dir, function(d) utils::read.csv(file.path(d, "cross.csv"), check.names = FALSE))
 names(cross) <- ch$label
-# One character model and data set, this run's, for every chain used, ladder
-# stones included (#47; review of #183)
-StopOnProblems("combine: no Bayes factor is reported", CharModelProblems(
-  unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut])))
+# Every chain used, ladder stones included: those have no cross.csv, so `ch`
+# alone would miss them (#177 review, D3).  The stones of a skipped ladder are
+# not used, so they stop nothing (#96, #181)
+usedDirs <- unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut &
+                               !(chAll$power != 1 & CellKey(chAll) %in% CellKey(skipped))])
+# One character model and data set, this run's, for every chain used (#47;
+# review of #183)
+StopOnProblems("combine: no Bayes factor is reported", CharModelProblems(usedDirs, cap = SegCap))
 # One model for every chain bridged (#175): chains of builds before #170 sample
 # the FBD model without a sampled ancestor at the root, later builds the full
 # model, and a bridge between the two is biased by up to about 0.16 nats.
 # Stop on a mix (CetRestricted(), ml-helpers.R; CET_BF_MODEL=restricted or full
 # decides for chains that record no model), and record the model for
 # ml-summary.R
-# Every chain used, ladder stones included: those have no cross.csv, so `ch`
-# alone would miss them (#177 review, D3)
-cetRestricted <- CetRestricted(unique(chAll$dir[chAll$mkv == .cet$mkv & !chAll$label %in% leftOut]),
-                               Sys.getenv("CET_BF_MODEL"))
+cetRestricted <- CetRestricted(usedDirs, Sys.getenv("CET_BF_MODEL"))
 # Refuse a cross.csv whose chain has changed since eval read it, or that does
 # not record what eval read (#103 review, R103-2), or that did not pass eval's
 # checks at the stricter of combine's and eval's tolerances, or predates them

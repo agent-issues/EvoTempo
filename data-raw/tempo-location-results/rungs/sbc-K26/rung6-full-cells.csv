@@ -1,0 +1,5 @@
+"cell","label","nReplicate","nPass","nQuantity","pass","minPChisqHolm","minPKSHolm","fracReplicatesAllEss50","minQuantityFracEss50","medianIter","fracExtended","coreHours","medianTip","medianFossil"
+1,"beta=0, gamma=0",200,13,13,TRUE,0.461706827599938,1,0.995,0.994974874371859,10000,0.14,131.960599559016,26,7
+2,"beta=0, gamma=1",200,13,13,TRUE,1,1,0.96,0.975,40000,0.64,398.396112415724,27,7
+3,"beta=1, gamma=0",200,13,13,TRUE,0.768334055945171,0.120222125787293,0.99,0.99492385786802,10000,0.265,150.170490322378,27,7
+4,"beta=1, gamma=1",200,13,13,TRUE,1,1,0.95,0.97,40000,0.85,479.92807053513,28,7

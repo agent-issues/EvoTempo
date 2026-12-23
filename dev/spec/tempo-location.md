@@ -265,8 +265,8 @@ withdrawn and replaced by the error budget above. The default grid is K = 26 on 
 The measured K = 26 vs K = 51 same-window differences on the Hymenoptera (1, 0) ridge profile are 0.125, 0.130,
 0.189 and 0.235 log units at s = 0.96, 1.40, 2.04 and 2.46 (`data-raw/tempo-location-results/v0/decomposition-t*.txt`;
 see also `data-raw/tempo-location-results/README.md`). The window condition is z_max ≳ s + 4.1 at h = 0.4, so
-z_max = 5 is adequate for s ≤ 0.9; posterior mass of s past 0.9 is reported per run. Rung 6 SBC is to be rerun at
-K = 26 on [−5, 5]: the committed rung-6 run used K = 16 on [−3, 3] (`data-raw/tempo-location-results/rungs/sbc/`).
+z_max = 5 is adequate for s ≤ 0.9; posterior mass of s past 0.9 is reported per run. Rung 6 SBC passes at
+K = 26 on [−5, 5] (`data-raw/tempo-location-results/rungs/sbc-K26/`), as it did at K = 16 on [−3, 3] (`sbc/`).
 #123 implemented at the K = 26 default, consistent with this decision.
 
 **V1 (unit tests, both engines).**

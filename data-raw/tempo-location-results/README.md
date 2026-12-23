@@ -98,6 +98,7 @@ the error budget as follows:
 | 5 | Start-age oracle (`rung5-age-oracle.R`), root / origin | max abs(z) 1.16 / 1.51 |
 | 5 | Start-age validation (`rung5-age-validation.R`) | root: 2.59 over 80 tests; origin: 2.88 over 80; originFree: 2.02 over 86 |
 | 6 | Full SBC, 200 replicates per cell, **K = 16 on [-3, 3]** (`sbc/`) | All four cells pass; 52 tests, smallest raw p 0.040, Holm-adjusted p = 1 |
+| 6 | Full SBC, 200 replicates per cell, **default grid** (`sbc-K26/`) | All four cells pass; 52 tests, smallest raw p 0.0089 (chi-squared) and 0.0023 (KS), Holm-adjusted 0.46 and 0.12 |
 
 **Notes on the rungs.**
 
@@ -136,9 +137,10 @@ the error budget as follows:
     `run.sh` is the wrapper in `rungs/run.sh`. The committed `rung6-sbc-full-array.sh` was not used.
   - **What SBC can show.** Simulation and inference share `.Setup()`, so SBC cannot detect a wrong offset or drift
     centre; the L.3 identity and rung 2 do that.
-  - **Required by the 2026-11-30 decision (K = 26 everywhere), not done:** a K = 26 on [−5, 5] rerun of rung 6
-    SBC (about 1650 core-hours by the rung 6 README). The committed rung-6 run at K = 16 on [−3, 3] does not
-    exercise the default grid.
+  - **At the default grid** (`sbc-K26/`), as the 2026-11-30 decision requires: run on that day at 6ea6883, with the
+    same seeds and settings but K = 26 on [−5, 5]; 1160 core-hours. `provenance.csv` gives each replicate's grid,
+    location, scheme, seed and SHA, and `ranks.csv` its ranks. The smallest raw p values are mu in (0, 0) (chi-squared,
+    0.0089) and nAncestor in (1, 0) (KS, 0.0023); neither stands after Holm's adjustment, and neither was low at K = 16.
 - **4b one-parameter oracle and the two rung 4b scripts.** These rebuild stored pre-#116 fixtures under
   `EVOTEMPO_LOCATION`.
 - **Stale fixtures.** The committed `data-raw/rung4-results/rung4-K26.rds` and `rung5-results/rung4b.rds` are still

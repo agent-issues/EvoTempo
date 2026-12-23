@@ -17,8 +17,9 @@
 #' \eqn{\log_2}(`nPoint`) arcs, whose lengths halve towards \eqn{z = 1}, and
 #' interpolated to the contour points, which makes clade sizes in the millions
 #' practical.  With 20-24 nodes and the default `radius`, the interpolation
-#' error is below that of the solver; raising `nNode` tests it.  For large \eqn{n}, where solver error is
-#' amplified, use a `radius` closer to 1, such as `1e-2 ^ (1 / nPoint)`.
+#' error is below that of the solver; raising `nNode` tests it.  For large
+#' \eqn{n}, where solver error is amplified, use a `radius` closer to 1, such as
+#' `1e-2 ^ (1 / nPoint)`.
 #'
 #' @inheritParams ExtinctionProbability
 #' @param time Numeric giving the clade age.

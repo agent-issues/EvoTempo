@@ -106,13 +106,19 @@ utils::write.csv(data.frame(from = character(), to = character(), logBF = numeri
                             seReplicates = numeric()), bfFile, row.names = FALSE)
 Check(Summary(partial = TRUE, out = dirname(bfFile))$status == 0L,
       "an output folder that holds the bridges keeps combine's char-model.txt")
+# Another combine's record stays as it was, whether the summary runs or is refused (#187)
 other <- file.path(root, "other")
 dir.create(other)
-invisible(file.copy(file.path(dirname(bfFile), c("bayes-factors.csv", "char-model.txt")), other))
-invisible(file.rename(rbml, paste0(rbml, "0")))
-Check(Summary(out = other)$status != 0L && file.exists(file.path(other, "char-model.txt")),
-      "a refused run leaves the char-model.txt of another combine")
-invisible(file.rename(paste0(rbml, "0"), rbml))
+invisible(file.copy(bfFile, other))
+otherModel <- file.path(other, "char-model.txt")
+writeLines("another model", otherModel)
+Check(Summary(partial = TRUE, out = other)$status == 0L && identical(readLines(otherModel), "another model"),
+      "a summary leaves the char-model.txt of another combine")
+invisible(file.rename(paste0(stones, ".bak"), stones))
+res <- Summary(out = other)
+Check(res$status != 0L && Says(res, "stones strict_run1: no log") && file.exists(otherModel) &&
+        identical(readLines(otherModel), "another model"),
+      "and so does a refused one")
 
 old <- file.path(rb, "ucln_run1", "output", "penguins_morph_ucln_run1.log")
 x <- utils::read.delim(old)
@@ -122,6 +128,19 @@ res <- Script("stage1-results.R", c(file.path(root, "cet"), rb, stage1))
 Check(res$status != 0L && Says(res, "ucln_run1: no alpha_morph") && !file.exists(file.path(stage1, "char-model.txt")),
       "#185 D4: stage1-results.R checks the comparator before it writes char-model.txt")
 if (!Says(res, "ucln_run1: no alpha_morph")) cat(utils::tail(res$out, 5), sep = "\n")
+# A segment after the checkpoint's counts only if the segment cap reads it (#187)
+capped <- file.path(root, "capped", "b0g0_run1")
+dir.create(capped, recursive = TRUE)
+for (k in 1:2) utils::write.csv(data.frame(iteration = k), file.path(capped, sprintf("seg%04d_samples.csv", k)))
+saveRDS(c(list(segment = 1L), CharRecord()), file.path(capped, "checkpoint.rds"))
+Later <- function(cap) {
+  Sys.setenv(CET_MAX_SEG = cap)
+  on.exit(Sys.unsetenv("CET_MAX_SEG"))
+  res <- Script("stage1-results.R", c(dirname(capped), rb, stage1))
+  stopifnot(Says(res, "ucln_run1: no alpha_morph"))
+  Says(res, "b0g0_run1: segment\\(s\\) 2 after the checkpoint's \\(1\\)")
+}
+Check(Later("") && !Later("1"), "stage1-results.R refuses a later segment, unless the segment cap leaves it out")
 unlink(root, recursive = TRUE)
 if (length(fail)) stop("check-ml-summary.R FAILED: ", paste(fail, collapse = "; "))
 cat("check-ml-summary.R: all checks passed\n")

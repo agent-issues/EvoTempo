@@ -66,8 +66,8 @@ On the contour, \eqn{G_k} varies quickly only near \eqn{z = 1}.  With
 \code{nNode} set, it is solved at \code{nNode} Chebyshev nodes on each of about
 \eqn{\log_2}(\code{nPoint}) arcs, whose lengths halve towards \eqn{z = 1}, and
 interpolated to the contour points, which makes clade sizes in the millions
-practical.  With 20-24 nodes the interpolation error is below that of the
-solver; raising \code{nNode} tests it.  For large \eqn{n}, where solver error is
+practical.  With 20-24 nodes and the default \code{radius}, the interpolation
+error is below that of the solver; raising \code{nNode} tests it.  For large \eqn{n}, where solver error is
 amplified, use a \code{radius} closer to 1, such as \code{1e-2 ^ (1 / nPoint)}.
 }
 \examples{

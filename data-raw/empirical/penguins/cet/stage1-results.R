@@ -160,7 +160,8 @@ ParseTrees <- function(nwk) {
 Burn <- function(n) seq_len(n) > floor(burn * n)
 productionCells <- c("b0g0", "b0g1", "b1g0", "b1g1")
 SegCap <- function(label) {
-  m <- suppressWarnings(as.integer(Sys.getenv("CET_MAX_SEG", "0")))
+  # Unset or empty: no cap, as in common.R
+  m <- if (nzchar(Sys.getenv("CET_MAX_SEG"))) suppressWarnings(as.integer(Sys.getenv("CET_MAX_SEG"))) else 0L
   if (!sub("_run[0-9]+$", "", label) %in% productionCells && nzchar(Sys.getenv("CET_MAX_SEG_RUNG"))) {
     m <- suppressWarnings(as.integer(Sys.getenv("CET_MAX_SEG_RUNG")))
   }

@@ -110,11 +110,31 @@ invisible(file.remove(seg2, paste0(ckpFile, ".bak")))
 r <- Run("run-chain.R", c("1", "1"))
 Check(r$status == 0L && file.exists(ckpFile) && identical(tools::md5sum(seg1), segMd5),
       "a chain killed before its first checkpoint starts again, and writes the same segment")
-acc <- utils::read.csv(file.path(chain, "acceptance.csv"))
-Check(nrow(acc) > 0L && !anyDuplicated(acc[, c("segment", "move")]), "and acceptance.csv has its moves once")
+accFile <- file.path(chain, "acceptance.csv")
+Once <- function(f, by) {
+  x <- utils::read.csv(f)
+  nrow(x) > 0L && !anyDuplicated(x[, c("segment", by)])
+}
+Check(Once(accFile, "move"), "and acceptance.csv has its moves once")
+# As a chain killed between segment 2's rows and its checkpoint leaves it (#187)
+acc <- utils::read.csv(accFile)
+utils::write.csv(rbind(acc, transform(acc, segment = 2, rate = -1)), accFile, row.names = FALSE)
 r <- Run("run-chain.R", c("1", "1"), Next)
 Check(r$status == 0L && file.exists(file.path(chain, "seg0002_samples.csv")),
       "the same settings continue the chain to segment 2")
+acc2 <- utils::read.csv(accFile)
+Check(Once(accFile, "move") && identical(unique(acc2$segment), 1:2) && !any(acc2$rate %in% -1) &&
+        isTRUE(all.equal(acc2[acc2$segment == 1, ], acc)),
+      "a segment run again replaces its rows of acceptance.csv, and keeps the others")
+# Coupled chains: the same for swaps.csv
+coupled <- c(CET_OUT = file.path(root, "coupled"), CET_NCHAIN = "2")
+swapFile <- file.path(root, "coupled", "b0g0_run1", "swaps.csv")
+first <- Run("run-chain.R", c("1", "1"), coupled)
+invisible(file.remove(file.path(dirname(swapFile), "checkpoint.rds")))
+r <- Run("run-chain.R", c("1", "1"), coupled)
+Check(first$status == 0L && r$status == 0L && Once(swapFile, "hotter"),
+      "a coupled chain started again has its swaps once in swaps.csv")
+if (r$status != 0L) cat(utils::tail(r$out, 5), sep = "\n")
 
 # ---- Line ends of prepare.R's files --------------------------------------------------
 # Chains record md5s of them, so they are the same on every platform (#185)

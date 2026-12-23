@@ -49,7 +49,8 @@
 # Refuses CET chains, RevBayes output or bridges of another character model or
 # character data than this checkout's (#47; ml-helpers.R).
 #
-# Outputs (an earlier run's are deleted first): char-model.txt; ml-stones.csv (per
+# Outputs (an earlier run's are deleted first): char-model.txt (not where the
+# folder holds combine's bayes-factors*.csv); ml-stones.csv (per
 # program, cell or clock, replicate and power: mean, sd and ESS of the character
 # log-likelihood), ml-estimates.csv, root-sa.csv, prior-check.csv, anchor.txt,
 # common-footing.csv.
@@ -194,7 +195,11 @@ if (file.exists(bfFile) && !is.na(cetRestricted)) {
          if (cetRestricted) "restricted" else "full", " one (#175)", call. = FALSE)
   }
 }
-if (!hasBf) writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
+if (hasBf) {
+  cat(outDir, "holds Bayes factors: any char-model.txt there is combine's, and is not rewritten\n")
+} else {
+  writeLines(FormatCharRecord(CharRecord()), file.path(outDir, "char-model.txt"))
+}
 for (cell in ladderCells) {
   sel <- cet[cet$cell == cell, ]
   ladderReps <- sort(unique(sel$rep[sel$power != 1]))

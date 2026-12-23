@@ -143,7 +143,10 @@ CetCharPriorCode <- function() {
 Md5Text <- function(x) {
   tmp <- tempfile()
   on.exit(unlink(tmp))
-  writeLines(x, tmp)
+  # Binary connection: "\n" line ends on every platform (#181)
+  con <- file(tmp, "wb")
+  writeLines(x, con)
+  close(con)
   paste0("md5:", unname(tools::md5sum(tmp)))
 }
 # md5 of a file in cet/data/

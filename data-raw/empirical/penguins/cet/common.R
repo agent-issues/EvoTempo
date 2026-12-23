@@ -891,7 +891,10 @@ PenguinBuild <- function(pkg = "EvoTempo") {
   files <- files[file.exists(files)]
   tmp <- tempfile()
   on.exit(unlink(tmp))
-  writeLines(paste(basename(files), unname(tools::md5sum(files))), tmp)
+  # Binary connection: "\n" line ends on every platform (#181)
+  con <- file(tmp, "wb")
+  writeLines(paste(basename(files), unname(tools::md5sum(files))), con)
+  close(con)
   list(version = as.character(utils::packageVersion(pkg)),
        sha = if (file.exists(shaFile)) trimws(readLines(shaFile, n = 1L, warn = FALSE)) else "unrecorded",
        md5 = unname(tools::md5sum(tmp)))

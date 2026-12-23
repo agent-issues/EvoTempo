@@ -251,21 +251,35 @@ CharRecordDiff <- function(ckp, now = CharRecord()) {
     }))
   )
 }
+# Problem (NULL if none) if `dir` has segments after the checkpoint's `segment`,
+# which its record does not cover (#185).  `cap`: the last segment read; 0, all
+LaterSegments <- function(dir, segment, cap = 0L) {
+  if (is.null(segment)) return(NULL)
+  f <- basename(Sys.glob(file.path(dir, "seg*_samples.csv")))
+  k <- as.integer(sub("^seg([0-9]+)_samples\\.csv$", "\\1", f))
+  later <- sort(k[k > segment & (cap == 0L | k <= cap)])
+  if (!length(later)) return(NULL)
+  sprintf(paste("segment(s) %s after the checkpoint's (%d), being written or left from an earlier chain:",
+                "let the chain finish, resume it if it is unfinished, or remove them"),
+          paste(later, collapse = ", "), as.integer(segment))
+}
 # Problem lines (NULL if none) for the chains in `dirs`: every chain with samples
-# must have a checkpoint whose record is `now`.  One line per kind of problem,
-# naming its chains, so a root made only of old or equal-rates chains is named too.
-CharModelProblems <- function(dirs, now = CharRecord()) {
+# must have a checkpoint whose record is `now`, and no later segment.  One line per
+# kind of problem, naming its chains, so a root made only of old or equal-rates
+# chains is named too.  `cap(label)`: the last segment the caller reads (0: all).
+CharModelProblems <- function(dirs, now = CharRecord(), cap = function(label) 0L) {
   hasSamples <- vapply(dirs, function(d) length(Sys.glob(file.path(d, "seg*_samples.csv"))) > 0L, NA)
   dirs <- dirs[hasSamples]
   problem <- vapply(dirs, function(d) {
     f <- file.path(d, "checkpoint.rds")
     if (!file.exists(f)) return("no checkpoint, so the character model is unknown")
-    paste(CharRecordDiff(readRDS(f), now), collapse = "; ")
+    ckp <- readRDS(f)
+    paste(c(CharRecordDiff(ckp, now), LaterSegments(d, ckp$segment, cap(basename(d)))), collapse = "; ")
   }, "")
   bad <- nzchar(problem)
   if (!any(bad)) return(NULL)
   byProblem <- split(basename(dirs[bad]), problem[bad])
-  c(sprintf("%d of %d chain(s) are not of this run's character model and data ('%s'; #47):",
+  c(sprintf("%d of %d chain(s) are not known to be of this run's character model and data ('%s'; #47):",
             sum(bad), length(dirs), now$charModel),
     paste0("  ", vapply(byProblem, paste, "", collapse = ", "), ": ", names(byProblem)))
 }

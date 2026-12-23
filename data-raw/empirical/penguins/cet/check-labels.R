@@ -481,9 +481,18 @@ writeLines("2026-11-16 complete", file.path(root9, "b0g1_run2", "progress.txt"))
 utils::write.csv(data.frame(logPost = -1700, charLL = -1700, iteration = seq_len(nSmp)),
                  file.path(root9, "b1g0_run1", "seg0002_samples.csv"), row.names = FALSE)
 res <- CombineEnv(root9)
+Check(res$status != 0L && any(grepl("b1g0_run1: segment\\(s\\) 2 after the checkpoint's \\(1\\)", res$out)) &&
+        !any(file.exists(file.path(root9, outs))),
+      "#185 D1: a segment after the checkpoint's stops combine")
+res <- CombineEnv(root9, "CET_MAX_SEG=1")
+Check(!any(grepl("after the checkpoint's", res$out)), "#185 D1: but not one that the segment cap leaves out")
+ckp9 <- file.path(root9, "b1g0_run1", "checkpoint.rds")
+saveRDS(c(list(segment = 2L), CharRecord()), ckp9)
+res <- CombineEnv(root9)
 Check(res$status != 0L && any(grepl("b1g0_run1: cross.csv is stale", res$out)),
       "R103-2: a segment added after eval stops combine")
 invisible(file.remove(file.path(root9, "b1g0_run1", "seg0002_samples.csv")))
+saveRDS(c(list(segment = 1L), CharRecord()), ckp9)
 g <- file.path(root9, "b1g1_run1", "cross.csv")
 x <- utils::read.csv(g, check.names = FALSE)
 utils::write.csv(x[, setdiff(names(x), c("evalSamples", "evalSegMd5"))], g, row.names = FALSE)
@@ -618,6 +627,32 @@ Check(!any(grepl("b1g1 \\(mkv pattern\\): log p\\(characters", res$out)),
 used <- utils::read.csv(file.path(root11, "chains-used.csv"))
 Check(all(used$role[used$beta == 1 & used$gamma == 1 & used$power != 1] == "ladder skipped (incomplete)"),
       "#96: chains-used.csv marks the skipped ladder's chains")
+# The skipped ladder's stones may be of the other model of the root, or of
+# another character model: they are not used, so the bridges stand (#181)
+Record <- function(cell, ...) for (d in Sys.glob(file.path(root11, paste0(cell, "_run*")))) {
+  saveRDS(c(list(segment = 1L, ...), CharRecord()), file.path(d, "checkpoint.rds"))
+}
+for (lab in c(cells4, "b0g0_t0", "b0g0_t0.3")) Record(lab, rootSA = TRUE)
+Record("b1g1_t0.3", rootSA = FALSE)
+res <- Combine(root11)
+Check(res$status == 3L && nrow(EdgeRows(root11)) == 4L &&
+        identical(readLines(file.path(root11, "cet-model.txt")), "full"),
+      "#181 F1: a skipped ladder of the restricted model leaves full-model bridges (before: stop, no bridges)")
+saveRDS(list(segment = 1L), file.path(root11, "b1g1_t0.3_run1", "checkpoint.rds"))
+res <- Combine(root11)
+Check(res$status == 3L && nrow(EdgeRows(root11)) == 4L,
+      "#181 F1: nor does a skipped stone from before #47 stop the bridges")
+staleCross <- file.path(root11, "b1g1_t0.3_run1", "cross.csv")
+utils::write.csv(data.frame(evalSamples = 1), staleCross, row.names = FALSE)
+res <- Combine(root11)
+Check(res$status == 3L && nrow(EdgeRows(root11)) == 4L, "#181 F1: nor does its outdated cross.csv")
+invisible(file.remove(staleCross))
+Record("b0g0_t0.3", rootSA = FALSE)
+res <- Combine(root11)
+Check(!res$status %in% c(0L, 3L) && any(grepl("CET chains mix the model", res$out)) &&
+        !file.exists(file.path(root11, "bayes-factors.csv")),
+      "#181 F1: a mix within a ladder that is used still stops combine")
+Record("b0g0_t0.3", rootSA = TRUE)
 # The character model and data (review of #183): combine records them beside the
 # Bayes factors, and refuses a ladder stone (which has no cross.csv) from before
 # #47 or without a checkpoint, and a cross.csv evaluated under another record

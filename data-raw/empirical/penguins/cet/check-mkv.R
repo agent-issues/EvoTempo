@@ -21,6 +21,9 @@
 # 4. Power t gives t x lnL, correction and Gamma mixture included.
 # 5. Character 81, left out by prepare.R, must be refused by MkCharacters(coding =
 #    "variable"): all its scored cells may hold one state.
+# 6. CET_MKV=none (coding = "all", no Mkv correction), sets included: both
+#    engines must equal a pruning in plain R (PlainLnL()), with equal rates and
+#    with Gamma rates at the three alphas.
 # Writes [out.csv] (default <cetDir>/smoke-results/char-model-check.csv) and
 # stops with an error if a check fails.
 if (nzchar(Sys.getenv("CET_LOAD_ALL"))) {
@@ -61,6 +64,57 @@ for (rate in names(oracle)) for (eng in c("cpp", "R")) {
 res <- do.call(rbind, rows)
 print(res, digits = 10, row.names = FALSE)
 fail <- character()
+
+# CET_MKV=none against a pruning written here, from the cells and the Mk
+# transition probabilities only (#185)
+GammaRates <- function(alpha, n) {
+  # Mean of each of n equal-probability classes of Gamma(alpha, alpha)
+  cut <- stats::qgamma(seq(0, 1, length.out = n + 1L), alpha, alpha)
+  n * diff(stats::pgamma(cut, alpha + 1, alpha))
+}
+PlainLnL <- function(tree, cells, nState, len, rates = 1) {
+  n <- tree$nTip + tree$nNode
+  # Children before parents; a sampled ancestor (zero-length tip) before its node
+  up <- order(tree$age, seq_len(n) > tree$nTip)
+  sum(vapply(seq_len(ncol(cells)), function(j) {
+    K <- nState[[j]]
+    site <- vapply(rates, function(r) {
+      partial <- matrix(1, K, n)
+      for (i in seq_len(tree$nTip)) {
+        cell <- gsub("[{}]", "", cells[tree$tipLabel[[i]], j])
+        if (nzchar(cell)) partial[!(seq_len(K) - 1L) %in% as.integer(strsplit(cell, "")[[1]]), i] <- 0
+      }
+      for (i in setdiff(up, tree$root)) {
+        stay <- exp(-K / (K - 1) * r * len[[i]])
+        at <- tree$parent[[i]]
+        partial[, at] <- partial[, at] * (stay * partial[, i] + (1 - stay) * mean(partial[, i]))
+      }
+      mean(partial[, tree$root])
+    }, 0)
+    log(mean(site))
+  }, 0))
+}
+noneEqual <- CetCharacters(dat$cells, dat$partitions, "none", 1L)
+noneGamma <- CetCharacters(dat$cells, dat$partitions, "none", 4L)
+none <- do.call(rbind, lapply(names(oracle), function(rate) {
+  len <- as.numeric(rate) * dur
+  do.call(rbind, lapply(c(NA, alphas), function(a) {
+    Engine <- function(eng) {
+      if (is.na(a)) return(CetMk(tt, noneEqual, len, engine = eng, power = 1))
+      CetMk(tt, noneGamma, len, engine = eng, alpha = a, power = 1)
+    }
+    data.frame(rate = as.numeric(rate), alpha = a, cpp = Engine("cpp"), R = Engine("R"),
+               plain = PlainLnL(tt, dat$cells, dat$partitions$nState, len, if (is.na(a)) 1 else GammaRates(a, 4L)))
+  }))
+}))
+cat("CET_MKV=none (alpha NA: equal rates)\n")
+print(none, digits = 10, row.names = FALSE)
+noneDiff <- max(abs(none$cpp - none$plain), abs(none$R - none$plain))
+cat(sprintf("max |engine - plain pruning| = %.3g\n", noneDiff))
+if (!isTRUE(noneDiff < 1e-7)) fail <- c(fail, "CET_MKV=none differs from the plain pruning")
+if (!all(none$cpp[is.na(none$alpha)] < res$setsEqualRates[res$engine == "cpp"])) {
+  fail <- c(fail, "the Mkv correction does not raise the lnL above CET_MKV=none")
+}
 if (any(abs(res$diffRevBayes) > 1e-3)) fail <- c(fail, "the lnL of the model before #47 differs from RevBayes")
 lnL <- c("before47", "setsEqualRates", "gammaAlpha0.3", "gammaAlpha1", "gammaAlpha3")
 engDiff <- max(abs(as.matrix(res[res$engine == "cpp", lnL]) - as.matrix(res[res$engine == "R", lnL])))

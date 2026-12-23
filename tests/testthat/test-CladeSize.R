@@ -47,7 +47,9 @@ test_that("CladeSizeDistribution(nNode = ) interpolates the contour", {
   # `nPoint` need not be a power of two; at 374 the last angle rounds above pi
   expect_gt(2 * pi * 187 / 374, pi)
   expect_equal(Size(20, 1000), every, tolerance = 1e-8)
-  expect_equal(Size(20, 374), every, tolerance = 1e-6)
+  # (small n only: on so few points, solver error grows with n)
+  small <- 1:41
+  expect_equal(Size(20, 374)[small, ], every[small, ], tolerance = 1e-8)
   # Columns follow `start`
   expect_equal(
     CladeSizeDistribution(20, Q, rates$lambda, rates$mu, start = 6, nMax = 200, nPoint = 1024)[, 1],

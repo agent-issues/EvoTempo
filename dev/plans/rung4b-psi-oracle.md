@@ -59,3 +59,12 @@ A positive z means too many samples below the exact quantile, so psi too low: th
 comparisons. All z of the first arm are positive, but the tests within an arm are correlated. Without the character,
 the interval of the median just excludes zero, which is unremarkable among 10 tests. Any bias of the median is
 below 0.5%.
+
+**Limits**, from the review of this record:
+- The two medians together are 0.21% low, z = -2.7 (computed after the result was known).
+- The SE was larger than forecast: an offset of 0.4% would have given z of about 3.8, not 5.
+- The exact posteriors with and without the character almost coincide. A chain that ignored the character would have
+  expected z between -1.3 and -2.6 and so might have passed. The z observed are not like that, but "fail in the first
+  arm only" was a weak test.
+- The family-wise error is at most 4.6%, not 4%.
+- The plan was committed before the run, but pushed with the results, so only local records show the order.

@@ -131,6 +131,9 @@ result$z <- (result$mcmc - result$sim) / se
 result$detectable <- 3.5 * se
 utils::write.csv(result, file.path(outDir, "result.csv"), row.names = FALSE)
 utils::write.csv(cbind(seed = jobs[jobs > 64000], chains), file.path(outDir, "chains.csv"), row.names = FALSE)
-utils::write.csv(sim, file.path(outDir, "simulations.csv"), row.names = FALSE)
+batches <- t(vapply(pieces[jobs < 64000], function(x) {
+  c(colMeans(x), stats::setNames(apply(x, 2, stats::sd), paste("SD of", colnames(x))))
+}, double(2 * ncol(sim))))
+utils::write.csv(cbind(seed = jobs[jobs < 64000], batches), file.path(outDir, "simulations.csv"), row.names = FALSE)
 print(result, digits = 3, row.names = FALSE)
 cat("largest |z| of", nrow(result), "tests:", max(abs(result$z)), "\n")

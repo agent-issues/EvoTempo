@@ -29,10 +29,14 @@ distribution). The run is not lengthened or repeated, whatever the result.
 
 ## Not covered
 
-The gamma statistic and imbalance: with three extant tips the only shape statistic is the number of cherries, which
-`rung5-validation.R` compares.
+The gamma statistic and imbalance. (This plan first said that the number of cherries fixes them. That is wrong: gamma
+depends on node ages, and the fossils add shapes. They are tested in `rung5-shape.md`.)
 
 ## Result (2026-12-23)
 
 **Pass:** 13 bins reached the threshold, so there were 16 tests; the largest abs(z) is 2.05
 (`data-raw/rung5-paths-results/result.csv`). Mean number of jumps: 26.13 (SE 0.13) simulated, 26.01 (0.02) sampled.
+
+The shift that would reach z = 3.5 is 1.7% for the mean number of jumps, 3% for the share of the central bins, and up to
+44% for the rarest bin tested (bin 8). `simulations.csv` holds the means and SDs of each batch of simulations. The plan was committed before
+the run, but pushed with the results, so only local records show the order.

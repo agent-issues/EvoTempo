@@ -66,8 +66,12 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
   list(par = par, current = current, accepted = accepted)
 }
 
+# Longest step of a multiplicative move: one proposal changes a value at most
+# tenfold, up or down
+.kMaxStep <- log(100)
+
 .Adapt <- function(step, rate, target = 0.3) {
-  step * exp(rate - target)
+  pmin(step * exp(rate - target), .kMaxStep)
 }
 
 # Cache pinning. When EVOTEMPO_CACHE_CHECK=1, assert before every move and at
@@ -303,7 +307,8 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' \eqn{\lambda} factor, survival is that of the single stem lineage, and
 #' `originAge` scales the stem length in the same way, redrawing the stem's
 #' path.
-#' Step sizes \eqn{\epsilon} adapt during burn-in.
+#' Step sizes \eqn{\epsilon} adapt during burn-in, to at most \eqn{\log 100}:
+#' no scale move changes a value more than tenfold.
 #'
 #' Characters follow the Mk model on branch lengths
 #' \eqn{\ell_e = c \int_e e^{\gamma x} dt}, with \eqn{c} the parameter `rate`

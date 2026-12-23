@@ -229,7 +229,8 @@ With \code{start = "origin"}, the stem carries a path from the origin bin
 \eqn{\lambda} factor, survival is that of the single stem lineage, and
 \code{originAge} scales the stem length in the same way, redrawing the stem's
 path.
-Step sizes \eqn{\epsilon} adapt during burn-in.
+Step sizes \eqn{\epsilon} adapt during burn-in, to at most \eqn{\log 100}:
+no scale move changes a value more than tenfold.
 
 Characters follow the Mk model on branch lengths
 \eqn{\ell_e = c \int_e e^{\gamma x} dt}, with \eqn{c} the parameter \code{rate}

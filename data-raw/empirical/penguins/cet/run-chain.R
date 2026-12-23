@@ -356,14 +356,21 @@ for (k in seq.int(first, length.out = max(0L, nSeg - first + 1L))) {
   }
   acc <- data.frame(segment = k, move = names(run$acceptance), rate = unname(run$acceptance),
                     secs = secs, burnin = if (is.null(ckp)) burnin else 0)
-  accFile <- file.path(outDir, "acceptance.csv")
-  utils::write.table(acc, accFile, sep = ",", row.names = FALSE, col.names = !file.exists(accFile),
-                     append = file.exists(accFile))
-  if (nChain > 1) {
-    swapFile <- file.path(outDir, "swaps.csv")
-    utils::write.table(cbind(segment = k, run$swaps), swapFile, sep = ",", row.names = FALSE,
-                       col.names = !file.exists(swapFile), append = file.exists(swapFile))
+  # A chain killed between these writes and its checkpoint runs segment k again:
+  # its rows replace the first run's
+  WriteRows <- function(x, f) {
+    # A kill can also leave an empty file
+    if (isTRUE(file.size(f) > 0)) {
+      old <- utils::read.csv(f)
+      x <- rbind(old[old$segment < k, ], x)
+    }
+    if (is.null(x)) return(invisible())
+    tmp <- paste0(f, ".tmp")
+    utils::write.csv(x, tmp, row.names = FALSE)
+    file.rename(tmp, f)
   }
+  WriteRows(acc, file.path(outDir, "acceptance.csv"))
+  WriteRows(if (nChain > 1) cbind(segment = k, run$swaps), file.path(outDir, "swaps.csv"))
   ckp <- list(segment = k, captured = .cet$captured, label = label, beta = beta, gamma = gamma,
               power = power, mkv = mkv, nRateCat = .cet$nRateCat,
               charModel = charRecord$charModel, charactersMd5 = charRecord$charactersMd5,

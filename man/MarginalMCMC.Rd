@@ -14,7 +14,8 @@ MarginalMCMC(
   thin = 1,
   character = NULL,
   nState = 2L,
-  engine = getOption("EvoTempo.engine", "cpp")
+  engine = getOption("EvoTempo.engine", "cpp"),
+  logPrior = NULL
 )
 }
 \arguments{
@@ -26,7 +27,8 @@ MarginalMCMC(
 without a prior are held fixed.}
 
 \item{priors}{Named list of functions giving log prior densities, as from
-\code{\link[=TempoPriors]{TempoPriors()}}; names select the free parameters.}
+\code{\link[=TempoPriors]{TempoPriors()}}, whose names select the free parameters; with \code{logPrior},
+character vector naming the free parameters.}
 
 \item{nIter}{Integer giving the number of iterations after burn-in.}
 
@@ -53,6 +55,10 @@ path.}
 equations and MkPrime kernels for characters;
 \item \code{R}: the pure-R reference, with \code{deSolve::lsode()}.
 }}
+
+\item{logPrior}{Optional function giving the joint log prior density of the
+free parameters, on their natural scale, from a named list of all
+parameters (without the Gamma shape \code{alpha}).}
 }
 \value{
 \code{MarginalMCMC()} returns a data frame of samples: one column per

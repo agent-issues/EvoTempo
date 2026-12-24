@@ -23,7 +23,9 @@ TempoMCMC(
   nChain = 1L,
   deltaHeat = 0.1,
   swapInterval = 1L,
-  engine = getOption("EvoTempo.engine", "cpp")
+  engine = getOption("EvoTempo.engine", "cpp"),
+  charPower = 1,
+  logPrior = NULL
 )
 }
 \arguments{
@@ -35,7 +37,8 @@ TempoMCMC(
 without a prior are held fixed.}
 
 \item{priors}{Named list of functions giving log prior densities, as from
-\code{\link[=TempoPriors]{TempoPriors()}}; names select the free parameters.}
+\code{\link[=TempoPriors]{TempoPriors()}}, whose names select the free parameters; with \code{logPrior},
+character vector naming the free parameters.}
 
 \item{nIter}{Integer giving the number of iterations after burn-in.}
 
@@ -48,7 +51,7 @@ step sizes adapt.}
 
 \item{moves}{Named numeric vector giving the number of each move per
 iteration (see Details); unnamed moves are not used.  Defaults to
-\code{\link[=TempoMoves]{TempoMoves()}} for \code{tree} and \code{characters}.}
+\code{\link[=TempoMoves]{TempoMoves()}} for \code{tree} and, unless \code{charPower} is 0, \code{characters}.}
 
 \item{characters}{Optional matrix of character states, as for
 \code{\link[=MkLikelihood]{MkLikelihood()}}, or characters prepared by \code{\link[=MkCharacters]{MkCharacters()}}.}
@@ -88,6 +91,14 @@ attempts to swap two adjacent levels.}
 equations and MkPrime kernels for characters;
 \item \code{R}: the pure-R reference, with \code{deSolve::lsode()}.
 }}
+
+\item{charPower}{Numeric specifying the power to which the character
+likelihood is raised, as for stepping-stone sampling; 0 ignores the
+characters.}
+
+\item{logPrior}{Optional function giving the joint log prior density of the
+free parameters, on their natural scale, from a named list of all
+parameters (without the Gamma shape \code{alpha}).}
 }
 \value{
 \code{TempoMCMC()} returns a list with elements
@@ -95,7 +106,8 @@ equations and MkPrime kernels for characters;
 \item \code{samples}: data frame with one column per free parameter, then, with
 Gamma rates among characters, \code{alpha} (so the later columns move by
 one; index them by name), then \code{logPost}
-(log augmented density, plus character log-likelihood, log prior of the
+(log augmented density, plus \code{charPower} times the character
+log-likelihood, log prior of the
 parameters, of a free \code{alpha}, and, when \code{rootAge} or \code{originAge} moves
 it, log prior of the start age), \code{rootBin} (the bin at the root), \code{meanX}
 (lineage-time-averaged log-tempo over the tree) and
@@ -107,7 +119,7 @@ bifurcations), \code{cherries}, \code{oldestFossil}, \code{youngestFossil}, \cod
 (the bin at the origin, whose prior is the start-bin prior; \code{rootBin}
 is then the bin at the end of the stem).  With \code{characters}, the last
 column is \code{charLL}, their log-likelihood (with \code{nChain > 1}, the cold
-chain's, unheated).
+chain's), not raised to \code{charPower} or a heat.
 With an origin, \code{meanX} (like \code{occupancy} and \code{branchX}) includes the
 stem, while \code{treeLength}, \code{clock} and \code{inverseClock} do not;
 \item \code{occupancy}: matrix of time spent in each bin (columns), per sample,
@@ -120,7 +132,7 @@ moves not run), including the \code{alpha} move when \code{alpha} is free;
 \item \code{burninAcceptance}: acceptance rate of each move during burn-in, or
 \code{NULL} without burn-in;
 \item \code{moves}: the move counts used after burn-in;
-\item \code{state}: the final state;
+\item \code{state}: the final state, whose \code{charLL} is multiplied by \code{charPower};
 \item with \code{nChain > 1}, \code{heats}, the heat of each level, and \code{swaps}, a data
 frame with one row per pair of adjacent levels giving their heats
 (\code{hotter}, \code{colder}) and the swaps attempted (\code{tries}) and \code{accepted}
@@ -249,9 +261,21 @@ whose step \eqn{\epsilon} adapts during burn-in.
 Matrices of characters (not from \code{\link[=MkCharacters]{MkCharacters()}}) are scored as before,
 with one number of states, \code{nState}.
 
+Independent priors go in \code{priors}; \code{logPrior} gives a joint one, which
+should return \code{-Inf} outside its support.
+It is a density of the parameters themselves: a prior on functions of them
+must be multiplied by the Jacobian of those functions with respect to the
+parameters.
+For net diversification \eqn{d = \lambda - \mu}, turnover
+\eqn{r = \mu / \lambda} and sampling proportion
+\eqn{q = \psi / (\mu + \psi)}, that is
+\eqn{|\partial(d, r, q) / \partial(\lambda, \mu, \psi)| =
+(\lambda - \mu) \mu / (\lambda^2 (\mu + \psi)^2)} (see Examples).
+
 With \code{nChain > 1} the chains are Metropolis-coupled (Geyer 1991).
 Level \eqn{r} of a ladder of \code{nChain} levels raises the character
-likelihood to the heat \eqn{h_r = 1 / (1 + \Delta (r - 1))}, \eqn{\Delta}
+likelihood (after \code{charPower}) to the heat
+\eqn{h_r = 1 / (1 + \Delta (r - 1))}, \eqn{\Delta}
 being \code{deltaHeat}; the priors and the augmented density of the tree and
 its paths are not heated, so every move proposes as it does in the cold
 chain.
@@ -276,6 +300,18 @@ run <- TempoMCMC(tree, DCETModel(nBin = 11, zRange = c(-2, 2)),
                  list(lambda = 0.5, mu = 0.2, theta = 0.1, s = 1),
                  TempoPriors()[c("lambda", "theta")], nIter = 5, nSlice = 4)
 run$samples
+
+# Net diversification ~ Exp(1); turnover, sampling proportion ~ U(0, 1)
+LogPrior <- function(par) {
+  with(par, if (lambda <= mu) -Inf else {
+    dexp(lambda - mu, 1, log = TRUE) +
+      log((lambda - mu) * mu / (lambda * (mu + psi))^2)
+  })
+}
+run <- TempoMCMC(tree, DCETModel(nBin = 11, zRange = c(-2, 2)),
+                 list(lambda = 0.5, mu = 0.2, psi = 0.1, theta = 0.1, s = 1),
+                 c("lambda", "mu", "psi"), nIter = 5, nSlice = 4,
+                 logPrior = LogPrior)
 }
 \references{
 Geyer CJ (1991). Markov chain Monte Carlo maximum likelihood. In Keramidas

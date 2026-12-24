@@ -35,19 +35,53 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
 }
 
 .LogPrior <- function(par, priors) {
-  sum(vapply(names(priors), function(p) priors[[p]](par[[p]]), 0))
+  joint <- attr(priors, "joint")
+  if (is.null(joint)) {
+    sum(vapply(names(priors), function(p) priors[[p]](par[[p]]), 0))
+  } else {
+    joint(par)
+  }
+}
+
+# The priors of a chain: `priors` itself or, with a joint density `logPrior`,
+# a list named by the free parameters that carries it as attribute "joint"
+.JointPriors <- function(priors, logPrior, start) {
+  if (is.null(logPrior)) {
+    if (is.character(priors)) {
+      stop("`priors` must be a list of functions unless `logPrior` is given")
+    }
+    return(priors)
+  }
+  if (!is.function(logPrior)) {
+    stop("`logPrior` must be a function of a list of parameters")
+  }
+  if (!is.character(priors)) {
+    stop("With `logPrior`, `priors` must be a character vector naming the ",
+         "free parameters")
+  }
+  if (anyDuplicated(priors) || !all(priors %in% names(start))) {
+    stop("`priors` must name elements of `start`, each once")
+  }
+  # The Gamma shape `alpha` has its own move, which does not evaluate this
+  Joint <- function(par) logPrior(par[setdiff(names(par), "alpha")])
+  atStart <- Joint(as.list(start))
+  if (!is.numeric(atStart) || length(atStart) != 1L || !is.finite(atStart)) {
+    stop("`logPrior` must give a single finite number at `start`")
+  }
+  structure(setNames(vector("list", length(priors)), priors), joint = Joint)
 }
 
 # Shared random-walk parameter update: multiplicative proposals.  Target is
 # called with the name of the proposed parameter as a third argument so it
 # can skip recomputing terms that do not depend on it (Round-2 perf).
 .ParameterSweep <- function(par, priors, step, current, Target) {
+  joint <- attr(priors, "joint")
   accepted <- setNames(logical(length(priors)), names(priors))
   for (p in names(priors)) {
     proposal <- par
     factor <- exp(step[[p]] * (stats::runif(1) - 0.5))
     proposal[[p]] <- par[[p]] * factor
-    lp <- priors[[p]](proposal[[p]])
+    lp <- if (is.null(joint)) priors[[p]](proposal[[p]]) else joint(proposal)
     if (!is.finite(lp)) {
       next
     }
@@ -55,8 +89,8 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
       Target(proposal, current, p),
       infeasibleProposal = function(e) list(value = -Inf)
     )
-    logRatio <- candidate[["value"]] + lp - current[["value"]] -
-      priors[[p]](par[[p]]) + log(factor)
+    oldLp <- if (is.null(joint)) priors[[p]](par[[p]]) else joint(par)
+    logRatio <- candidate[["value"]] + lp - current[["value"]] - oldLp + log(factor)
     if (is.finite(logRatio) && log(stats::runif(1)) < logRatio) {
       par <- proposal
       current <- candidate
@@ -91,7 +125,7 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
 # could change acceptance decisions is far larger.
 .kStaleSetTolerance <- c(absolute = 1e-3, relative = 1e-8)
 # `heat`: the power on the character likelihood of the level that `st` is
-# at (MC3); st$charLL holds the powered value
+# at (MC3 heat times `charPower`); st$charLL holds the powered value
 .CacheCheck <- function(st, model, characters, nState, gammaRates, heat = 1) {
   if (!.CacheCheckOn()) return(invisible(NULL))
   if (is.null(st[["augLL"]])) return(invisible(NULL))
@@ -121,7 +155,7 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
     } else {
       MkLikelihood(st[["tree"]], characters, lengths, nState)
     }
-    freshChar <- heat * freshChar
+    freshChar <- if (heat == 0) 0 else heat * freshChar
     if (!isTRUE(all.equal(freshChar, st[["charLL"]], tolerance = 1e-12))) {
       stop(sprintf(".CacheCheck: st$charLL=%.17g fresh=%.17g (diff=%.3g)",
                    st[["charLL"]], freshChar, freshChar - st[["charLL"]]))
@@ -153,11 +187,15 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
 #' @param start Named list giving starting values of all parameters; those
 #' without a prior are held fixed.
 #' @param priors Named list of functions giving log prior densities, as from
-#' [TempoPriors()]; names select the free parameters.
+#' [TempoPriors()], whose names select the free parameters; with `logPrior`,
+#' character vector naming the free parameters.
 #' @param nIter Integer giving the number of iterations after burn-in.
 #' @param burnin Integer giving the number of burn-in iterations, during which
 #' step sizes adapt.
 #' @param thin Integer giving the interval between stored samples.
+#' @param logPrior Optional function giving the joint log prior density of the
+#' free parameters, on their natural scale, from a named list of all
+#' parameters (without the Gamma shape `alpha`).
 #' @inheritParams TreeLikelihood
 #' @inheritParams TempoEngine
 #' @returns `MarginalMCMC()` returns a data frame of samples: one column per
@@ -174,9 +212,11 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
 #' @export
 MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
                          thin = 1, character = NULL, nState = 2L,
-                         engine = getOption("EvoTempo.engine", "cpp")) {
+                         engine = getOption("EvoTempo.engine", "cpp"),
+                         logPrior = NULL) {
   old <- options(EvoTempo.engine = TempoEngine(engine))
   on.exit(options(old))
+  priors <- .JointPriors(priors, logPrior, start)
   tree <- TempoTree(tree)
   # MarginalMCMC() has no CharLL to cache; accept the extra arg and ignore it
   Target <- function(par, current, propParam = NULL) {
@@ -327,9 +367,21 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' Matrices of characters (not from [MkCharacters()]) are scored as before,
 #' with one number of states, `nState`.
 #'
+#' Independent priors go in `priors`; `logPrior` gives a joint one, which
+#' should return `-Inf` outside its support.
+#' It is a density of the parameters themselves: a prior on functions of them
+#' must be multiplied by the Jacobian of those functions with respect to the
+#' parameters.
+#' For net diversification \eqn{d = \lambda - \mu}, turnover
+#' \eqn{r = \mu / \lambda} and sampling proportion
+#' \eqn{q = \psi / (\mu + \psi)}, that is
+#' \eqn{|\partial(d, r, q) / \partial(\lambda, \mu, \psi)| =
+#' (\lambda - \mu) \mu / (\lambda^2 (\mu + \psi)^2)} (see Examples).
+#'
 #' With `nChain > 1` the chains are Metropolis-coupled (Geyer 1991).
 #' Level \eqn{r} of a ladder of `nChain` levels raises the character
-#' likelihood to the heat \eqn{h_r = 1 / (1 + \Delta (r - 1))}, \eqn{\Delta}
+#' likelihood (after `charPower`) to the heat
+#' \eqn{h_r = 1 / (1 + \Delta (r - 1))}, \eqn{\Delta}
 #' being `deltaHeat`; the priors and the augmented density of the tree and
 #' its paths are not heated, so every move proposes as it does in the cold
 #' chain.
@@ -350,7 +402,7 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' @param nSlice Integer giving the number of time slices of the proposal.
 #' @param moves Named numeric vector giving the number of each move per
 #' iteration (see Details); unnamed moves are not used.  Defaults to
-#' [TempoMoves()] for `tree` and `characters`.
+#' [TempoMoves()] for `tree` and, unless `charPower` is 0, `characters`.
 #' @param characters Optional matrix of character states, as for
 #' [MkLikelihood()], or characters prepared by [MkCharacters()].
 #' @param updateParameters Logical; if `FALSE`, hold parameters fixed (`shift`
@@ -373,11 +425,15 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' heat ladder (see Details).
 #' @param swapInterval Integer specifying the number of iterations between
 #' attempts to swap two adjacent levels.
+#' @param charPower Numeric specifying the power to which the character
+#' likelihood is raised, as for stepping-stone sampling; 0 ignores the
+#' characters.
 #' @returns `TempoMCMC()` returns a list with elements
 #' - `samples`: data frame with one column per free parameter, then, with
 #'   Gamma rates among characters, `alpha` (so the later columns move by
 #'   one; index them by name), then `logPost`
-#'   (log augmented density, plus character log-likelihood, log prior of the
+#'   (log augmented density, plus `charPower` times the character
+#'   log-likelihood, log prior of the
 #'   parameters, of a free `alpha`, and, when `rootAge` or `originAge` moves
 #'   it, log prior of the start age), `rootBin` (the bin at the root), `meanX`
 #'   (lineage-time-averaged log-tempo over the tree) and
@@ -389,7 +445,7 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #'   (the bin at the origin, whose prior is the start-bin prior; `rootBin`
 #'   is then the bin at the end of the stem).  With `characters`, the last
 #'   column is `charLL`, their log-likelihood (with `nChain > 1`, the cold
-#'   chain's, unheated).
+#'   chain's), not raised to `charPower` or a heat.
 #'   With an origin, `meanX` (like `occupancy` and `branchX`) includes the
 #'   stem, while `treeLength`, `clock` and `inverseClock` do not;
 #' - `occupancy`: matrix of time spent in each bin (columns), per sample,
@@ -402,7 +458,7 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' - `burninAcceptance`: acceptance rate of each move during burn-in, or
 #'   `NULL` without burn-in;
 #' - `moves`: the move counts used after burn-in;
-#' - `state`: the final state;
+#' - `state`: the final state, whose `charLL` is multiplied by `charPower`;
 #' - with `nChain > 1`, `heats`, the heat of each level, and `swaps`, a data
 #'   frame with one row per pair of adjacent levels giving their heats
 #'   (`hotter`, `colder`) and the swaps attempted (`tries`) and `accepted`
@@ -437,6 +493,18 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #'                  list(lambda = 0.5, mu = 0.2, theta = 0.1, s = 1),
 #'                  TempoPriors()[c("lambda", "theta")], nIter = 5, nSlice = 4)
 #' run$samples
+#'
+#' # Net diversification ~ Exp(1); turnover, sampling proportion ~ U(0, 1)
+#' LogPrior <- function(par) {
+#'   with(par, if (lambda <= mu) -Inf else {
+#'     dexp(lambda - mu, 1, log = TRUE) +
+#'       log((lambda - mu) * mu / (lambda * (mu + psi))^2)
+#'   })
+#' }
+#' run <- TempoMCMC(tree, DCETModel(nBin = 11, zRange = c(-2, 2)),
+#'                  list(lambda = 0.5, mu = 0.2, psi = 0.1, theta = 0.1, s = 1),
+#'                  c("lambda", "mu", "psi"), nIter = 5, nSlice = 4,
+#'                  logPrior = LogPrior)
 #' @family dCET inference
 #' @importFrom stats setNames
 #' @export
@@ -445,9 +513,14 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
                       nState = 2L, updateParameters = TRUE, minAcceptance = 0.01,
                       agePriors = list(), charPriors = list(), nChain = 1L,
                       deltaHeat = 0.1, swapInterval = 1L,
-                      engine = getOption("EvoTempo.engine", "cpp")) {
+                      engine = getOption("EvoTempo.engine", "cpp"),
+                      charPower = 1, logPrior = NULL) {
   old <- options(EvoTempo.engine = TempoEngine(engine))
   on.exit(options(old))
+  priors <- .JointPriors(priors, logPrior, start)
+  if (!is.numeric(charPower) || !isTRUE(is.finite(charPower) & charPower >= 0)) {
+    stop("`charPower` must be a single non-negative number")
+  }
   tree <- .NoRootAncestor(.ForModel(TempoTree(tree), model))
   Count <- function(n) {
     is.numeric(n) && length(n) == 1L && isTRUE(is.finite(n) & n >= 1 & n == floor(n))
@@ -465,7 +538,7 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   moveNames <- c("tree", "node", "tip", "branch", "joint", "shift", "nodeAge",
                  "fossilAge", "slide", "fnpr", "saJump", "rootAge", "originAge")
   if (is.null(moves)) {
-    moves <- TempoMoves(tree, characters, model)
+    moves <- TempoMoves(tree, if (charPower > 0) characters, model)
   }
   if (!all(names(moves) %in% moveNames)) {
     stop("Unknown move: ", paste(setdiff(names(moves), moveNames), collapse = ", "))
@@ -509,15 +582,16 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   AlphaPrior <- if (alphaFree) charPriors[["alpha"]] else function(a) 0
   alphaStep <- 1
   alphaHits <- 0
-  # Heat of the level being updated: the power on the character likelihood
+  # Heat of the level being updated: with `charPower`, the power on the
+  # character likelihood
   heat <- 1
-  CharLL <- function(tr, paths, p, set, h = heat) {
-    if (is.null(characters)) {
+  CharLL <- function(tr, paths, p, set, h = heat, power = charPower) {
+    if (is.null(characters) || power == 0) {
       return(0)
     }
     lengths <- .CharacterLengths(tr, set[["grid"]][["x"]], paths, p[["rate"]],
                                  model[["gamma"]])
-    h * if (gammaRates) {
+    h * power * if (gammaRates) {
       MkLikelihood(tr, characters, lengths, alpha = p[["alpha"]])
     } else {
       MkLikelihood(tr, characters, lengths, nState)
@@ -548,11 +622,13 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   # tree or the set discards it
   st <- list(tree = tree, par = par, set = set, msg = msg,
              paths = draw[["paths"]], bin = draw[["bin"]])
-  st[["charLL"]] <- CharLL(tree, st[["paths"]], par, set)
+  # Scored even at power 0, so that invalid characters stop the run here
+  startLL <- CharLL(tree, st[["paths"]], par, set, power = 1)
+  st[["charLL"]] <- if (charPower == 0) 0 else charPower * startLL
   # A non-finite start would make every acceptance ratio non-finite (#98, R98-1)
   if (!is.finite(st[["charLL"]])) {
     stop("The character log-likelihood at the start is not finite (",
-         st[["charLL"]], "): check `start$rate` (and `start$alpha`); a very low ",
+         startLL, "): check `start$rate` (and `start$alpha`); a very low ",
          "rate can underflow a character's likelihood in the C++ engine")
   }
   # Cached log augmented density of the current state (Round-1 perf #???):
@@ -644,7 +720,7 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       for (rep in seq_len(.MoveCount(moves[[move]]))) {
         # Every move must leave the cached values current for the next one
         # (a no-op unless EVOTEMPO_CACHE_CHECK=1)
-        .CacheCheck(st, model, characters, nState, gammaRates, heat)
+        .CacheCheck(st, model, characters, nState, gammaRates, heat * charPower)
         if (move == "shift") {
           res <- .ShiftMove(st, model, free, priors, nSlice, CharLL)
           st <- res[["state"]]
@@ -733,7 +809,7 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       burninAcceptance <- moveAcc / pmax(moveTry, 1)
       moveTry[] <- moveAcc[] <- 0
     }
-    .CacheCheck(st, model, characters, nState, gammaRates, heat)
+    .CacheCheck(st, model, characters, nState, gammaRates, heat * charPower)
     if (nChain > 1) {
       mc3[["chain"]][[mc3[["slot"]][[level]]]] <- st
       mc3[["tune"]][[level]] <- mget(tuneNames)
@@ -763,7 +839,13 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
         st[["bin"]][[tr[["root"]]]], summ[["meanX"]],
         .TreeStats(tr, Below(tr, 1), Below(tr, -1)),
         if (origin) c(.StartAge(tr), .TopBin(tr, st[["bin"]], tr[["root"]])),
-        if (!is.null(characters)) st[["charLL"]])
+        if (!is.null(characters)) {
+          if (charPower == 1) {
+            st[["charLL"]]
+          } else {
+            CharLL(tr, st[["paths"]], st[["par"]], st[["set"]], power = 1)
+          }
+        })
       occupancy[j / thin, ] <- summ[["occupancy"]]
       if (length(summ[["branchX"]]) == ncol(branchX)) {
         branchX[j / thin, ] <- summ[["branchX"]]
@@ -943,9 +1025,14 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
     return(reject)
   }
   tree <- st[["tree"]]
-  logPrior <- sum(vapply(new[["comp"]], function(p) {
-    priors[[p]](new[["par"]][[p]]) - priors[[p]](st[["par"]][[p]])
-  }, 0))
+  joint <- attr(priors, "joint")
+  logPrior <- if (is.null(joint)) {
+    sum(vapply(new[["comp"]], function(p) {
+      priors[[p]](new[["par"]][[p]]) - priors[[p]](st[["par"]][[p]])
+    }, 0))
+  } else {
+    joint(new[["par"]]) - joint(st[["par"]])
+  }
   if (!is.finite(logPrior)) {
     return(reject)
   }
@@ -1024,6 +1111,7 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
 # density for the paths; the move mixes like MCMC on the marginal likelihood.
 .JointSweep <- function(st, priors, step, model, nSlice, CharLL,
                         Draw = .SampleTree) {
+  joint <- attr(priors, "joint")
   tree <- st[["tree"]]
   nodes <- .PathNodes(tree)
   accepted <- setNames(logical(length(priors)), names(priors))
@@ -1039,7 +1127,7 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
     proposal <- st[["par"]]
     factor <- exp(step[[p]] * (stats::runif(1) - 0.5))
     proposal[[p]] <- proposal[[p]] * factor
-    lp <- priors[[p]](proposal[[p]])
+    lp <- if (is.null(joint)) priors[[p]](proposal[[p]]) else joint(proposal)
     if (!is.finite(lp)) {
       next
     }
@@ -1059,7 +1147,12 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
     }
     charLL <- CharLL(tree, draw[["paths"]], proposal, set)
     candidate <- Value(set, msg, draw[["paths"]], charLL)
-    logRatio <- candidate + lp - current - priors[[p]](st[["par"]][[p]]) + log(factor)
+    oldLp <- if (is.null(joint)) {
+      priors[[p]](st[["par"]][[p]])
+    } else {
+      joint(st[["par"]])
+    }
+    logRatio <- candidate + lp - current - oldLp + log(factor)
     if (is.finite(logRatio) && log(stats::runif(1)) < logRatio) {
       st[["par"]] <- proposal
       st[["set"]] <- set

@@ -28,7 +28,8 @@
 
 # One swap attempt between a uniformly chosen pair of adjacent levels a, a + 1,
 # accepted with probability min(1, (L_B / L_A)^(h_a - h_b)), L the unheated
-# character likelihoods of the states A and B at the two levels
+# character likelihoods (to the power `charPower`) of the states A and B at the
+# two levels
 .SwapHeats <- function(mc3, CharLL) {
   a <- 1L + floor(stats::runif(1) * length(mc3[["swapTry"]]))
   u <- stats::runif(1)

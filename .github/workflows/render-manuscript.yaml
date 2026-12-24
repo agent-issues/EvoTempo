@@ -7,6 +7,10 @@ on:
       - 'data/**'
       - 'data-raw/**'
       - 'DESCRIPTION'
+  pull_request:
+    paths:
+      - 'manuscript/**'
+      - '.github/workflows/render-manuscript.yaml'
   workflow_dispatch:
 
 name: render-manuscript
@@ -29,6 +33,7 @@ jobs:
       - uses: quarto-dev/quarto-actions/setup@v2
         with:
           version: '1.4.555'
+          tinytex: true
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:

@@ -25,7 +25,8 @@ TempoMCMC(
   swapInterval = 1L,
   engine = getOption("EvoTempo.engine", "cpp"),
   charPower = 1,
-  logPrior = NULL
+  logPrior = NULL,
+  record = NULL
 )
 }
 \arguments{
@@ -99,6 +100,9 @@ characters.}
 \item{logPrior}{Optional function giving the joint log prior density of the
 free parameters, on their natural scale, from a named list of all
 parameters (without the Gamma shape \code{alpha}).}
+
+\item{record}{Optional function called as \code{record(state, i)} at sample \code{i},
+whose values are returned in \code{records} (see Details).}
 }
 \value{
 \code{TempoMCMC()} returns a list with elements
@@ -136,7 +140,8 @@ moves not run), including the \code{alpha} move when \code{alpha} is free;
 \item with \code{nChain > 1}, \code{heats}, the heat of each level, and \code{swaps}, a data
 frame with one row per pair of adjacent levels giving their heats
 (\code{hotter}, \code{colder}) and the swaps attempted (\code{tries}) and \code{accepted}
-after burn-in, with their \code{rate}.
+after burn-in, with their \code{rate};
+\item with \code{record}, \code{records}, a list of its value at each sample.
 }
 
 Acceptance rates, move counts and the state are those of the cold level.
@@ -272,6 +277,24 @@ For net diversification \eqn{d = \lambda - \mu}, turnover
 \eqn{|\partial(d, r, q) / \partial(\lambda, \mu, \psi)| =
 (\lambda - \mu) \mu / (\lambda^2 (\mu + \psi)^2)} (see Examples).
 
+\code{record} keeps what \code{samples} does not, such as the sampled trees, or writes
+it to a file as the chain runs.
+Its argument \code{state} is a list with elements \code{tree}, a
+\code{\link{TempoTree}}; \code{par}, the parameters; \code{bin}, the tempo bin of
+each node (at a sampled-ancestor tip, that of its parent), then, with
+\code{start = "origin"}, that of the origin; and \code{paths}, the tempo path on the
+branch above each node,
+with its bins \code{k} from top to bottom and the ages \code{t} of the jumps between
+them (\code{NULL} at a sampled-ancestor tip and at a root without a stem).
+Nodes are numbered as in \code{tree}; \code{\link[=TempoPhylo]{TempoPhylo()}} converts it to class \code{phylo},
+renumbering them.
+The log-tempo of bin \code{k} is element \code{k} of
+\code{TempoGrid(nBin, zRange, par$s, location)$x}, with the settings of \code{model}.
+Drawing random numbers or scoring characters in \code{record} does not affect the
+chain.
+An error in it stops the run, which then returns nothing: write the records
+of a long run to a file.
+
 With \code{nChain > 1} the chains are Metropolis-coupled (Geyer 1991).
 Level \eqn{r} of a ladder of \code{nChain} levels raises the character
 likelihood (after \code{charPower}) to the heat
@@ -312,6 +335,14 @@ run <- TempoMCMC(tree, DCETModel(nBin = 11, zRange = c(-2, 2)),
                  list(lambda = 0.5, mu = 0.2, psi = 0.1, theta = 0.1, s = 1),
                  c("lambda", "mu", "psi"), nIter = 5, nSlice = 4,
                  logPrior = LogPrior)
+
+# Record the sampled trees
+run <- TempoMCMC(tree, DCETModel(nBin = 11, zRange = c(-2, 2)),
+                 list(lambda = 0.5, mu = 0.2, theta = 0.1, s = 1),
+                 TempoPriors()["lambda"], nIter = 5, nSlice = 4,
+                 moves = c(TempoMoves(tree), nodeAge = 2, slide = 2),
+                 record = function(state, i) TempoPhylo(state$tree))
+run$records[[5]]$edge.length
 }
 \references{
 Geyer CJ (1991). Markov chain Monte Carlo maximum likelihood. In Keramidas
@@ -339,6 +370,7 @@ Other dCET inference:
 \code{\link[=SampleTempoPaths]{SampleTempoPaths()}},
 \code{\link[=TempoEngine]{TempoEngine()}},
 \code{\link[=TempoMoves]{TempoMoves()}},
+\code{\link[=TempoPhylo]{TempoPhylo()}},
 \code{\link[=TempoPriors]{TempoPriors()}},
 \code{\link[=TempoTree]{TempoTree()}},
 \code{\link[=TreeLikelihood]{TreeLikelihood()}}

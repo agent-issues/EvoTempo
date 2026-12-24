@@ -126,6 +126,56 @@ TempoTree <- function(tree, ages = NULL, tipType = NULL, present = NULL,
   )
 }
 
+#' Convert a TempoTree to class phylo
+#'
+#' Gives the tree of a [TempoMCMC()] state, or any `TempoTree`, as a `phylo`
+#' object, for plotting, summary or writing in Newick format.
+#'
+#' Sampled ancestors become tips on zero-length branches.
+#' Tips keep their numbers; internal nodes are renumbered from the root, and
+#' attribute `node` gives the number in `tree` of each node.
+#'
+#' `TempoTree(TempoPhylo(tree), present = 0)` has the ages and tip types of
+#' `tree`, though not its age ranges.
+#' Without `present = 0`, or from a Newick file, ages are taken from branch
+#' lengths, with the youngest tip at age zero.
+#' The attributes belong to the tree as returned: convert it back before, not
+#' after, dropping or reordering its tips.
+#'
+#' @param tree An object of class [`TempoTree`][TempoTree()].
+#' @returns `TempoPhylo()` returns a tree of class `phylo` in cladewise order,
+#' with a `root.edge` if `tree` has a stem, and attributes `tipType`,
+#' `nodeTime` (minus the age of each node) and `node`.
+#' @examples
+#' tree <- structure(list(edge = rbind(c(4, 5), c(5, 1), c(5, 2), c(4, 3)),
+#'                        edge.length = c(1, 2, 2, 3), tip.label = c("a", "b", "c"),
+#'                        Nnode = 2), class = "phylo")
+#' TempoPhylo(TempoTree(tree))$edge
+#' @family dCET inference
+#' @export
+TempoPhylo <- function(tree) {
+  if (!inherits(tree, "TempoTree")) {
+    stop("`tree` must be a TempoTree")
+  }
+  nTip <- tree[["nTip"]]
+  parent <- tree[["parent"]]
+  age <- tree[["age"]]
+  order <- .Preorder(parent, tree[["root"]])
+  old <- c(seq_len(nTip), order[order > nTip])
+  new <- match(seq_along(parent), old)
+  child <- order[-1]
+  structure(
+    c(
+      list(edge = cbind(new[parent[child]], new[child], deparse.level = 0),
+           edge.length = age[parent[child]] - age[child],
+           tip.label = tree[["tipLabel"]], Nnode = as.integer(tree[["nNode"]])),
+      if (tree[["stem"]] > 0) list(root.edge = tree[["stem"]])
+    ),
+    class = "phylo", order = "cladewise", tipType = tree[["tipType"]],
+    nodeTime = -age[old], node = old
+  )
+}
+
 .Preorder <- function(parent, root) {
   children <- split(seq_along(parent), factor(parent, levels = seq_along(parent)))
   out <- integer(length(parent))

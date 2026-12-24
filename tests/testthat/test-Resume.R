@@ -129,10 +129,18 @@ test_that("Iterations are whole numbers", {
   expect_error(Run(nIter = 10 / 3), "non-negative whole")
   expect_error(Run(burnin = -1), "non-negative whole")
   expect_error(Run(thin = 0.5), "positive whole")
+  # Not whole only by rounding error
+  expect_identical(Run(nIter = 0.07 * 100, burnin = 50 * 0.14)$samples,
+                   Run(nIter = 7, burnin = 7)$samples)
   # `thin` persists unless given
   run <- Run(thin = 2)
   expect_identical(nrow(TempoMCMC(resume = run$checkpoint, nIter = 4)$samples), 2L)
   expect_identical(
     nrow(TempoMCMC(resume = run$checkpoint, nIter = 4, thin = 1)$samples), 4L
   )
+  # Samples are numbered on whatever `thin` was
+  Number <- function(state, i) i
+  fine <- TempoMCMC(resume = Run()$checkpoint, nIter = 4, record = Number)
+  coarse <- TempoMCMC(resume = fine$checkpoint, nIter = 4, thin = 2, record = Number)
+  expect_equal(unlist(c(fine$records, coarse$records)), 5:10)
 })

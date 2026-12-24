@@ -601,6 +601,13 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   Count <- function(n) {
     is.numeric(n) && length(n) == 1L && isTRUE(is.finite(n) & n >= 1 & n == floor(n))
   }
+  # A product such as 0.14 * 100 is a whole number but for rounding error
+  Whole <- function(n) {
+    if (is.numeric(n) && isTRUE(abs(n - round(n)) < 1e-8)) round(n) else n
+  }
+  nIter <- Whole(nIter)
+  burnin <- Whole(burnin)
+  thin <- Whole(thin)
   if (!Count(nChain) || !Count(swapInterval) || !Count(thin)) {
     stop("`nChain`, `swapInterval` and `thin` must be positive whole numbers")
   }
@@ -765,14 +772,15 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
                  "moves", "moveTry", "moveAcc", "burninAcceptance")
   if (is.null(resume)) {
     mc3 <- if (nChain > 1) .Mc3Init(st, nChain, deltaHeat, mget(tuneNames), CharLL)
-    done <- 0
+    done <- nSampled <- 0
   } else {
     mc3 <- resume[["mc3"]]
     list2env(resume[["tune"]], environment())
     done <- resume[["done"]]
+    nSampled <- resume[["nSampled"]]
   }
   pathNodes <- .PathNodes(tree)
-  # Samples that fall in earlier calls, and in this one
+  # Multiples of `thin` that fall in earlier calls, and in this one
   nBefore <- max(done - burnin, 0) %/% thin
   nKeep <- (max(done - burnin, 0) + nIter) %/% thin - nBefore
   statNames <- c(names(.TreeStats(tree)), if (origin) c("originAge", "originBin"))
@@ -950,7 +958,7 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       }
       if (!is.null(record)) {
         # list() keeps a NULL in its place
-        records[row] <- list(.Record(record, st, j / thin))
+        records[row] <- list(.Record(record, st, nSampled + row))
       }
     }
   }
@@ -962,14 +970,15 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
     ),
     if (nChain > 1) list(heats = mc3[["heats"]], swaps = .SwapTable(mc3)),
     if (!is.null(record)) list(records = records),
-    list(checkpoint = .Checkpoint(args, thin, st, mget(tuneNames), mc3, done + nTurn))
+    list(checkpoint = .Checkpoint(args, thin, st, mget(tuneNames), mc3,
+                                  done + nTurn, nSampled + nKeep))
   )
 }
 
 # What TempoMCMC(resume = ) needs to go on as if it had not stopped: `st` and
 # `mc3` as they are (after a tree move st$set is not that of st$tree; see
 # .TreeMove()), with the counts that are reported per call set to zero
-.Checkpoint <- function(args, thin, st, tune, mc3, done) {
+.Checkpoint <- function(args, thin, st, tune, mc3, done, nSampled) {
   Restart <- function(tune) {
     tune[["moveTry"]][] <- tune[["moveAcc"]][] <- 0
     tune["burninAcceptance"] <- list(NULL)
@@ -981,7 +990,8 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   }
   structure(
     list(args = args, thin = thin, st = st, tune = Restart(tune), mc3 = mc3,
-         done = done, seed = get(".Random.seed", envir = globalenv()),
+         done = done, nSampled = nSampled,
+         seed = get(".Random.seed", envir = globalenv()),
          version = getNamespaceVersion("EvoTempo")),
     class = "TempoCheckpoint"
   )

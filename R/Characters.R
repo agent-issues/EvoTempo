@@ -94,6 +94,18 @@ MkLikelihood <- function(tree, characters, lengths, nState = 2L,
 .mkCharsCache <- new.env(parent = emptyenv())
 .mkCharsCache[["env"]] <- NULL
 
+# GammaRates(), kept for the next call: few moves of a chain change `alpha`
+.gammaRates <- new.env(parent = emptyenv())
+.LastGammaRates <- function(alpha, nCat) {
+  key <- list(alpha, nCat)
+  last <- .gammaRates[["last"]]
+  if (!identical(key, last[["key"]])) {
+    last <- list(key = key, rates = GammaRates(alpha, nCat))
+    .gammaRates[["last"]] <- last
+  }
+  last[["rates"]]
+}
+
 #' Characters for the Mk model
 #'
 #' Prepares a matrix of discrete characters for [MkLikelihood()] and
@@ -481,7 +493,7 @@ GammaRates <- function(alpha, nCat = 4L) {
       if (is.null(alpha)) {
         stop("`alpha` is needed with `nRateCat` > 1")
       }
-      GammaRates(alpha, characters[["nRateCat"]])
+      .LastGammaRates(alpha, characters[["nRateCat"]])
     } else {
       1
     }

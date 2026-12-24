@@ -548,6 +548,9 @@ test_that(".CacheCheck() reports each kind of stale cache", {
   noAug <- st
   noAug[["augLL"]] <- NULL
   expect_null(.CacheCheck(noAug, pathModel, mk, 2L, FALSE))
+  # Between path moves augLL is missing; the rest is still checked
+  noAug[["charLL"]] <- st[["charLL"]] + 1
+  expect_error(.CacheCheck(noAug, pathModel, mk, 2L, FALSE), "st\\$charLL")
   badAug <- st
   badAug[["augLL"]] <- st[["augLL"]] + 1
   expect_error(.CacheCheck(badAug, pathModel, mk, 2L, FALSE), "st\\$augLL")

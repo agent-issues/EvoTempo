@@ -294,4 +294,42 @@ state), `.MessagesCpp` 8-27 % (on acceptance), characters ~5 %; R glue
   (0.1 ms, Linux); caching it in the chain state would need every move to keep
   it current.
 
-last_focus: 7
+## Round 4 — 2026-12-24 — the empirical workloads at main 4316124 (#26)
+
+**Target.** `TempoMCMC()` with the C++ engine on the penguin (1, 1) (55 tips,
+201 characters) and Hymenoptera (1, 0) (113 tips, 343 characters) pipelines'
+data, priors and moves, K = 26, after 300 burn-in iterations.  Windows, one
+core, a loaded machine: read shares, not absolutes.  Driver:
+`drivers/empirical.R`, which keeps the pipelines' hooks; these penguin runs
+restored the package's own `.TreeStats()` and `MkLikelihood()`.
+
+**Where the time went.** R code outside the C++ kernels: 25 % (penguins), 18 %
+(Hymenoptera).  Kernels, penguins: E grid 18 %, characters 18 %,
+`.LogAugmentedCpp` 9 %, `.CharacterLengthsCpp` 7 %, the second extinction solve
+7 %.  Hymenoptera: characters 35 %, `.SampleTreeCpp` 14 %, `.LogAugmentedCpp`
+8 %, `.DrawBridgesCpp` 5 %.  A penguin iteration makes about 630 kernel calls.
+
+**Fixed this round** (seeded chains bit-identical):
+- The augmented density was recomputed after every accepted path move, though
+  no path move reads it: now once after the last repeat of each kind of move.
+- Paths and tip types are read from R without Rcpp's temporaries.
+- `.CharacterLengthsCpp()` takes exp(gamma x) once per bin, not per interval.
+- `GammaRates()` is kept while `alpha` is unchanged.
+
+Interleaved A/B x6 with the driver, user seconds per iteration, medians:
+penguins 0.138 -> 0.121 (-12 %), Hymenoptera 0.327 -> 0.284 (-13 %); the new
+build was faster in 11 of 12 pairs.  Other sets on the same machine gave -12 to
+-18 % and -4 to -14 %, and four short penguin runs showed no clear gain, so read
+it as about a tenth.
+
+**Not done: the loop in C++ (#26 item 1).** The R share bounds its gain at about
+a quarter of an iteration, plus the cost of rebuilding the frozen model in each
+call.  It would replace the loop and the moves in `R/MCMC.R` and
+`R/TreeMoves.R`, keep a second copy in R as the reference engine, and end the
+hooks by which the empirical pipelines record, resume and add moves.
+
+**Next by size.** The character likelihood, then the E solves (28 % of a penguin
+iteration with the second extinction solve).  Any change to the solver's
+tolerance changes results, so needs its own validation.
+
+last_focus: 6

@@ -124,10 +124,8 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
 # of |augLL| on large trees with paths in the fastest bins.  An error that
 # could change acceptance decisions is far larger.
 .kStaleSetTolerance <- c(absolute = 1e-3, relative = 1e-8)
-# `heat`: the power on the character likelihood of the level that `st` is
-# at (MC3 heat times `charPower`); st$charLL holds the powered value
-.CacheCheck <- function(st, model, characters, nState, gammaRates, heat = 1) {
-  if (!.CacheCheckOn()) return(invisible(NULL))
+# The part of .CacheCheck() for st$augLL, which is NULL between path moves
+.CheckAugmented <- function(st, model) {
   if (is.null(st[["augLL"]])) return(invisible(NULL))
   freshAug <- .LogAugmented(st[["tree"]], st[["set"]], st[["paths"]], st[["bin"]])
   if (!isTRUE(all.equal(freshAug, st[["augLL"]], tolerance = 1e-12))) {
@@ -146,10 +144,18 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
       ))
     }
   }
+}
+
+# `heat`: the power on the character likelihood of the level that `st` is
+# at (MC3 heat times `charPower`); st$charLL holds the powered value
+.CacheCheck <- function(st, model, characters, nState, gammaRates, heat = 1) {
+  if (!.CacheCheckOn()) return(invisible(NULL))
+  .CheckAugmented(st, model)
   if (!is.null(characters)) {
     lengths <- .CharacterLengths(st[["tree"]], st[["set"]][["grid"]][["x"]],
                                  st[["paths"]], st[["par"]][["rate"]],
                                  model[["gamma"]])
+    .gammaRates[["last"]] <- NULL
     freshChar <- if (gammaRates) {
       MkLikelihood(st[["tree"]], characters, lengths, alpha = st[["par"]][["alpha"]])
     } else {
@@ -718,10 +724,9 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
            startLL, "): check `start$rate` (and `start$alpha`); a very low ",
            "rate can underflow a character's likelihood in the C++ engine")
     }
-    # Cached log augmented density of the current state (Round-1 perf #???):
-    # kept consistent with (tree, set, paths, bin); each move updates it on
-    # acceptance.  Readers in this file use `st[["augLL"]]` in place of a fresh
-    # `.LogAugmented()` call.
+    # Cached log augmented density of the current state: kept consistent with
+    # (tree, set, paths, bin).  Each move updates it on acceptance, except that
+    # path moves, which do not read it, leave it to the end of their run.
     st[["augLL"]] <- .LogAugmented(tree, set, st[["paths"]], st[["bin"]])
     # CharLL depends on paths through sum(exp(gamma * x[k]) * (hi - lo)) in
     # .CharacterLengths(); at gamma = 0 (or no characters) that sum collapses
@@ -859,6 +864,10 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
         st <- res[["state"]]
         moveTry[[move]] <- moveTry[[move]] + 1
         moveAcc[[move]] <- moveAcc[[move]] + res[["accepted"]]
+      }
+      if (is.null(st[["augLL"]])) {
+        st[["augLL"]] <- .LogAugmented(st[["tree"]], st[["set"]], st[["paths"]],
+                                       st[["bin"]])
       }
     }
     if (updateParameters && length(priors)) {
@@ -1602,8 +1611,8 @@ TempoMoves <- function(tree, characters = NULL, model = NULL, local = 0.25) {
     st[["paths"]] <- newPaths
     st[["bin"]] <- newBin
     st[["charLL"]] <- newChar
-    # paths/bin changed; tree and set are unchanged by a path move
-    st[["augLL"]] <- .LogAugmented(tree, set, newPaths, newBin)
+    # No path move reads it: TempoMCMC() computes it after the last repeat
+    st["augLL"] <- list(NULL)
     return(list(state = st, accepted = TRUE))
   }
   list(state = st, accepted = FALSE)

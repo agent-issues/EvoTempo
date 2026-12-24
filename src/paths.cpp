@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <vector>
 
@@ -94,7 +95,27 @@ IntegerVector BinsFromR(SEXP x) {
   return out;
 }
 
+// Element `name` of a list, as Rcpp's l[name], without its temporaries
+SEXP Element(SEXP l, const char* name) {
+  const SEXP names = Rf_getAttrib(l, R_NamesSymbol);
+  for (R_xlen_t i = 0; i < Rf_xlength(names); ++i) {
+    if (std::strcmp(CHAR(STRING_ELT(names, i)), name) == 0) return VECTOR_ELT(l, i);
+  }
+  return R_NilValue;
+}
+
+// Read for every branch in every evaluation, so the usual types are not copied
+// through Rcpp vectors
 Path PathFromR(SEXP x) {
+  if (TYPEOF(x) == VECSXP) {
+    const SEXP t = Element(x, "t"), k = Element(x, "k");
+    if (TYPEOF(t) == REALSXP && TYPEOF(k) == INTSXP) {
+      Path p;
+      p.t.assign(REAL(t), REAL(t) + XLENGTH(t));
+      p.k.assign(INTEGER(k), INTEGER(k) + XLENGTH(k));
+      return p;
+    }
+  }
   List l(x);
   const NumericVector t = l["t"];
   const IntegerVector k = BinsFromR(l["k"]);
@@ -869,7 +890,8 @@ NumericVector CharacterLengthsCpp(List tree, NumericVector x, List paths,
                                   double rate, double gamma) {
   const TreeView tr(tree);
   NumericVector out(tr.nAll);
-  std::vector<double> terms;
+  std::vector<double> terms, speed(x.size());
+  for (R_xlen_t k = 0; k < x.size(); ++k) speed[k] = std::exp(gamma * x[k]);
   for (int v : tr.PathNodes()) {
     const Path p = PathFromR(paths[v], x.size());
     const int n = p.k.size();
@@ -877,7 +899,7 @@ NumericVector CharacterLengthsCpp(List tree, NumericVector x, List paths,
     for (int i = 0; i < n; ++i) {
       const double hi = i == 0 ? tr.TopAge(v) : p.t[i - 1];
       const double lo = i == n - 1 ? tr.age[v] : p.t[i];
-      terms[i] = std::exp(gamma * x[p.k[i] - 1]) * (hi - lo);
+      terms[i] = speed[p.k[i] - 1] * (hi - lo);
     }
     out[v] = rate * LongSum(terms);
   }

@@ -4,6 +4,7 @@
 // Zero-based view of a TempoTree (see TempoTree() in R/TreeLikelihood.R)
 
 #include <Rcpp.h>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -50,8 +51,9 @@ struct TreeView {
     const Rcpp::CharacterVector tt = tree["tipType"];
     tipType.resize(nTip);
     for (int i = 0; i < nTip; ++i) {
-      const std::string s = Rcpp::as<std::string>(tt[i]);
-      tipType[i] = s == "extant" ? kExtant : s == "fossil" ? kFossil : kAncestor;
+      const char* s = CHAR(STRING_ELT(tt, i));
+      tipType[i] = !std::strcmp(s, "extant") ? kExtant :
+        !std::strcmp(s, "fossil") ? kFossil : kAncestor;
     }
     const Rcpp::LogicalVector sa = tree["sampled"];
     sampled.assign(sa.begin(), sa.end());

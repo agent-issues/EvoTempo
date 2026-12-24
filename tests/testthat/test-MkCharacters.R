@@ -35,6 +35,15 @@ MatExp <- function(A) {
   out
 }
 
+test_that(".LastGammaRates() follows its arguments", {
+  for (args in list(c(0.5, 4), c(0.5, 4), c(0.7, 4), c(0.7, 6), c(0.5, 4))) {
+    expect_identical(.LastGammaRates(args[[1]], args[[2]]),
+                     GammaRates(args[[1]], args[[2]]))
+  }
+  expect_error(.LastGammaRates(0, 4), "positive")
+  expect_identical(.LastGammaRates(0.5, 4), GammaRates(0.5, 4))
+})
+
 test_that("GammaRates() matches fnDiscretizeGamma", {
   # Yang (1994), Table 1: alpha = 0.5, four categories
   expect_equal(GammaRates(0.5), c(0.0334, 0.2519, 0.8203, 2.8944), tolerance = 2e-3)

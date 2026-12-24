@@ -1,5 +1,6 @@
 # EvoTempo 0.0.0.9000
 
+- `TempoMCMC()` takes 14-18% less time per iteration on the penguin and Hymenoptera data.  Seeded chains are unchanged ([#26](https://github.com/agent-issues/EvoTempo/issues/26)).
 - `TempoMCMC()` returns a `checkpoint`, from which `TempoMCMC(resume = , nIter = )` continues the chain draw for draw as if it had not stopped, also in another session.  The other elements of the result are unchanged ([#48](https://github.com/agent-issues/EvoTempo/issues/48)).
 - `TempoMCMC(record = )` calls a function on the state at each sample and returns its values in `records`, so that sampled trees and tempo paths can be kept or written to a file.  `TempoPhylo()` converts a sampled tree to class `phylo`.  Seeded chains are unchanged ([#48](https://github.com/agent-issues/EvoTempo/issues/48)).
 - `TempoMCMC(charPower = )` raises the character likelihood to a power, for stepping-stone sampling; `charLL` in `samples` stays the log-likelihood itself.  Seeded chains are unchanged at the default, 1 ([#48](https://github.com/agent-issues/EvoTempo/issues/48)).

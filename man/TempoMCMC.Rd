@@ -51,7 +51,7 @@ step sizes adapt.}
 
 \item{moves}{Named numeric vector giving the number of each move per
 iteration (see Details); unnamed moves are not used.  Defaults to
-\code{\link[=TempoMoves]{TempoMoves()}} for \code{tree} and \code{characters}.}
+\code{\link[=TempoMoves]{TempoMoves()}} for \code{tree} and, unless \code{charPower} is 0, \code{characters}.}
 
 \item{characters}{Optional matrix of character states, as for
 \code{\link[=MkLikelihood]{MkLikelihood()}}, or characters prepared by \code{\link[=MkCharacters]{MkCharacters()}}.}
@@ -261,9 +261,16 @@ whose step \eqn{\epsilon} adapts during burn-in.
 Matrices of characters (not from \code{\link[=MkCharacters]{MkCharacters()}}) are scored as before,
 with one number of states, \code{nState}.
 
-Independent priors go in \code{priors}; \code{logPrior} gives a joint one, such as a
-prior on net diversification, turnover and sampling proportion, whose
-density must then include the Jacobian of that transformation.
+Independent priors go in \code{priors}; \code{logPrior} gives a joint one, which
+should return \code{-Inf} outside its support.
+It is a density of the parameters themselves: a prior on functions of them
+must be multiplied by the Jacobian of those functions with respect to the
+parameters.
+For net diversification \eqn{d = \lambda - \mu}, turnover
+\eqn{r = \mu / \lambda} and sampling proportion
+\eqn{q = \psi / (\mu + \psi)}, that is
+\eqn{|\partial(d, r, q) / \partial(\lambda, \mu, \psi)| =
+(\lambda - \mu) \mu / (\lambda^2 (\mu + \psi)^2)} (see Examples).
 
 With \code{nChain > 1} the chains are Metropolis-coupled (Geyer 1991).
 Level \eqn{r} of a ladder of \code{nChain} levels raises the character
@@ -293,6 +300,18 @@ run <- TempoMCMC(tree, DCETModel(nBin = 11, zRange = c(-2, 2)),
                  list(lambda = 0.5, mu = 0.2, theta = 0.1, s = 1),
                  TempoPriors()[c("lambda", "theta")], nIter = 5, nSlice = 4)
 run$samples
+
+# Net diversification ~ Exp(1); turnover, sampling proportion ~ U(0, 1)
+LogPrior <- function(par) {
+  with(par, if (lambda <= mu) -Inf else {
+    dexp(lambda - mu, 1, log = TRUE) +
+      log((lambda - mu) * mu / (lambda * (mu + psi))^2)
+  })
+}
+run <- TempoMCMC(tree, DCETModel(nBin = 11, zRange = c(-2, 2)),
+                 list(lambda = 0.5, mu = 0.2, psi = 0.1, theta = 0.1, s = 1),
+                 c("lambda", "mu", "psi"), nIter = 5, nSlice = 4,
+                 logPrior = LogPrior)
 }
 \references{
 Geyer CJ (1991). Markov chain Monte Carlo maximum likelihood. In Keramidas

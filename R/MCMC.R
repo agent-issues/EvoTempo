@@ -367,9 +367,16 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' Matrices of characters (not from [MkCharacters()]) are scored as before,
 #' with one number of states, `nState`.
 #'
-#' Independent priors go in `priors`; `logPrior` gives a joint one, such as a
-#' prior on net diversification, turnover and sampling proportion, whose
-#' density must then include the Jacobian of that transformation.
+#' Independent priors go in `priors`; `logPrior` gives a joint one, which
+#' should return `-Inf` outside its support.
+#' It is a density of the parameters themselves: a prior on functions of them
+#' must be multiplied by the Jacobian of those functions with respect to the
+#' parameters.
+#' For net diversification \eqn{d = \lambda - \mu}, turnover
+#' \eqn{r = \mu / \lambda} and sampling proportion
+#' \eqn{q = \psi / (\mu + \psi)}, that is
+#' \eqn{|\partial(d, r, q) / \partial(\lambda, \mu, \psi)| =
+#' (\lambda - \mu) \mu / (\lambda^2 (\mu + \psi)^2)} (see Examples).
 #'
 #' With `nChain > 1` the chains are Metropolis-coupled (Geyer 1991).
 #' Level \eqn{r} of a ladder of `nChain` levels raises the character
@@ -395,7 +402,7 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' @param nSlice Integer giving the number of time slices of the proposal.
 #' @param moves Named numeric vector giving the number of each move per
 #' iteration (see Details); unnamed moves are not used.  Defaults to
-#' [TempoMoves()] for `tree` and `characters`.
+#' [TempoMoves()] for `tree` and, unless `charPower` is 0, `characters`.
 #' @param characters Optional matrix of character states, as for
 #' [MkLikelihood()], or characters prepared by [MkCharacters()].
 #' @param updateParameters Logical; if `FALSE`, hold parameters fixed (`shift`
@@ -486,6 +493,18 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #'                  list(lambda = 0.5, mu = 0.2, theta = 0.1, s = 1),
 #'                  TempoPriors()[c("lambda", "theta")], nIter = 5, nSlice = 4)
 #' run$samples
+#'
+#' # Net diversification ~ Exp(1); turnover, sampling proportion ~ U(0, 1)
+#' LogPrior <- function(par) {
+#'   with(par, if (lambda <= mu) -Inf else {
+#'     dexp(lambda - mu, 1, log = TRUE) +
+#'       log((lambda - mu) * mu / (lambda * (mu + psi))^2)
+#'   })
+#' }
+#' run <- TempoMCMC(tree, DCETModel(nBin = 11, zRange = c(-2, 2)),
+#'                  list(lambda = 0.5, mu = 0.2, psi = 0.1, theta = 0.1, s = 1),
+#'                  c("lambda", "mu", "psi"), nIter = 5, nSlice = 4,
+#'                  logPrior = LogPrior)
 #' @family dCET inference
 #' @importFrom stats setNames
 #' @export
@@ -519,7 +538,7 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   moveNames <- c("tree", "node", "tip", "branch", "joint", "shift", "nodeAge",
                  "fossilAge", "slide", "fnpr", "saJump", "rootAge", "originAge")
   if (is.null(moves)) {
-    moves <- TempoMoves(tree, characters, model)
+    moves <- TempoMoves(tree, if (charPower > 0) characters, model)
   }
   if (!all(names(moves) %in% moveNames)) {
     stop("Unknown move: ", paste(setdiff(names(moves), moveNames), collapse = ", "))
@@ -603,11 +622,13 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   # tree or the set discards it
   st <- list(tree = tree, par = par, set = set, msg = msg,
              paths = draw[["paths"]], bin = draw[["bin"]])
-  st[["charLL"]] <- CharLL(tree, st[["paths"]], par, set)
+  # Scored even at power 0, so that invalid characters stop the run here
+  startLL <- CharLL(tree, st[["paths"]], par, set, power = 1)
+  st[["charLL"]] <- if (charPower == 0) 0 else charPower * startLL
   # A non-finite start would make every acceptance ratio non-finite (#98, R98-1)
   if (!is.finite(st[["charLL"]])) {
     stop("The character log-likelihood at the start is not finite (",
-         st[["charLL"]], "): check `start$rate` (and `start$alpha`); a very low ",
+         startLL, "): check `start$rate` (and `start$alpha`); a very low ",
          "rate can underflow a character's likelihood in the C++ engine")
   }
   # Cached log augmented density of the current state (Round-1 perf #???):

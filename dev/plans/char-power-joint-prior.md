@@ -15,7 +15,8 @@ The chain samples
 - w multiplies the log-likelihood inside `CharLL()`, so every move, and the
   stored `st$charLL`, use the powered value.
 - At w = 0, `CharLL()` returns 0 without scoring the characters: 0 x -Inf is
-  `NaN`.
+  `NaN`.  They are scored once at the start, so that invalid characters stop
+  the run there, and the default moves are those of a chain without characters.
 - Coupled chains: level r has power w h_r.  A swap uses (h_a - h_b) times the
   difference of w log L, which is the right ratio without further changes.
 - The `charLL` column is log L, not w log L: stepping stones need it, and at
@@ -51,6 +52,6 @@ The chain samples
    samples as with `priors`, with `joint` and `shift` moves and non-zero beta
    and gamma, in both samplers.
 5. A joint prior in which the parameters are dependent, without data that move
-   them (parameters scored on the prior alone): the sampler's moments match
-   those of the prior.
+   them (parameters scored on the prior alone): the moments of the parameter
+   sweep match those of the prior.
 6. The cache self-check passes with a power, coupled and uncoupled.

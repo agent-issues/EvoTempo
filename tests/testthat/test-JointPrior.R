@@ -53,6 +53,34 @@ test_that("Power 0 samples as if there were no characters", {
   )
 })
 
+test_that("Power 0 ignores a likelihood of 0", {
+  withr::local_envvar(EVOTEMPO_CACHE_CHECK = "1")
+  start <- replace(oraclePar, "rate", 1e-300)
+  Run <- function(...) {
+    set.seed(2)
+    TempoMCMC(oracleTree, jpModel, start, jpPriors["lambda"], nIter = 5,
+              nSlice = 4, characters = oracleChars, ...)
+  }
+  expect_error(Run(), "at the start is not finite \\(-Inf\\)")
+  zero <- Run(charPower = 0)
+  expect_identical(zero$samples$charLL, rep(-Inf, 5))
+  expect_true(all(is.finite(zero$samples$logPost)))
+  expect_named(zero$moves, names(TempoMoves(oracleTree)))
+})
+
+test_that("Power 0 checks the characters before it samples", {
+  nCall <- 0
+  Count <- function(par) {
+    nCall <<- nCall + 1
+    0
+  }
+  expect_error(
+    JpRun("lambda", logPrior = Count, characters = oracleChars[1:3, ], charPower = 0),
+    "one row per tip"
+  )
+  expect_identical(nCall, 1)
+})
+
 test_that("A power equals a likelihood that is itself powered", {
   withr::local_envvar(EVOTEMPO_CACHE_CHECK = "1")
   moves <- replace(jpMoves, c("tree", "joint"), 0)
@@ -108,7 +136,7 @@ test_that("A joint prior that is a product equals independent priors", {
   expect_equal(joint, independent)
 })
 
-test_that("Moves sample a prior under which parameters are dependent", {
+test_that("The parameter sweep samples a prior under which parameters are dependent", {
   # log(p) bivariate normal, sd 0.5, correlation 0.8; the likelihood is flat
   rho <- 0.8
   LogPrior <- function(par) {

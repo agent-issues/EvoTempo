@@ -41,3 +41,29 @@ Neither run is lengthened or repeated, whatever the result.
 Both scripts were tried with other seeds and short chains, which changed no design choice but the run lengths.
 - 4a, 3 chains x 2000: largest abs(z) 8.2, with an SE from three chains. 12 chains x 6000: 2.2.
 - 4b, 4 + 4 chains of 1500 and 800: largest abs(z) 5.7, with SEs from four chains; the other 28 of 30 were below 1.8.
+
+## 4a: result (2026-12-24)
+
+**Fail, narrowly:** the largest abs(z) of 131 tests is 4.24, against a limit of 4 (`data-raw/rung4a-branch-bins/result.csv`);
+6 cells exceed the limit. The cells move together: the chains spend slightly too little time in the high bins. Averaged
+over branches, mean log tempo is 0.017 below the reference (SE 0.005, z = -3.4; computed after the result was known).
+
+An older run of the same design (`rung4a-local-rerun.R`, 32 chains x 50 000, at f507e1b) had the opposite sign: +0.007,
+SE 0.005. The path code has changed since. So this is either chance or a small fault that is newer than that run.
+
+## 4a: follow-up, pre-registered
+
+Committed and pushed before its run; the result above stands whatever it shows.
+
+**Script.** `data-raw/rung4a-offset.R [nCore]`: 96 new chains of the same length and moves, seeds 46 001-46 096, against
+the same reference.
+
+**Statistic, one only:** the offset of mean log tempo, averaged over the 16 branches; z from the SD of the 96 chain
+means. If the offset is really -0.017, z should be near -5.8. The SE of the reference (about 0.0006) is small against that
+of the chains (about 0.003).
+
+- **abs(z) < 3:** the offset is not confirmed; the first result is read as chance, and both are reported.
+- **z <= -3:** the offset is real. The next steps are the same chains with the code of f507e1b, then one move at a time.
+- **z >= 3:** neither run can be trusted as it stands; the between-chain SE is suspect.
+
+The offsets of single branches are reported without a test.

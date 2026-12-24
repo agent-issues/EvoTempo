@@ -67,3 +67,19 @@ of the chains (about 0.003).
 - **z >= 3:** neither run can be trusted as it stands; the between-chain SE is suspect.
 
 The offsets of single branches are reported without a test.
+
+## 4b: result (2026-12-24)
+
+**Pass:** the largest abs(z) of the 30 tests is 1.79 (`data-raw/rung4b-all-free/result.csv`).
+
+| Parameter | z at 0.05, 0.25, 0.5, 0.75, 0.95 |
+|---|---|
+| lambda | -1.79, -0.87, 0.56, 0.91, 0.57 |
+| mu | 0.01, -0.46, -0.61, -1.03, -0.56 |
+| psi | -0.40, -0.04, 0.53, 0.31, 0.07 |
+| theta | 0.39, -0.20, -0.29, -0.96, -0.58 |
+| s | -0.24, 1.16, 0.73, 0.23, -0.14 |
+| rate | 0.43, -0.29, -1.05, -0.81, -0.18 |
+
+A shift of 0.003 to 0.010 in the share of samples below a quantile would have reached the limit. This run includes the whole-tree
+and joint moves, which 4a leaves out, so it does not settle the offset seen in 4a.

@@ -92,18 +92,19 @@ MkLikelihood <- function(tree, characters, lengths, nState = 2L,
 # argument) keeps the cache alive when a caller replaces MkLikelihood via
 # assignInNamespace() and then delegates through .mkOriginal().
 .mkCharsCache <- new.env(parent = emptyenv())
+.mkCharsCache[["env"]] <- NULL
 
 # GammaRates(), kept for the next call: few moves of a chain change `alpha`
 .gammaRates <- new.env(parent = emptyenv())
 .LastGammaRates <- function(alpha, nCat) {
-  args <- list(alpha, nCat)
-  if (!identical(args, .gammaRates[["args"]])) {
-    .gammaRates[["rates"]] <- GammaRates(alpha, nCat)
-    .gammaRates[["args"]] <- args
+  key <- list(alpha, nCat)
+  last <- .gammaRates[["last"]]
+  if (!identical(key, last[["key"]])) {
+    last <- list(key = key, rates = GammaRates(alpha, nCat))
+    .gammaRates[["last"]] <- last
   }
-  .gammaRates[["rates"]]
+  last[["rates"]]
 }
-.mkCharsCache[["env"]] <- NULL
 
 #' Characters for the Mk model
 #'

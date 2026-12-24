@@ -299,7 +299,9 @@ state), `.MessagesCpp` 8-27 % (on acceptance), characters ~5 %; R glue
 **Target.** `TempoMCMC()` with the C++ engine on the penguin (1, 1) (55 tips,
 201 characters) and Hymenoptera (1, 0) (113 tips, 343 characters) pipelines'
 data, priors and moves, K = 26, after 300 burn-in iterations.  Windows, one
-core, a loaded machine: read shares, not absolutes.
+core, a loaded machine: read shares, not absolutes.  Driver:
+`drivers/empirical.R`, which keeps the pipelines' hooks; these penguin runs
+restored the package's own `.TreeStats()` and `MkLikelihood()`.
 
 **Where the time went.** R code outside the C++ kernels: 25 % (penguins), 18 %
 (Hymenoptera).  Kernels, penguins: E grid 18 %, characters 18 %,
@@ -314,8 +316,11 @@ core, a loaded machine: read shares, not absolutes.
 - `.CharacterLengthsCpp()` takes exp(gamma x) once per bin, not per interval.
 - `GammaRates()` is kept while `alpha` is unchanged.
 
-Interleaved A/B x3, user seconds per iteration, medians: penguins
-0.159 -> 0.130 (-18 %), Hymenoptera 0.473 -> 0.409 (-14 %).
+Interleaved A/B x6 with the driver, user seconds per iteration, medians:
+penguins 0.138 -> 0.121 (-12 %), Hymenoptera 0.327 -> 0.284 (-13 %); the new
+build was faster in 11 of 12 pairs.  Other sets on the same machine gave -12 to
+-18 % and -4 to -14 %, and four short penguin runs showed no clear gain, so read
+it as about a tenth.
 
 **Not done: the loop in C++ (#26 item 1).** The R share bounds its gain at about
 a quarter of an iteration, plus the cost of rebuilding the frozen model in each
@@ -327,4 +332,4 @@ hooks by which the empirical pipelines record, resume and add moves.
 iteration with the second extinction solve).  Any change to the solver's
 tolerance changes results, so needs its own validation.
 
-last_focus: 1
+last_focus: 6

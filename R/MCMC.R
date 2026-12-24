@@ -155,6 +155,7 @@ TempoPriors <- function(meanlog = c(lambda = log(0.5), mu = log(0.2),
     lengths <- .CharacterLengths(st[["tree"]], st[["set"]][["grid"]][["x"]],
                                  st[["paths"]], st[["par"]][["rate"]],
                                  model[["gamma"]])
+    .gammaRates[["last"]] <- NULL
     freshChar <- if (gammaRates) {
       MkLikelihood(st[["tree"]], characters, lengths, alpha = st[["par"]][["alpha"]])
     } else {

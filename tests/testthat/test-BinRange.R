@@ -90,6 +90,9 @@ test_that("The C++ kernels check the bins of stored paths", {
   ragged <- d$paths[[1]]
   ragged$t <- c(ragged$t, 0.5)
   expect_error(.PathWeightCpp(set, pc, ragged), "one more bin than jump times")
+  expect_error(.PathWeightCpp(set, pc, list(k = 1L)), "'t'")
+  expect_error(.PathWeightCpp(set, pc, list(1L)), "")
+  expect_error(.PathWeightCpp(set, pc, "path"), "")
   expect_error(.BridgeCpp(set, 1L, 0.1, 0L, 1L), "Bin 0 out of range")
   expect_error(.BridgeCpp(set, 1L, 0.1, 1L, 12L), "Bin 12 out of range")
   expect_error(.SampleBranchCpp(set, pc, NULL, 1L, NA_integer_), "K = 11")

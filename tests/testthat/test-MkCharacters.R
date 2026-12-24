@@ -40,7 +40,8 @@ test_that(".LastGammaRates() follows its arguments", {
     expect_identical(.LastGammaRates(args[[1]], args[[2]]),
                      GammaRates(args[[1]], args[[2]]))
   }
-  expect_error(.LastGammaRates(0, 4), "positive")
+  # A failed call leaves nothing behind
+  for (i in 1:2) expect_error(.LastGammaRates(0, 4), "positive")
   expect_identical(.LastGammaRates(0.5, 4), GammaRates(0.5, 4))
 })
 

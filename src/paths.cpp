@@ -95,31 +95,30 @@ IntegerVector BinsFromR(SEXP x) {
   return out;
 }
 
-// Element `name` of a list, as Rcpp's l[name], without its temporaries
+// Element `name` of a list, or NULL, without the temporaries of Rcpp's l[name]
 SEXP Element(SEXP l, const char* name) {
+  SEXP out = R_NilValue;
+  if (TYPEOF(l) != VECSXP) return out;
   const SEXP names = Rf_getAttrib(l, R_NamesSymbol);
-  for (R_xlen_t i = 0; i < Rf_xlength(names); ++i) {
-    if (std::strcmp(CHAR(STRING_ELT(names, i)), name) == 0) return VECTOR_ELT(l, i);
+  for (R_xlen_t i = Rf_xlength(names) - 1; i >= 0; --i) {
+    if (std::strcmp(CHAR(STRING_ELT(names, i)), name) == 0) out = VECTOR_ELT(l, i);
   }
-  return R_NilValue;
+  return out;
 }
 
 // Read for every branch in every evaluation, so the usual types are not copied
 // through Rcpp vectors
 Path PathFromR(SEXP x) {
-  if (TYPEOF(x) == VECSXP) {
-    const SEXP t = Element(x, "t"), k = Element(x, "k");
-    if (TYPEOF(t) == REALSXP && TYPEOF(k) == INTSXP) {
-      Path p;
-      p.t.assign(REAL(t), REAL(t) + XLENGTH(t));
-      p.k.assign(INTEGER(k), INTEGER(k) + XLENGTH(k));
-      return p;
-    }
+  Path p;
+  const SEXP jumps = Element(x, "t"), bins = Element(x, "k");
+  if (TYPEOF(jumps) == REALSXP && TYPEOF(bins) == INTSXP) {
+    p.t.assign(REAL(jumps), REAL(jumps) + XLENGTH(jumps));
+    p.k.assign(INTEGER(bins), INTEGER(bins) + XLENGTH(bins));
+    return p;
   }
   List l(x);
   const NumericVector t = l["t"];
   const IntegerVector k = BinsFromR(l["k"]);
-  Path p;
   p.t.assign(t.begin(), t.end());
   p.k.assign(k.begin(), k.end());
   return p;

@@ -400,12 +400,16 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' `resume` continues a chain from the `checkpoint` that every run returns,
 #' exactly as if it had not stopped, so that a long run can be made, and saved
 #' with [saveRDS()], in parts.
-#' The chain keeps the settings of the first call and its place in the stream of
-#' random numbers, whatever [set.seed()] says; only `nIter`, `thin` and `record`
-#' may be given anew.
+#' The chain keeps the settings of the first call; only `nIter`, `thin` and
+#' `record` may be given.
+#' `thin` stays as it was unless given; `record` must be given again, and the
+#' `i` that it receives counts on from the earlier calls.
 #' Burn-in belongs to the first call, which may have `nIter = 0`.
-#' Priors are saved as functions: any object that they look up outside
-#' themselves must exist in the session that resumes the chain.
+#' The session's random number generator is set to where the chain left it,
+#' whatever [set.seed()] said before.
+#' Priors are saved with the environment in which they were made, so make them
+#' where there are no large objects; but objects in the global environment are
+#' not saved, and must have the same values when the chain is resumed.
 #'
 #' With `nChain > 1` the chains are Metropolis-coupled (Geyer 1991).
 #' Level \eqn{r} of a ladder of `nChain` levels raises the character
@@ -457,8 +461,8 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' @param charPower Numeric specifying the power to which the character
 #' likelihood is raised, as for stepping-stone sampling; 0 ignores the
 #' characters.
-#' @param record Optional function called as `record(state, i)` at sample `i`,
-#' whose values are returned in `records` (see Details).
+#' @param record Optional function called as `record(state, i)` at sample `i`
+#' after burn-in, whose values are returned in `records` (see Details).
 #' @param resume Optional `checkpoint` of an earlier run to continue for `nIter`
 #' iterations (see Details).
 #' @returns `TempoMCMC()` returns a list with elements
@@ -578,8 +582,13 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       stop("A resumed chain keeps its settings: remove ",
            paste0("`", extra, "`", collapse = ", "))
     }
+    if (!identical(resume[["version"]], getNamespaceVersion("EvoTempo"))) {
+      warning("`resume` was made by another version of EvoTempo, so the chain ",
+              "may not continue exactly", call. = FALSE)
+    }
     args <- resume[["args"]]
     list2env(args, environment())
+    if (missing(thin)) thin <- resume[["thin"]]
   }
   old <- options(EvoTempo.engine = TempoEngine(engine))
   on.exit(options(old))
@@ -592,8 +601,11 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   Count <- function(n) {
     is.numeric(n) && length(n) == 1L && isTRUE(is.finite(n) & n >= 1 & n == floor(n))
   }
-  if (!Count(nChain) || !Count(swapInterval)) {
-    stop("`nChain` and `swapInterval` must be positive whole numbers")
+  if (!Count(nChain) || !Count(swapInterval) || !Count(thin)) {
+    stop("`nChain`, `swapInterval` and `thin` must be positive whole numbers")
+  }
+  if (!Count(nIter + 1) || !Count(burnin + 1)) {
+    stop("`nIter` and `burnin` must be non-negative whole numbers")
   }
   if (nChain > 1 && (is.null(characters) || .NCharacters(characters) == 0)) {
     stop("`nChain > 1` needs `characters`: heat applies to their likelihood")
@@ -938,7 +950,7 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       }
       if (!is.null(record)) {
         # list() keeps a NULL in its place
-        records[row] <- list(.Record(record, st, row))
+        records[row] <- list(.Record(record, st, j / thin))
       }
     }
   }
@@ -950,14 +962,14 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
     ),
     if (nChain > 1) list(heats = mc3[["heats"]], swaps = .SwapTable(mc3)),
     if (!is.null(record)) list(records = records),
-    list(checkpoint = .Checkpoint(args, st, mget(tuneNames), mc3, done + nTurn))
+    list(checkpoint = .Checkpoint(args, thin, st, mget(tuneNames), mc3, done + nTurn))
   )
 }
 
 # What TempoMCMC(resume = ) needs to go on as if it had not stopped: `st` and
 # `mc3` as they are (after a tree move st$set is not that of st$tree; see
 # .TreeMove()), with the counts that are reported per call set to zero
-.Checkpoint <- function(args, st, tune, mc3, done) {
+.Checkpoint <- function(args, thin, st, tune, mc3, done) {
   Restart <- function(tune) {
     tune[["moveTry"]][] <- tune[["moveAcc"]][] <- 0
     tune["burninAcceptance"] <- list(NULL)
@@ -968,8 +980,9 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
     mc3[["swapTry"]][] <- mc3[["swapAcc"]][] <- 0
   }
   structure(
-    list(args = args, st = st, tune = Restart(tune), mc3 = mc3, done = done,
-         seed = get(".Random.seed", envir = globalenv())),
+    list(args = args, thin = thin, st = st, tune = Restart(tune), mc3 = mc3,
+         done = done, seed = get(".Random.seed", envir = globalenv()),
+         version = getNamespaceVersion("EvoTempo")),
     class = "TempoCheckpoint"
   )
 }

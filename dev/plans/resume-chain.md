@@ -12,6 +12,12 @@ segments, each saved when it ends, must equal the unbroken run draw for draw.
 - The checkpoint has the arguments of the first call.  A resumed call accepts
   only `nIter`, `thin` and `record` beside `resume`; any other argument is an
   error, so that a chain cannot silently change its model, data or priors.
+  `thin` persists unless given; `record` does not, as it may hold a connection.
+- The `i` given to `record` counts on, so that files named by it are not
+  overwritten.
+- `nIter` must be a whole number: a fraction would put all later iterations off
+  the thinning interval.
+- The package version is stored; another version gives a warning.
 - It also has the internal state `st`, the tuning (`tuneNames`), the coupled
   chains (`mc3`), the number of iterations done, and `.Random.seed`, which is
   restored, so that `set.seed()` before a resumed call has no effect.

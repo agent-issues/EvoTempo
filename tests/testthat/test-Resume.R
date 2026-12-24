@@ -11,7 +11,7 @@ resMoves <- c(tree = 1, node = 1.5, tip = 1, branch = 1, joint = 1, shift = 1,
 # Runs a chain of `sum(parts)` iterations in one call and in parts, with
 # unrelated random numbers and a file between the parts, and compares them
 ExpectSameChain <- function(parts, thin = 1, ...) {
-  Keep <- function(state, i) state$tree$parent
+  Keep <- function(state, i) list(i, state$tree$parent)
   Call <- function(nIter) {
     set.seed(21)
     suppressWarnings(TempoMCMC(..., nIter = nIter, thin = thin, nSlice = 4,
@@ -25,7 +25,7 @@ ExpectSameChain <- function(parts, thin = 1, ...) {
     saveRDS(runs[[length(runs)]]$checkpoint, file)
     set.seed(99)
     runs <- c(runs, list(
-      TempoMCMC(resume = readRDS(file), nIter = n, thin = thin, record = Keep)
+      TempoMCMC(resume = readRDS(file), nIter = n, record = Keep)
     ))
   }
   expect_identical(stats::runif(2), after)
@@ -38,9 +38,13 @@ ExpectSameChain <- function(parts, thin = 1, ...) {
   expect_identical(last$state, whole$state)
   expect_identical(last$moves, whole$moves)
   expect_null(last$burninAcceptance)
-  # Rates are per call: weighted by iterations they give those of the whole
+  inner <- c("st", "tune", "mc3", "done", "seed")
+  expect_identical(last$checkpoint[inner], whole$checkpoint[inner])
+  # Rates are per call: weighted by iterations they give those of the whole,
+  # for moves tried equally often in each iteration
   rates <- vapply(runs, `[[`, whole$acceptance, "acceptance")
-  expect_true(all(rates >= 0 & rates <= 1))
+  fixed <- names(whole$acceptance) != "node"
+  expect_equal((rates %*% parts / sum(parts))[fixed, 1], whole$acceptance[fixed])
   if (!is.null(whole$swaps)) {
     swaps <- lapply(runs, function(run) run$swaps[c("tries", "accepted")])
     expect_identical(Reduce(`+`, swaps), whole$swaps[c("tries", "accepted")])
@@ -79,8 +83,19 @@ test_that("Chains with characters continue exactly", {
     )
     # A move was dropped at burn-in, and tree moves changed the tree
     expect_false("tree" %in% names(run$moves))
-    expect_gt(length(unique(run$records)), 1)
+    expect_gt(length(unique(lapply(run$records, `[[`, 2))), 1)
   }
+})
+
+test_that("A chain continues on the frozen model it stopped with", {
+  # After a tree move the model is that of the old ages, and with parameters
+  # fixed nothing rebuilds it
+  ExpectSameChain(
+    c(20, 20), thin = 1, burnin = 0, resTree,
+    DCETModel(nBin = 11, zRange = c(-2, 2), start = "origin"), oraclePar,
+    TempoPriors()["lambda"], updateParameters = FALSE,
+    moves = c(node = 2, tip = 2, branch = 2, nodeAge = 3, slide = 2)
+  )
 })
 
 test_that("A run may stop at the end of its burn-in", {
@@ -99,5 +114,25 @@ test_that("A resumed chain keeps its settings", {
   expect_error(
     TempoMCMC(oracleTree, resume = run$checkpoint, nIter = 1, burnin = 5),
     "remove `tree`, `burnin`"
+  )
+  other <- run$checkpoint
+  other$version <- "0.0.0.1"
+  expect_warning(TempoMCMC(resume = other, nIter = 1), "another version")
+})
+
+test_that("Iterations are whole numbers", {
+  Run <- function(nIter = 4, burnin = 0, thin = 1) {
+    set.seed(1)
+    TempoMCMC(oracleTree, DCETModel(nBin = 11, zRange = c(-2, 2)), oraclePar,
+              TempoPriors()["lambda"], nIter, burnin, thin, nSlice = 4)
+  }
+  expect_error(Run(nIter = 10 / 3), "non-negative whole")
+  expect_error(Run(burnin = -1), "non-negative whole")
+  expect_error(Run(thin = 0.5), "positive whole")
+  # `thin` persists unless given
+  run <- Run(thin = 2)
+  expect_identical(nrow(TempoMCMC(resume = run$checkpoint, nIter = 4)$samples), 2L)
+  expect_identical(
+    nrow(TempoMCMC(resume = run$checkpoint, nIter = 4, thin = 1)$samples), 4L
   )
 })

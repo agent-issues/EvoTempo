@@ -102,8 +102,8 @@ characters.}
 free parameters, on their natural scale, from a named list of all
 parameters (without the Gamma shape \code{alpha}).}
 
-\item{record}{Optional function called as \code{record(state, i)} at sample \code{i},
-whose values are returned in \code{records} (see Details).}
+\item{record}{Optional function called as \code{record(state, i)} at sample \code{i}
+after burn-in, whose values are returned in \code{records} (see Details).}
 
 \item{resume}{Optional \code{checkpoint} of an earlier run to continue for \code{nIter}
 iterations (see Details).}
@@ -307,12 +307,16 @@ of a long run to a file.
 \code{resume} continues a chain from the \code{checkpoint} that every run returns,
 exactly as if it had not stopped, so that a long run can be made, and saved
 with \code{\link[=saveRDS]{saveRDS()}}, in parts.
-The chain keeps the settings of the first call and its place in the stream of
-random numbers, whatever \code{\link[=set.seed]{set.seed()}} says; only \code{nIter}, \code{thin} and \code{record}
-may be given anew.
+The chain keeps the settings of the first call; only \code{nIter}, \code{thin} and
+\code{record} may be given.
+\code{thin} stays as it was unless given; \code{record} must be given again, and the
+\code{i} that it receives counts on from the earlier calls.
 Burn-in belongs to the first call, which may have \code{nIter = 0}.
-Priors are saved as functions: any object that they look up outside
-themselves must exist in the session that resumes the chain.
+The session's random number generator is set to where the chain left it,
+whatever \code{\link[=set.seed]{set.seed()}} said before.
+Priors are saved with the environment in which they were made, so make them
+where there are no large objects; but objects in the global environment are
+not saved, and must have the same values when the chain is resumed.
 
 With \code{nChain > 1} the chains are Metropolis-coupled (Geyer 1991).
 Level \eqn{r} of a ladder of \code{nChain} levels raises the character

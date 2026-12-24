@@ -5,7 +5,9 @@
 #   Rscript data-raw/issue90-chain-identity.R <library of main> main.rds
 #   Rscript data-raw/issue90-chain-identity.R <library of branch> branch.rds
 #   Rscript -e "a <- readRDS('main.rds'); b <- readRDS('branch.rds');
-#               sapply(names(a), function(n) identical(a[[n]], b[[n]]))"
+#               sapply(names(a), function(n) {
+#                 use <- setdiff(names(a[[n]]), 'checkpoint') # holds closures
+#                 identical(a[[n]][use], b[[n]][use]) })"
 setTimeLimit(elapsed = 580, transient = FALSE)
 args <- commandArgs(TRUE)
 lib <- args[[1]]

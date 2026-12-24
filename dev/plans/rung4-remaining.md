@@ -46,7 +46,7 @@ Both scripts were tried with other seeds and short chains, which changed no desi
 
 **Fail, narrowly:** the largest abs(z) of 131 tests is 4.24, against a limit of 4 (`data-raw/rung4a-branch-bins/result.csv`);
 6 cells exceed the limit. The cells move together: the chains spend slightly too little time in the high bins. Averaged
-over branches, mean log tempo is 0.017 below the reference (SE 0.005, z = -3.4; computed after the result was known).
+over branches, mean log tempo is 0.017 below the reference (SE 0.005, z = -3.4; computed after the result was known). By single branch, z reaches -4.4.
 
 An older run of the same design (`rung4a-local-rerun.R`, 32 chains x 50 000, at f507e1b) had the opposite sign: +0.007,
 SE 0.005. The path code has changed since. So this is either chance or a small fault that is newer than that run.
@@ -95,3 +95,8 @@ Computed afterwards, with no rule set in advance:
 - Over all 128 chains the offset is -0.004 (SE 0.003, z = -1.5), so a bias of more than about 0.01 in mean log tempo is
   unlikely.
 - The two sets of chains differ more than expected (p = 0.006), although they share code, tree and settings.
+
+**Limits.** The chains and the weighted maps share the rates, the slices and the path weights, so 4a tests the local moves
+and not an error common to both. The reviewer of this record computed the exact shares by a separate inside-outside pass
+in base R, which shares only the rates: the weighted maps agree with it (largest abs(z) 2.24 over the 131 cells), and so do
+the 96 new chains (2.06). That script is not committed. Nor are the stored chains, which `rung4a-offset-cells.R` reads.

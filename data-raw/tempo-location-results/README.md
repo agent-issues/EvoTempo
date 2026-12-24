@@ -117,8 +117,9 @@ the error budget as follows:
   psi's median came out high three times (5.7, 2.73, 1.46), so psi was tested again with a rule fixed in advance
   (`dev/plans/rung4b-psi-oracle.md`). It passes, and shows no excess when psi alone is free: the median is 0.18% low (95% interval
   0.39% low to 0.03% high) with the character, and 0.25% low (0.48% to 0.02%) without it. The z = 5.7 came
-  from a run with all parameters free and no characters, which has not been repeated; with one character and all parameters
-  free, psi passes (max abs(z) 0.53).
+  from a run with all parameters free and no characters. It was lengthened after the failure and then passed (psi z = 1.61
+  at the median), but was not repeated with a rule fixed in advance. With one character and all parameters free, psi passes
+  such a rule (max abs(z) 0.53).
 - **4a(ii).**
   - **What #123 reported.** It first replaced the full 16 x 20 000 table with its second half and called the excess a
     start-up transient. That was wrong: `TempoMCMC()` starts from a frozen-FFBS draw, close to an exact target draw,

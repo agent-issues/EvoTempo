@@ -378,6 +378,15 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' \eqn{|\partial(d, r, q) / \partial(\lambda, \mu, \psi)| =
 #' (\lambda - \mu) \mu / (\lambda^2 (\mu + \psi)^2)} (see Examples).
 #'
+#' `record` keeps what `samples` does not, such as the sampled trees, or writes
+#' it to a file as the chain runs.
+#' Its argument `state` is a list with elements `tree`, a
+#' [`TempoTree`][TempoTree()] (see [TempoPhylo()]); `par`, the parameters;
+#' `bin`, the tempo bin of each node; and `paths`, the tempo path on the branch
+#' above each node, with its bins `k` from top to bottom and the ages `t` of
+#' the jumps between them.
+#' It cannot alter the chain, whose random numbers it leaves as they were.
+#'
 #' With `nChain > 1` the chains are Metropolis-coupled (Geyer 1991).
 #' Level \eqn{r} of a ladder of `nChain` levels raises the character
 #' likelihood (after `charPower`) to the heat
@@ -428,6 +437,8 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' @param charPower Numeric specifying the power to which the character
 #' likelihood is raised, as for stepping-stone sampling; 0 ignores the
 #' characters.
+#' @param record Optional function called as `record(state, i)` at sample `i`,
+#' whose values are returned in `records` (see Details).
 #' @returns `TempoMCMC()` returns a list with elements
 #' - `samples`: data frame with one column per free parameter, then, with
 #'   Gamma rates among characters, `alpha` (so the later columns move by
@@ -462,7 +473,8 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' - with `nChain > 1`, `heats`, the heat of each level, and `swaps`, a data
 #'   frame with one row per pair of adjacent levels giving their heats
 #'   (`hotter`, `colder`) and the swaps attempted (`tries`) and `accepted`
-#'   after burn-in, with their `rate`.
+#'   after burn-in, with their `rate`;
+#' - with `record`, `records`, a list of its value at each sample.
 #'
 #' Acceptance rates, move counts and the state are those of the cold level.
 #'
@@ -505,6 +517,14 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #'                  list(lambda = 0.5, mu = 0.2, psi = 0.1, theta = 0.1, s = 1),
 #'                  c("lambda", "mu", "psi"), nIter = 5, nSlice = 4,
 #'                  logPrior = LogPrior)
+#'
+#' # Record the sampled trees
+#' run <- TempoMCMC(tree, DCETModel(nBin = 11, zRange = c(-2, 2)),
+#'                  list(lambda = 0.5, mu = 0.2, theta = 0.1, s = 1),
+#'                  TempoPriors()["lambda"], nIter = 5, nSlice = 4,
+#'                  moves = c(TempoMoves(tree), nodeAge = 2, slide = 2),
+#'                  record = function(state, i) TempoPhylo(state$tree))
+#' run$records[[5]]$edge.length
 #' @family dCET inference
 #' @importFrom stats setNames
 #' @export
@@ -514,12 +534,15 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
                       agePriors = list(), charPriors = list(), nChain = 1L,
                       deltaHeat = 0.1, swapInterval = 1L,
                       engine = getOption("EvoTempo.engine", "cpp"),
-                      charPower = 1, logPrior = NULL) {
+                      charPower = 1, logPrior = NULL, record = NULL) {
   old <- options(EvoTempo.engine = TempoEngine(engine))
   on.exit(options(old))
   priors <- .JointPriors(priors, logPrior, start)
   if (!is.numeric(charPower) || !isTRUE(is.finite(charPower) & charPower >= 0)) {
     stop("`charPower` must be a single non-negative number")
+  }
+  if (!is.null(record) && !is.function(record)) {
+    stop("`record` must be a function of the state and the sample's number")
   }
   tree <- .NoRootAncestor(.ForModel(TempoTree(tree), model))
   Count <- function(n) {
@@ -698,6 +721,7 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
                     dimnames = list(NULL, sampleNames))
   occupancy <- matrix(NA_real_, nKeep, model[["nBin"]])
   branchX <- matrix(NA_real_, nKeep, length(pathNodes))
+  records <- vector("list", nKeep)
   treeMoves <- c("nodeAge", "fossilAge", "slide", "fnpr", "saJump")
   # Character lengths below the root, for the clock statistics
   Below <- function(tr, gamma) {
@@ -850,6 +874,10 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       if (length(summ[["branchX"]]) == ncol(branchX)) {
         branchX[j / thin, ] <- summ[["branchX"]]
       }
+      if (!is.null(record)) {
+        # list() keeps a NULL in its place
+        records[j / thin] <- list(.Record(record, st, j / thin))
+      }
     }
   }
   c(
@@ -858,8 +886,17 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       acceptance = moveAcc / pmax(moveTry, 1),
       burninAcceptance = burninAcceptance, moves = moves[moves > 0], state = st
     ),
-    if (nChain > 1) list(heats = mc3[["heats"]], swaps = .SwapTable(mc3))
+    if (nChain > 1) list(heats = mc3[["heats"]], swaps = .SwapTable(mc3)),
+    if (!is.null(record)) list(records = records)
   )
+}
+
+# Calls `record` on the parts of the state that do not depend on how the
+# sampler works, leaving the chain's random numbers as they were
+.Record <- function(record, st, i) {
+  seed <- get(".Random.seed", envir = globalenv())
+  on.exit(assign(".Random.seed", seed, envir = globalenv()))
+  record(st[c("tree", "par", "paths", "bin")], i)
 }
 
 # Checks the Gamma shape of the character model (#97): its start value, and

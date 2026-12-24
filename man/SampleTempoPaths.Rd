@@ -63,6 +63,7 @@ Other dCET inference:
 \code{\link[=TempoEngine]{TempoEngine()}},
 \code{\link[=TempoMCMC]{TempoMCMC()}},
 \code{\link[=TempoMoves]{TempoMoves()}},
+\code{\link[=TempoPhylo]{TempoPhylo()}},
 \code{\link[=TempoPriors]{TempoPriors()}},
 \code{\link[=TempoTree]{TempoTree()}},
 \code{\link[=TreeLikelihood]{TreeLikelihood()}}

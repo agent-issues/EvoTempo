@@ -26,7 +26,9 @@ test_that("One chain draws the numbers of an uncoupled chain", {
   one <- Mc3Run(nIter = 6, burnin = 20, nChain = 1, deltaHeat = 3, swapInterval = 2)
   after <- stats::runif(1)
   ref <- Mc3Run(nIter = 6, burnin = 20)
-  expect_identical(one, ref)
+  # The checkpoint also holds the arguments, which differ
+  shared <- setdiff(names(ref), "checkpoint")
+  expect_identical(one[shared], ref[shared])
   expect_identical(after, stats::runif(1))
   expect_false(any(c("heats", "swaps") %in% names(one)))
 })

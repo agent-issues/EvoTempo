@@ -26,7 +26,8 @@ TempoMCMC(
   engine = getOption("EvoTempo.engine", "cpp"),
   charPower = 1,
   logPrior = NULL,
-  record = NULL
+  record = NULL,
+  resume = NULL
 )
 }
 \arguments{
@@ -103,6 +104,9 @@ parameters (without the Gamma shape \code{alpha}).}
 
 \item{record}{Optional function called as \code{record(state, i)} at sample \code{i},
 whose values are returned in \code{records} (see Details).}
+
+\item{resume}{Optional \code{checkpoint} of an earlier run to continue for \code{nIter}
+iterations (see Details).}
 }
 \value{
 \code{TempoMCMC()} returns a list with elements
@@ -141,8 +145,12 @@ moves not run), including the \code{alpha} move when \code{alpha} is free;
 frame with one row per pair of adjacent levels giving their heats
 (\code{hotter}, \code{colder}) and the swaps attempted (\code{tries}) and \code{accepted}
 after burn-in, with their \code{rate};
-\item with \code{record}, \code{records}, a list of its value at each sample.
+\item with \code{record}, \code{records}, a list of its value at each sample;
+\item \code{checkpoint}: what \code{resume} needs to continue the chain.
 }
+
+Samples, acceptance rates and swaps are those of one call, not of the calls
+that it resumes.
 
 Acceptance rates, move counts and the state are those of the cold level.
 
@@ -285,7 +293,8 @@ each node (at a sampled-ancestor tip, that of its parent), then, with
 \code{start = "origin"}, that of the origin; and \code{paths}, the tempo path on the
 branch above each node,
 with its bins \code{k} from top to bottom and the ages \code{t} of the jumps between
-them (\code{NULL} at a sampled-ancestor tip and at a root without a stem).
+them (\code{NULL} at a sampled-ancestor tip and, with
+\code{start = "root"}, at the root).
 Nodes are numbered as in \code{tree}; \code{\link[=TempoPhylo]{TempoPhylo()}} converts it to class \code{phylo},
 renumbering them.
 The log-tempo of bin \code{k} is element \code{k} of
@@ -294,6 +303,16 @@ Drawing random numbers or scoring characters in \code{record} does not affect th
 chain.
 An error in it stops the run, which then returns nothing: write the records
 of a long run to a file.
+
+\code{resume} continues a chain from the \code{checkpoint} that every run returns,
+exactly as if it had not stopped, so that a long run can be made, and saved
+with \code{\link[=saveRDS]{saveRDS()}}, in parts.
+The chain keeps the settings of the first call and its place in the stream of
+random numbers, whatever \code{\link[=set.seed]{set.seed()}} says; only \code{nIter}, \code{thin} and \code{record}
+may be given anew.
+Burn-in belongs to the first call, which may have \code{nIter = 0}.
+Priors are saved as functions: any object that they look up outside
+themselves must exist in the session that resumes the chain.
 
 With \code{nChain > 1} the chains are Metropolis-coupled (Geyer 1991).
 Level \eqn{r} of a ladder of \code{nChain} levels raises the character
@@ -343,6 +362,10 @@ run <- TempoMCMC(tree, DCETModel(nBin = 11, zRange = c(-2, 2)),
                  moves = c(TempoMoves(tree), nodeAge = 2, slide = 2),
                  record = function(state, i) TempoPhylo(state$tree))
 run$records[[5]]$edge.length
+
+# Continue the chain
+more <- TempoMCMC(resume = run$checkpoint, nIter = 5)
+rbind(run$samples, more$samples)
 }
 \references{
 Geyer CJ (1991). Markov chain Monte Carlo maximum likelihood. In Keramidas

@@ -98,6 +98,8 @@ test_that("TempoPhylo() reverses TempoTree()", {
     phylo <- TempoPhylo(tree)
     # The root is the first internal node, and parents precede their children
     expect_identical(phylo$edge[[1]], 6L)
+    expect_type(phylo$Nnode, "integer")
+    expect_identical(attr(phylo, "order"), "cladewise")
     internal <- phylo$edge[phylo$edge[, 2] > 5, , drop = FALSE]
     expect_true(all(internal[, 1] < internal[, 2]))
     # Branch lengths alone give the ages, as d is extant

@@ -83,3 +83,15 @@ The offsets of single branches are reported without a test.
 
 A shift of 0.003 to 0.010 in the share of samples below a quantile would have reached the limit. This run includes the whole-tree
 and joint moves, which 4a leaves out, so it does not settle the offset seen in 4a.
+
+## 4a: follow-up, result (2026-12-24)
+
+**The offset is not confirmed.** Over the 96 new chains it is 0.0001 (SE 0.0031, z = 0.02; `data-raw/rung4a-offset/result.csv`).
+By the rule above, the first result is read as chance. That result, a narrow fail, stands beside it.
+
+Computed afterwards, with no rule set in advance:
+- In the new chains, the 131 cells of the first test have a largest abs(z) of 2.59 (`cells.csv`, written by
+  `data-raw/rung4a-offset-cells.R`).
+- Over all 128 chains the offset is -0.004 (SE 0.003, z = -1.5), so a bias of more than about 0.01 in mean log tempo is
+  unlikely.
+- The two sets of chains differ more than expected (p = 0.006), although they share code, tree and settings.

@@ -89,6 +89,9 @@ the error budget as follows:
 | 4b | One-parameter exact posterior, 8 chains (`log-onepar2.txt`) | lambda q25 z = -2.02; **psi q50 z = 2.73**; others abs(z) < 2 |
 | 4b | One-parameter, s (`log-ones.txt`); psi again at 16 chains x 6000 (`log-onepsi.txt`) | s: abs(z) <= 0.58; psi: abs(z) <= 1.65 (q50 1.46) |
 | 4b | One-parameter, psi, pre-registered: 64 chains x 20 000 with the character, 32 without (`../../rung4b-psi-results/`) | **Pass.** 10 tests, max abs(z) 2.40 (limit 3) |
+| 4b | All parameters free, pre-registered: 32 chains x 20 000 against 32 x 8000 on the exact product-space likelihood, K = 11 (`../../rung4b-all-free/`) | **Pass.** 30 tests, max abs(z) 1.79 (limit 3.5) |
+| 4a | Time in each bin on each branch, pre-registered: 32 chains x 50 000 (`../../rung4a-branch-bins/`) | **Narrow fail.** 131 tests, max abs(z) 4.24 (limit 4) |
+| 4a | Follow-up, pre-registered: offset of mean log tempo in 96 new chains (`../../rung4a-offset/`) | **Not confirmed.** z = 0.02 (limit 3); the fail is read as chance |
 | 4b | One-parameter, `shift` arm on theta, 16 chains (`log-shift.txt`) | max abs(z) 1.985; all five DA z positive (0.44-1.92) |
 | 4b | Theta identity (`rung4b-theta-identity.R`), 5 values of theta | abs(z) <= 0.82 without the character; <= 2.27 with it |
 | 4b | Shift move at fixed parameters (`rung4b-shift-fixed.R`) | Root-bin posterior: shift arm abs(z) <= 1.73, reference arm <= 1.77 |
@@ -114,7 +117,8 @@ the error budget as follows:
   psi's median came out high three times (5.7, 2.73, 1.46), so psi was tested again with a rule fixed in advance
   (`dev/plans/rung4b-psi-oracle.md`). It passes, and shows no excess when psi alone is free: the median is 0.18% low (95% interval
   0.39% low to 0.03% high) with the character, and 0.25% low (0.48% to 0.02%) without it. The z = 5.7 came
-  from a run with all parameters free, which has not been repeated.
+  from a run with all parameters free and no characters, which has not been repeated; with one character and all parameters
+  free, psi passes (max abs(z) 0.53).
 - **4a(ii).**
   - **What #123 reported.** It first replaced the full 16 x 20 000 table with its second half and called the excess a
     start-up transient. That was wrong: `TempoMCMC()` starts from a frozen-FFBS draw, close to an exact target draw,
@@ -158,11 +162,6 @@ the error budget as follows:
   not committed, so the rung tables here cannot be regenerated from the branch alone.
   `validation-report-default-grid/` still describes the `"bm"` results.
 - **Not run:**
-  - rung 4a: time in each bin for each branch separately (`rung4a-local-rerun.R` compares means per branch, and time in
-    each bin over the whole tree);
-  - rung 4b with all parameters free, against the exact product-space posterior: done for the `"bm"` model only. Under
-    `"mean"` there are the fixed-parameter likelihood check and one-parameter runs for lambda, mu, psi, theta and s, not
-    for `rate`. Rung 6 calibrates all of them together;
   - rung 3 castor MuSSE (not installed on Hamilton);
   - rung 3 RevBayes `dnCDBDP` with the new Q;
   - rung 7 (optional, V4);

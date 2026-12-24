@@ -381,11 +381,20 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' `record` keeps what `samples` does not, such as the sampled trees, or writes
 #' it to a file as the chain runs.
 #' Its argument `state` is a list with elements `tree`, a
-#' [`TempoTree`][TempoTree()] (see [TempoPhylo()]); `par`, the parameters;
-#' `bin`, the tempo bin of each node; and `paths`, the tempo path on the branch
-#' above each node, with its bins `k` from top to bottom and the ages `t` of
-#' the jumps between them.
-#' It cannot alter the chain, whose random numbers it leaves as they were.
+#' [`TempoTree`][TempoTree()]; `par`, the parameters; `bin`, the tempo bin of
+#' each node (at a sampled-ancestor tip, that of its parent), then, with
+#' `start = "origin"`, that of the origin; and `paths`, the tempo path on the
+#' branch above each node,
+#' with its bins `k` from top to bottom and the ages `t` of the jumps between
+#' them (`NULL` at a sampled-ancestor tip and at a root without a stem).
+#' Nodes are numbered as in `tree`; [TempoPhylo()] converts it to class `phylo`,
+#' renumbering them.
+#' The log-tempo of bin `k` is element `k` of
+#' `TempoGrid(nBin, zRange, par$s, location)$x`, with the settings of `model`.
+#' Drawing random numbers or scoring characters in `record` does not affect the
+#' chain.
+#' An error in it stops the run, which then returns nothing: write the records
+#' of a long run to a file.
 #'
 #' With `nChain > 1` the chains are Metropolis-coupled (Geyer 1991).
 #' Level \eqn{r} of a ladder of `nChain` levels raises the character
@@ -541,9 +550,7 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   if (!is.numeric(charPower) || !isTRUE(is.finite(charPower) & charPower >= 0)) {
     stop("`charPower` must be a single non-negative number")
   }
-  if (!is.null(record) && !is.function(record)) {
-    stop("`record` must be a function of the state and the sample's number")
-  }
+  .CheckRecord(record)
   tree <- .NoRootAncestor(.ForModel(TempoTree(tree), model))
   Count <- function(n) {
     is.numeric(n) && length(n) == 1L && isTRUE(is.finite(n) & n >= 1 & n == floor(n))
@@ -891,11 +898,29 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   )
 }
 
+.CheckRecord <- function(record) {
+  if (is.null(record)) {
+    return(invisible())
+  }
+  arguments <- if (is.function(record)) names(formals(args(record)))
+  if (length(arguments) < 2L && !"..." %in% arguments) {
+    stop("`record` must be a function of the state and the sample's number")
+  }
+}
+
 # Calls `record` on the parts of the state that do not depend on how the
-# sampler works, leaving the chain's random numbers as they were
+# sampler works.  The chain's random numbers, engine and character handle
+# (which takes any characters scored for its own) are kept from it.
 .Record <- function(record, st, i) {
   seed <- get(".Random.seed", envir = globalenv())
-  on.exit(assign(".Random.seed", seed, envir = globalenv()))
+  engine <- options("EvoTempo.engine", "EvoTempo.mkCharCache")
+  handle <- .mkCharsCache[["env"]]
+  .mkCharsCache[["env"]] <- NULL
+  on.exit({
+    .mkCharsCache[["env"]] <- handle
+    options(engine)
+    assign(".Random.seed", seed, envir = globalenv())
+  })
   record(st[c("tree", "par", "paths", "bin")], i)
 }
 

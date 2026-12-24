@@ -19,13 +19,16 @@ RecRun <- function(...) {
 }
 
 test_that("Recording does not alter the chain", {
-  expect_error(RecRun(record = "tree"), "must be a function")
+  for (bad in list("tree", TempoPhylo, function() 1)) {
+    expect_error(RecRun(record = bad), "must be a function")
+  }
+  expect_length(RecRun(record = list)$records, 20)
   ref <- RecRun()
   after <- stats::runif(1)
   calls <- integer(0)
   run <- RecRun(record = function(state, i) {
     calls <<- c(calls, i)
-    if (i == 2) NULL else stats::runif(3)
+    if (i %in% c(2, 20)) NULL else stats::runif(3)
   })
   expect_identical(stats::runif(1), after)
   expect_identical(run[names(ref)], ref)
@@ -33,7 +36,35 @@ test_that("Recording does not alter the chain", {
   expect_equal(calls, 1:20)
   expect_length(run$records, 20)
   expect_null(run$records[[2]])
-  expect_length(run$records[[20]], 3)
+  expect_null(run$records[[20]])
+  expect_length(run$records[[19]], 3)
+})
+
+test_that("Scoring characters while recording leaves the chain's alone", {
+  withr::local_envvar(EVOTEMPO_CACHE_CHECK = "1")
+  dimnames(oracleChars) <- list(recPhylo$tip.label, NULL)
+  all <- MkCharacters(oracleChars, nState = 2)
+  some <- MkCharacters(oracleChars[, 1:2], nState = 2)
+  Run <- function(...) {
+    set.seed(8)
+    TempoMCMC(recTree, recModel, oraclePar, recPriors, nIter = 7, thin = 2,
+              nSlice = 4, characters = all, ...)
+  }
+  ref <- Run()
+  lengths <- rep(0.3, 9)
+  turned <- recPhylo
+  turned$tip.label <- rev(turned$tip.label)
+  run <- Run(record = function(state, i) {
+    out <- c(MkLikelihood(TempoTree(turned), some, lengths),
+             MkLikelihood(state$tree, some, lengths))
+    options(EvoTempo.engine = "R")
+    out
+  })
+  expect_identical(run[names(ref)], ref)
+  expect_length(run$records, 3)
+  expect_equal(run$records[[3]],
+               c(MkLikelihood(TempoTree(turned), some, lengths, engine = "R"),
+                 MkLikelihood(run$state$tree, some, lengths, engine = "R")))
 })
 
 test_that("Records are the states sampled", {
@@ -69,9 +100,17 @@ test_that("TempoPhylo() reverses TempoTree()", {
     expect_identical(phylo$edge[[1]], 6L)
     internal <- phylo$edge[phylo$edge[, 2] > 5, , drop = FALSE]
     expect_true(all(internal[, 1] < internal[, 2]))
+    # Branch lengths alone give the ages, as d is extant
+    expect_equal(phylo$edge.length,
+                 tree$age[attr(phylo, "node")][phylo$edge[, 1]] -
+                   tree$age[attr(phylo, "node")][phylo$edge[, 2]])
+    bare <- phylo
+    attributes(bare)[c("nodeTime", "tipType", "node")] <- NULL
     back <- TempoTree(phylo, present = 0)
+    expect_equal(TempoTree(bare)$age, back$age)
+    expect_identical(attr(phylo, "tipType"), tree$tipType)
+    expect_identical(back$age, tree$age[attr(phylo, "node")])
     expect_identical(back$age[1:5], tree$age[1:5])
-    expect_identical(sort(back$age), sort(tree$age))
     # Each tip hangs from a node of the same age, and that from another
     Above <- function(tr) {
       up <- tr$parent[1:5]

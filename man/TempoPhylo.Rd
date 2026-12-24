@@ -11,10 +11,8 @@ TempoPhylo(tree)
 }
 \value{
 \code{TempoPhylo()} returns a tree of class \code{phylo} in cladewise order,
-with a \code{root.edge} if \code{tree} has a stem, and attributes \code{tipType} and
-\code{nodeTime} (minus the age of each node), so that
-\code{TempoTree(TempoPhylo(tree), present = 0)} has the ages and tip types of
-\code{tree}, though not its age ranges.
+with a \code{root.edge} if \code{tree} has a stem, and attributes \code{tipType},
+\code{nodeTime} (minus the age of each node) and \code{node}.
 }
 \description{
 Gives the tree of a \code{\link[=TempoMCMC]{TempoMCMC()}} state, or any \code{TempoTree}, as a \code{phylo}
@@ -22,7 +20,15 @@ object, for plotting, summary or writing in Newick format.
 }
 \details{
 Sampled ancestors become tips on zero-length branches.
-Tips keep their numbers; internal nodes are renumbered from the root.
+Tips keep their numbers; internal nodes are renumbered from the root, and
+attribute \code{node} gives the number in \code{tree} of each node.
+
+\code{TempoTree(TempoPhylo(tree), present = 0)} has the ages and tip types of
+\code{tree}, though not its age ranges.
+Without \code{present = 0}, or from a Newick file, ages are taken from branch
+lengths, with the youngest tip at age zero.
+The attributes belong to the tree as returned: convert it back before, not
+after, dropping or reordering its tips.
 }
 \examples{
 tree <- structure(list(edge = rbind(c(4, 5), c(5, 1), c(5, 2), c(4, 3)),

@@ -280,11 +280,20 @@ For net diversification \eqn{d = \lambda - \mu}, turnover
 \code{record} keeps what \code{samples} does not, such as the sampled trees, or writes
 it to a file as the chain runs.
 Its argument \code{state} is a list with elements \code{tree}, a
-\code{\link{TempoTree}} (see \code{\link[=TempoPhylo]{TempoPhylo()}}); \code{par}, the parameters;
-\code{bin}, the tempo bin of each node; and \code{paths}, the tempo path on the branch
-above each node, with its bins \code{k} from top to bottom and the ages \code{t} of
-the jumps between them.
-It cannot alter the chain, whose random numbers it leaves as they were.
+\code{\link{TempoTree}}; \code{par}, the parameters; \code{bin}, the tempo bin of
+each node (at a sampled-ancestor tip, that of its parent), then, with
+\code{start = "origin"}, that of the origin; and \code{paths}, the tempo path on the
+branch above each node,
+with its bins \code{k} from top to bottom and the ages \code{t} of the jumps between
+them (\code{NULL} at a sampled-ancestor tip and at a root without a stem).
+Nodes are numbered as in \code{tree}; \code{\link[=TempoPhylo]{TempoPhylo()}} converts it to class \code{phylo},
+renumbering them.
+The log-tempo of bin \code{k} is element \code{k} of
+\code{TempoGrid(nBin, zRange, par$s, location)$x}, with the settings of \code{model}.
+Drawing random numbers or scoring characters in \code{record} does not affect the
+chain.
+An error in it stops the run, which then returns nothing: write the records
+of a long run to a file.
 
 With \code{nChain > 1} the chains are Metropolis-coupled (Geyer 1991).
 Level \eqn{r} of a ladder of \code{nChain} levels raises the character

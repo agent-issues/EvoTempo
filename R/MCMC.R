@@ -386,7 +386,8 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' `start = "origin"`, that of the origin; and `paths`, the tempo path on the
 #' branch above each node,
 #' with its bins `k` from top to bottom and the ages `t` of the jumps between
-#' them (`NULL` at a sampled-ancestor tip and at a root without a stem).
+#' them (`NULL` at a sampled-ancestor tip and, with
+#' `start = "root"`, at the root).
 #' Nodes are numbered as in `tree`; [TempoPhylo()] converts it to class `phylo`,
 #' renumbering them.
 #' The log-tempo of bin `k` is element `k` of
@@ -395,6 +396,20 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' chain.
 #' An error in it stops the run, which then returns nothing: write the records
 #' of a long run to a file.
+#'
+#' `resume` continues a chain from the `checkpoint` that every run returns,
+#' exactly as if it had not stopped, so that a long run can be made, and saved
+#' with [saveRDS()], in parts.
+#' The chain keeps the settings of the first call; only `nIter`, `thin` and
+#' `record` may be given.
+#' `thin` stays as it was unless given; `record` must be given again, and the
+#' `i` that it receives counts on from the earlier calls.
+#' Burn-in belongs to the first call, which may have `nIter = 0`.
+#' The session's random number generator is set to where the chain left it,
+#' whatever [set.seed()] said before.
+#' Priors are saved with the environment in which they were made, so make them
+#' where there are no large objects; but objects in the global environment are
+#' not saved, and must have the same values when the chain is resumed.
 #'
 #' With `nChain > 1` the chains are Metropolis-coupled (Geyer 1991).
 #' Level \eqn{r} of a ladder of `nChain` levels raises the character
@@ -446,8 +461,10 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #' @param charPower Numeric specifying the power to which the character
 #' likelihood is raised, as for stepping-stone sampling; 0 ignores the
 #' characters.
-#' @param record Optional function called as `record(state, i)` at sample `i`,
-#' whose values are returned in `records` (see Details).
+#' @param record Optional function called as `record(state, i)` at sample `i`
+#' after burn-in, whose values are returned in `records` (see Details).
+#' @param resume Optional `checkpoint` of an earlier run to continue for `nIter`
+#' iterations (see Details).
 #' @returns `TempoMCMC()` returns a list with elements
 #' - `samples`: data frame with one column per free parameter, then, with
 #'   Gamma rates among characters, `alpha` (so the later columns move by
@@ -483,7 +500,11 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #'   frame with one row per pair of adjacent levels giving their heats
 #'   (`hotter`, `colder`) and the swaps attempted (`tries`) and `accepted`
 #'   after burn-in, with their `rate`;
-#' - with `record`, `records`, a list of its value at each sample.
+#' - with `record`, `records`, a list of its value at each sample;
+#' - `checkpoint`: what `resume` needs to continue the chain.
+#'
+#' Samples, acceptance rates and swaps are those of one call, not of the calls
+#' that it resumes.
 #'
 #' Acceptance rates, move counts and the state are those of the cold level.
 #'
@@ -534,6 +555,10 @@ MarginalMCMC <- function(tree, model, start, priors, nIter, burnin = 0,
 #'                  moves = c(TempoMoves(tree), nodeAge = 2, slide = 2),
 #'                  record = function(state, i) TempoPhylo(state$tree))
 #' run$records[[5]]$edge.length
+#'
+#' # Continue the chain
+#' more <- TempoMCMC(resume = run$checkpoint, nIter = 5)
+#' rbind(run$samples, more$samples)
 #' @family dCET inference
 #' @importFrom stats setNames
 #' @export
@@ -543,7 +568,28 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
                       agePriors = list(), charPriors = list(), nChain = 1L,
                       deltaHeat = 0.1, swapInterval = 1L,
                       engine = getOption("EvoTempo.engine", "cpp"),
-                      charPower = 1, logPrior = NULL, record = NULL) {
+                      charPower = 1, logPrior = NULL, record = NULL,
+                      resume = NULL) {
+  perCall <- c("nIter", "thin", "record", "resume")
+  if (is.null(resume)) {
+    args <- mget(setdiff(names(formals()), perCall))
+  } else {
+    if (!inherits(resume, "TempoCheckpoint")) {
+      stop("`resume` must be the `checkpoint` of an earlier run")
+    }
+    extra <- setdiff(names(match.call())[-1], perCall)
+    if (length(extra)) {
+      stop("A resumed chain keeps its settings: remove ",
+           paste0("`", extra, "`", collapse = ", "))
+    }
+    if (!identical(resume[["version"]], getNamespaceVersion("EvoTempo"))) {
+      warning("`resume` was made by another version of EvoTempo, so the chain ",
+              "may not continue exactly", call. = FALSE)
+    }
+    args <- resume[["args"]]
+    list2env(args, environment())
+    if (missing(thin)) thin <- resume[["thin"]]
+  }
   old <- options(EvoTempo.engine = TempoEngine(engine))
   on.exit(options(old))
   priors <- .JointPriors(priors, logPrior, start)
@@ -555,8 +601,18 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   Count <- function(n) {
     is.numeric(n) && length(n) == 1L && isTRUE(is.finite(n) & n >= 1 & n == floor(n))
   }
-  if (!Count(nChain) || !Count(swapInterval)) {
-    stop("`nChain` and `swapInterval` must be positive whole numbers")
+  # A product such as 0.14 * 100 is a whole number but for rounding error
+  Whole <- function(n) {
+    if (is.numeric(n) && isTRUE(abs(n - round(n)) < 1e-8)) round(n) else n
+  }
+  nIter <- Whole(nIter)
+  burnin <- Whole(burnin)
+  thin <- Whole(thin)
+  if (!Count(nChain) || !Count(swapInterval) || !Count(thin)) {
+    stop("`nChain`, `swapInterval` and `thin` must be positive whole numbers")
+  }
+  if (!Count(nIter + 1) || !Count(burnin + 1)) {
+    stop("`nIter` and `burnin` must be non-negative whole numbers")
   }
   if (nChain > 1 && (is.null(characters) || .NCharacters(characters) == 0)) {
     stop("`nChain > 1` needs `characters`: heat applies to their likelihood")
@@ -644,44 +700,48 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
     .mkCharsCache[["env"]] <- mkCharEnv
     on.exit(.mkCharsCache[["env"]] <- oldMkEnv, add = TRUE)
   }
-  set <- .AddSlices(tree, .Precompute(tree, par, model), nSlice)
-  msg <- .Messages(tree, set)
-  draw <- .SampleTree(tree, set, msg)
-  # `msg` is the upward pass at (`tree`, `set`), or NULL: the `tree` and
-  # `joint` moves compute it when they need it, and a move that changes the
-  # tree or the set discards it
-  st <- list(tree = tree, par = par, set = set, msg = msg,
-             paths = draw[["paths"]], bin = draw[["bin"]])
-  # Scored even at power 0, so that invalid characters stop the run here
-  startLL <- CharLL(tree, st[["paths"]], par, set, power = 1)
-  st[["charLL"]] <- if (charPower == 0) 0 else charPower * startLL
-  # A non-finite start would make every acceptance ratio non-finite (#98, R98-1)
-  if (!is.finite(st[["charLL"]])) {
-    stop("The character log-likelihood at the start is not finite (",
-         startLL, "): check `start$rate` (and `start$alpha`); a very low ",
-         "rate can underflow a character's likelihood in the C++ engine")
+  if (is.null(resume)) {
+    set <- .AddSlices(tree, .Precompute(tree, par, model), nSlice)
+    msg <- .Messages(tree, set)
+    draw <- .SampleTree(tree, set, msg)
+    # `msg` is the upward pass at (`tree`, `set`), or NULL: the `tree` and
+    # `joint` moves compute it when they need it, and a move that changes the
+    # tree or the set discards it
+    st <- list(tree = tree, par = par, set = set, msg = msg,
+               paths = draw[["paths"]], bin = draw[["bin"]])
+    # Scored even at power 0, so that invalid characters stop the run here
+    startLL <- CharLL(tree, st[["paths"]], par, set, power = 1)
+    st[["charLL"]] <- if (charPower == 0) 0 else charPower * startLL
+    # A non-finite start would make every acceptance ratio non-finite (#98, R98-1)
+    if (!is.finite(st[["charLL"]])) {
+      stop("The character log-likelihood at the start is not finite (",
+           startLL, "): check `start$rate` (and `start$alpha`); a very low ",
+           "rate can underflow a character's likelihood in the C++ engine")
+    }
+    # Cached log augmented density of the current state (Round-1 perf #???):
+    # kept consistent with (tree, set, paths, bin); each move updates it on
+    # acceptance.  Readers in this file use `st[["augLL"]]` in place of a fresh
+    # `.LogAugmented()` call.
+    st[["augLL"]] <- .LogAugmented(tree, set, st[["paths"]], st[["bin"]])
+    # CharLL depends on paths through sum(exp(gamma * x[k]) * (hi - lo)) in
+    # .CharacterLengths(); at gamma = 0 (or no characters) that sum collapses
+    # to (top - bottom) per branch and does not depend on paths, so path /
+    # tree / age moves can reuse st$charLL unless the tree itself changes
+    # (tree/age moves rebuild it; path moves need no recomputation).
+    gammaZero <- identical(model[["gamma"]], 0) || identical(model[["gamma"]], 0L)
+    st[["charIndepOfPaths"]] <- is.null(characters) || gammaZero
+    # Parameters whose proposal changes the character likelihood.  `rate` scales
+    # .CharacterLengths linearly.  `s` enters through TempoGrid: x = s * z -
+    # s^2 / 2, so when gamma != 0 the integrand exp(gamma * x[k]) changes with
+    # s; at gamma = 0, s drops out.  lambda, mu, psi and theta do not enter
+    # .CharacterLengths at all.  (This vector is read by Target() through
+    # st$charLenAffected; `alpha` is handled by .AlphaMove outside the sweep.)
+    st[["charLenAffected"]] <- if (is.null(characters)) character(0)
+      else if (gammaZero) "rate"
+      else c("rate", "s")
+  } else {
+    st <- resume[["st"]]
   }
-  # Cached log augmented density of the current state (Round-1 perf #???):
-  # kept consistent with (tree, set, paths, bin); each move updates it on
-  # acceptance.  Readers in this file use `st[["augLL"]]` in place of a fresh
-  # `.LogAugmented()` call.
-  st[["augLL"]] <- .LogAugmented(tree, set, st[["paths"]], st[["bin"]])
-  # CharLL depends on paths through sum(exp(gamma * x[k]) * (hi - lo)) in
-  # .CharacterLengths(); at gamma = 0 (or no characters) that sum collapses
-  # to (top - bottom) per branch and does not depend on paths, so path /
-  # tree / age moves can reuse st$charLL unless the tree itself changes
-  # (tree/age moves rebuild it; path moves need no recomputation).
-  gammaZero <- identical(model[["gamma"]], 0) || identical(model[["gamma"]], 0L)
-  st[["charIndepOfPaths"]] <- is.null(characters) || gammaZero
-  # Parameters whose proposal changes the character likelihood.  `rate` scales
-  # .CharacterLengths linearly.  `s` enters through TempoGrid: x = s * z -
-  # s^2 / 2, so when gamma != 0 the integrand exp(gamma * x[k]) changes with
-  # s; at gamma = 0, s drops out.  lambda, mu, psi and theta do not enter
-  # .CharacterLengths at all.  (This vector is read by Target() through
-  # st$charLenAffected; `alpha` is handled by .AlphaMove outside the sweep.)
-  st[["charLenAffected"]] <- if (is.null(characters)) character(0)
-    else if (gammaZero) "rate"
-    else c("rate", "s")
   # Target(): under a parameter proposal only `par` (and so possibly `set`)
   # changes; `tree`, `paths` and `bin` are fixed, so when the set is reused
   # the augmented density is identical to `current` and need not be
@@ -710,9 +770,19 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   tuneNames <- c("step", "hits", "jointStep", "jointHits", "ageStep", "ageHits",
                  "alphaStep", "alphaHits",
                  "moves", "moveTry", "moveAcc", "burninAcceptance")
-  mc3 <- if (nChain > 1) .Mc3Init(st, nChain, deltaHeat, mget(tuneNames), CharLL)
+  if (is.null(resume)) {
+    mc3 <- if (nChain > 1) .Mc3Init(st, nChain, deltaHeat, mget(tuneNames), CharLL)
+    done <- nSampled <- 0
+  } else {
+    mc3 <- resume[["mc3"]]
+    list2env(resume[["tune"]], environment())
+    done <- resume[["done"]]
+    nSampled <- resume[["nSampled"]]
+  }
   pathNodes <- .PathNodes(tree)
-  nKeep <- nIter %/% thin
+  # Multiples of `thin` that fall in earlier calls, and in this one
+  nBefore <- max(done - burnin, 0) %/% thin
+  nKeep <- (max(done - burnin, 0) + nIter) %/% thin - nBefore
   statNames <- c(names(.TreeStats(tree)), if (origin) c("originAge", "originBin"))
   # Log prior of a free start age, part of `logPost` (#56)
   AgePrior <- if (any(moves[names(ageMoves)] > 0)) {
@@ -738,9 +808,13 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
   free <- if (updateParameters) names(priors) else character(0)
   jointRuns <- updateParameters && length(priors) > 0
   level <- 1L
+  nTurn <- if (is.null(resume)) burnin + nIter else nIter
+  if (!is.null(resume)) {
+    assign(".Random.seed", resume[["seed"]], envir = globalenv())
+  }
   # Levels of the ladder take turns within an iteration, coldest first
-  for (turn in seq_len((burnin + nIter) * nChain)) {
-    i <- (turn - 1L) %/% nChain + 1L
+  for (turn in seq_len(nTurn * nChain)) {
+    i <- done + (turn - 1L) %/% nChain + 1L
     if (nChain > 1) {
       level <- (turn - 1L) %% nChain + 1L
       heat <- mc3[["heats"]][[level]]
@@ -858,10 +932,11 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
     }
     j <- i - burnin
     if (j > 0 && j %% thin == 0) {
+      row <- j / thin - nBefore
       tr <- st[["tree"]]
       summ <- .PathSummary(tr, st, .PathNodes(tr))
       x <- st[["set"]][["grid"]][["x"]]
-      samples[j / thin, ] <- c(
+      samples[row, ] <- c(
         unlist(st[["par"]][names(priors)]),
         if (gammaRates) st[["par"]][["alpha"]],
         st[["augLL"]] + st[["charLL"]] + .LogPrior(st[["par"]], priors) +
@@ -877,13 +952,13 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
             CharLL(tr, st[["paths"]], st[["par"]], st[["set"]], power = 1)
           }
         })
-      occupancy[j / thin, ] <- summ[["occupancy"]]
+      occupancy[row, ] <- summ[["occupancy"]]
       if (length(summ[["branchX"]]) == ncol(branchX)) {
-        branchX[j / thin, ] <- summ[["branchX"]]
+        branchX[row, ] <- summ[["branchX"]]
       }
       if (!is.null(record)) {
         # list() keeps a NULL in its place
-        records[j / thin] <- list(.Record(record, st, j / thin))
+        records[row] <- list(.Record(record, st, nSampled + row))
       }
     }
   }
@@ -894,7 +969,31 @@ TempoMCMC <- function(tree, model, start, priors, nIter, burnin = 0, thin = 1,
       burninAcceptance = burninAcceptance, moves = moves[moves > 0], state = st
     ),
     if (nChain > 1) list(heats = mc3[["heats"]], swaps = .SwapTable(mc3)),
-    if (!is.null(record)) list(records = records)
+    if (!is.null(record)) list(records = records),
+    list(checkpoint = .Checkpoint(args, thin, st, mget(tuneNames), mc3,
+                                  done + nTurn, nSampled + nKeep))
+  )
+}
+
+# What TempoMCMC(resume = ) needs to go on as if it had not stopped: `st` and
+# `mc3` as they are (after a tree move st$set is not that of st$tree; see
+# .TreeMove()), with the counts that are reported per call set to zero
+.Checkpoint <- function(args, thin, st, tune, mc3, done, nSampled) {
+  Restart <- function(tune) {
+    tune[["moveTry"]][] <- tune[["moveAcc"]][] <- 0
+    tune["burninAcceptance"] <- list(NULL)
+    tune
+  }
+  if (!is.null(mc3)) {
+    mc3[["tune"]] <- lapply(mc3[["tune"]], Restart)
+    mc3[["swapTry"]][] <- mc3[["swapAcc"]][] <- 0
+  }
+  structure(
+    list(args = args, thin = thin, st = st, tune = Restart(tune), mc3 = mc3,
+         done = done, nSampled = nSampled,
+         seed = get(".Random.seed", envir = globalenv()),
+         version = getNamespaceVersion("EvoTempo")),
+    class = "TempoCheckpoint"
   )
 }
 

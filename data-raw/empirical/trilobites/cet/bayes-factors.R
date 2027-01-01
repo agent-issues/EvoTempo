@@ -33,7 +33,9 @@
 #   (JointPriorLogWeight()); `combine` reports each edge reweighted to that
 #   prior, log BF' = log BF + log E_B[w] - log E_A[w] (self-normalised), with
 #   the weights' ESS per cell: MkPrime's bulk ESS (autocorrelation-aware) and
-#   the iid Kish ESS (README, "Priors"; review of #91, F3);
+#   the iid Kish ESS (README, "Priors"; review of #91, F3).  Chains that
+#   sample the joint prior (CET_FBD_BLOCK > 0) have weight 0, so their BF' is
+#   BF; eval needs the chain's setting, and combine refuses a mix (#199);
 # - column names and chain labels write numbers with FormatValue() (common.R):
 #   format() on the vector c(0, 0.5, 1) gave aug_b0.0 / aug_b0.5 / aug_b1.0,
 #   which combine could not find, so any ladder rung crashed it (#100);
@@ -143,6 +145,9 @@ if (args[[1]] == "eval") {
   s <- LoadSamples(dir)
   states <- LoadStates(dir)
   stopifnot(length(states) == nrow(s$samples))
+  crossFile <- file.path(dir, "cross.csv")
+  unlink(crossFile)
+  CheckPriorTarget(s$samples[s$keep, ], priors, basename(dir))
   # Characters in the chain's own tip order (tree moves keep tip indices)
   tipLabel <- states[[1]]$tree$tipLabel
   stopifnot(all(vapply(states, function(st) identical(st$tree$tipLabel, tipLabel), TRUE)))
@@ -154,7 +159,7 @@ if (args[[1]] == "eval") {
     st <- states[[i]]
     aug <- vapply(betas, function(b) LogAugAt(st, b, me$gamma), 0)
     chr <- vapply(gammas, function(g) CharLLAt(st, g, dat$characters), 0)
-    lp <- sum(vapply(names(priors), function(p) priors[[p]](st$par[[p]]), 0))
+    lp <- LogPriorJoint(st$par, priors)
     # The chain's logPost includes the origin age prior (constant on its
     # support, so it cancels in the Bayes factors and is not in logPrior)
     la <- CetAgePriors()$origin(get(".StartAge", .ns)(st$tree))
@@ -172,7 +177,6 @@ if (args[[1]] == "eval") {
   cat(sprintf("%s: %d states, %.1f s; max |own - logPost| = %.3g, max |own - charLL| = %.3g\n",
               basename(dir), nrow(out), proc.time()[["elapsed"]] - t0, max(abs(out[, "check"])),
               max(abs(out[, "checkChar"]))))
-  crossFile <- file.path(dir, "cross.csv")
   # What this eval read (R103-2): combine compares it with the chain's files
   fpAfter <- SegmentFingerprint(dir)
   if (!identical(fp, fpAfter) || fp$samples != nrow(s$samples)) {
@@ -292,6 +296,13 @@ problems <- CrossProblems(ch, cross, tol)
 if (length(problems)) {
   stop("combine: cross.csv refused; no Bayes factor is reported.\n  ",
        paste(problems, collapse = "\n  "), call. = FALSE)
+}
+# Chains under the joint FBD prior have logJointW = 0 throughout
+jointFbd <- vapply(cross, function(x) all(x$logJointW == 0), TRUE)
+if (length(unique(jointFbd)) > 1L) {
+  stop("combine: some chains sample the joint FBD prior (CET_FBD_BLOCK > 0) and others its marginals; ",
+       "no Bayes factor is reported.\n  joint: ", paste(ch$label[jointFbd], collapse = ", "),
+       "\n  marginal: ", paste(ch$label[!jointFbd], collapse = ", "), call. = FALSE)
 }
 # Written only once the cross.csv checks pass (#177 review)
 if (!is.na(cetRestricted)) {

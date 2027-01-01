@@ -1,0 +1,24 @@
+ok   joint b0g0 eval accepts the chain
+ok   joint b0g0 eval under the other prior stops, leaving no cross.csv
+ok   joint b0g0 logPrior is that of its parts
+ok   joint b0g0 logJointW is 0 only for the joint prior
+ok   joint b1g0 eval accepts the chain
+ok   joint b1g0 eval under the other prior stops, leaving no cross.csv
+ok   joint b1g0 logPrior is that of its parts
+ok   joint b1g0 logJointW is 0 only for the joint prior
+ok   joint combine bridges the two cells
+ok   joint combine does not reweight
+ok   joint summarise.R reweights only the marginal prior
+ok   joint summarise.R under the other prior stops
+ok   marginal b0g0 eval accepts the chain
+ok   marginal b0g0 eval under the other prior stops, leaving no cross.csv
+ok   marginal b0g0 logPrior is that of its parts
+ok   marginal b0g0 logJointW is 0 only for the joint prior
+ok   marginal b1g0 eval accepts the chain
+ok   marginal b1g0 eval under the other prior stops, leaving no cross.csv
+ok   marginal b1g0 logPrior is that of its parts
+ok   marginal b1g0 logJointW is 0 only for the joint prior
+ok   marginal combine bridges the two cells
+ok   marginal summarise.R reweights only the marginal prior
+ok   marginal summarise.R under the other prior stops
+ok   combine stops on a mix of the two priors

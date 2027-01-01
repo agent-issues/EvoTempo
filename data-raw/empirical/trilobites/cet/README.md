@@ -32,6 +32,7 @@ reproduced by the package (`check-mkv.R`).
 | `bayes-factors.R` | Cross-model evaluation of recorded states (`eval`) and bridge-sampling Bayes factors (`combine`), also reweighted to the comparator's joint FBD prior |
 | `check-labels.R` | Label and `combine` checks on synthetic chains, no MCMC (#100, #101, #103 review): plain-decimal labels, rung columns, the expected chain set and its opt-outs, power ladders, stale outputs, freshness, the replicate spread of each cell's log Z (#159) (`smoke-results/check-labels.txt`; `smoke-results/mutation-check.txt`: mutants M4 and M5 of the #103 review fail it) |
 | `check-combine.sh`, `check-combine.R` | `eval` and `combine` on tiny real chains with a ladder rung (b0.5g0) present, `combine` stopping on a missing `cross.csv`, the old (pre-#100) script reproducing both faults, and the md5 resume guard (#100-#102) (`smoke-results/check-combine.txt`) |
+| `check-joint-prior.R` | `eval`, `combine` and `summarise.R` on tiny real chains with the joint FBD prior and with its marginals, under the right and the wrong `CET_FBD_BLOCK` (#199) (`smoke-results/check-joint-prior.txt`) |
 | `summarise.R` | Convergence (MkPrime R-hat and ESS), parameters, ages in Ma, clade and sampled-ancestor frequencies; CET and RevBayes side by side |
 | `smoke-results/`, `window-check/`, `sbc-check/` | Outputs quoted below |
 
@@ -283,6 +284,12 @@ Hymenoptera matrix), but here they are 2 of 106 characters.
   #91, F3).  In the pilot, lambda's own ESS was only 4-12 per 2000 iterations, so whether the
   reweighting has enough ESS can only be seen in production.  **Decision for the maintainer**
   (options under **Open decisions**).
+- **`CET_FBD_BLOCK` > 0** makes the comparator's joint prior the chains' own target, with block moves
+  on (d, turnover, sampling proportion); #134's production chains use it.  They need no reweighting:
+  `logJointW` is 0, `logBFjointPrior` equals `logBF` and the weights' bulk ESS is NA.  The checkpoint
+  does not record the setting, so export it also to resume a chain, and to `bayes-factors.R eval` and
+  `summarise.R`, which compare the chain's `logPrior` with their own and stop if they differ;
+  `combine` stops on a mix of the two priors (#199; `check-joint-prior.R`).
 - **"Comparator-matched" holds at unit tempo only** (review of #91, F8).  The priors are on lambda,
   mu and psi at x = 0.  In beta = 1 cells the per-bin rates are lambda e^x and mu e^x while psi is
   not tempo-scaled (delta = 0), so the comparator's (d, turnover, sampling proportion) correspond to
@@ -671,7 +678,8 @@ R-hat as -Inf for the single-chain pilot cells; fixed since, display only.).
    the clock model with rate heterogeneity (the comparator's posterior shape is 0.52, 0.37-0.70).
    PR #91 had no Gamma; this was its first deviation.
 2. **Independent marginal priors** on lambda, mu, psi instead of the joint (d, turnover, sampling
-   proportion) prior, with importance reweighting to the joint prior (**Priors**).
+   proportion) prior, with importance reweighting to the joint prior (**Priors**); not with
+   `CET_FBD_BLOCK` > 0, which samples the joint prior.
 3. **Ingroup constraint** enforced by rejecting proposals (an equivalent target, not a change of
    model), with one edge case not compared with RevBayes: a fallotaspidoid sampled ancestor on the
    ingroup's stem leaves the ingroup monophyletic below it, so it is allowed here; how RevBayes's

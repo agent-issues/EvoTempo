@@ -11,7 +11,9 @@
 # convergence.csv (per analysis and quantity: mean, 95% interval, R-hat, ESS,
 # and for CET the mean and interval reweighted to the comparator's joint
 # (d, nu, s) prior with the weights' MkPrime bulk ESS, which accounts for
-# autocorrelation, and their iid Kish ESS), clades.csv (frequency of each
+# autocorrelation, and their iid Kish ESS; all weights are equal if the chains
+# sample that prior, CET_FBD_BLOCK > 0, which must be set as for the chains),
+# clades.csv (frequency of each
 # clade with frequency >= 0.05, sd over chains), sampled-ancestors.csv and
 # headline.txt (root, ingroup and origin ages in Ma, worst R-hat and ESS,
 # ASDSF over clades >= 0.1).
@@ -120,6 +122,7 @@ for (l in unique(sub("_run[0-9]+$", "", basename(dirs)))) {
     keep <- Keep(nrow(smp))
     cols <- intersect(c("lambda", "mu", "psi", "theta", "s", "rate", "alpha", "logPost", "charLL",
                         "rootBin", "meanX", "nAncestor", "treeLength", "clock"), names(smp))
+    CheckPriorTarget(smp[keep, ], priors, basename(dd))
     logW <- vapply(which(keep), function(i) {
       JointPriorLogWeight(as.list(smp[i, c("lambda", "mu", "psi")]), priors)
     }, 0)

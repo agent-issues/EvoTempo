@@ -723,8 +723,10 @@ JointFbdLogPrior <- function(lambda, mu, psi, meanlog = -3.5, sdlog = 1.5) {
 # the target with the comparator's joint prior: reweighting the samples by
 # exp(JointPriorLogWeight()) gives posterior summaries and Bayes factors under
 # the joint prior (bayes-factors.R, summarise.R), as far as the weights'
-# effective sample size allows
+# effective sample size allows.  Zero if the chains already sample the joint
+# prior (CET_FBD_BLOCK > 0)
 JointPriorLogWeight <- function(par, priors = CetPriors()) {
+  if (IsJoint(priors)) return(0)
   JointFbdLogPrior(par$lambda, par$mu, par$psi) - priors$lambda(par$lambda) -
     priors$mu(par$mu) - priors$psi(par$psi)
 }
@@ -999,6 +1001,20 @@ LogPriorJoint <- function(par, priors) {
   other <- setdiff(names(priors), joint)
   JointPriorOf(priors)(par) +
     sum(vapply(other, function(p) priors[[p]](par[[p]]), 0))
+}
+# Stop unless a chain's recorded logPrior is that of `priors`: the checkpoint
+# does not record whether the chain sampled the joint FBD prior
+CheckPriorTarget <- function(smp, priors, name) {
+  own <- vapply(seq_len(nrow(smp)), function(i) {
+    LogPriorJoint(as.list(smp[i, names(priors)]), priors)
+  }, 0)
+  worst <- max(abs(own - smp$logPrior))
+  if (!isTRUE(worst <= 1e-6)) {
+    stop(sprintf(paste(
+      "%s: the chain's logPrior differs by up to %.3g from that of this job, which",
+      "uses the %s FBD prior; set CET_FBD_BLOCK as the chain had it"
+    ), name, worst, if (IsJoint(priors)) "joint" else "marginal"), call. = FALSE)
+  }
 }
 # .ShiftMove rescales free parameters by exp(-e_p d) and scores the sum of
 # priors[[p]](new) - priors[[p]](old).  Under the joint prior, substitute
